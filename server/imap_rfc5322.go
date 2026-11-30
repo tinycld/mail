@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -146,25 +147,27 @@ func writeAttachmentFromRecord(app core.App, record *core.Record, filename strin
 		return err
 	}
 
-	contentType := mime.TypeByExtension("." + fileExtension(filename))
+	name := attachmentName(record, filename)
+	contentType := mime.TypeByExtension(filepath.Ext(name))
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
 
 	var attH gomail.InlineHeader
-	attH.SetContentType(contentType, map[string]string{"name": filename})
-	attH.Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	attH.SetContentType(contentType, map[string]string{"name": name})
+	attH.SetContentDisposition("attachment", map[string]string{"filename": name})
 	attH.Set("Content-Transfer-Encoding", "base64")
 
 	aw, err := mw.CreateSingleInline(attH)
 	if err != nil {
 		return err
 	}
-	encoder := base64.NewEncoder(base64.StdEncoding, aw)
-	encoder.Write(data)
-	encoder.Close()
-	aw.Close()
-	return nil
+	// The writer encodes the part by its Content-Transfer-Encoding header, so
+	// it takes the raw bytes; encoding them here as well sends base64 of base64.
+	if _, err := aw.Write(data); err != nil {
+		return err
+	}
+	return aw.Close()
 }
 
 // parseRFC5322 turns a raw message into the storedMessage that IMAP APPEND,

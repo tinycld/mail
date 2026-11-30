@@ -1214,74 +1214,37 @@ func (s *imapSession) writeMessage(w *imapserver.FetchWriter, seqNum uint32, msg
 		respWriter.WriteEnvelope(s.buildEnvelope(msg))
 	}
 
-	if options.RFC822Size {
-		// Estimate size — build the RFC 5322 to get accurate size
+	// Every size, structure and section below is read from the one message
+	// that BODY[] returns, so a client sees the same bytes whichever it asks for.
+	if options.RFC822Size || options.BodyStructure != nil || len(options.BodySection) > 0 {
 		rfc5322, err := buildRFC5322(s.app, msg)
-		if err == nil {
+		if err != nil {
+			imapLog.Warn("could not build the message for FETCH", "message", msg.Id, "error", err)
+			return respWriter.Close()
+		}
+		if options.RFC822Size {
 			respWriter.WriteRFC822Size(int64(len(rfc5322)))
 		}
-	}
-
-	// Handle body section fetches
-	for _, section := range options.BodySection {
-		s.writeBodySection(respWriter, msg, section)
+		if options.BodyStructure != nil {
+			respWriter.WriteBodyStructure(imapserver.ExtractBodyStructure(bytes.NewReader(rfc5322)))
+		}
+		for _, section := range options.BodySection {
+			s.writeBodySection(respWriter, msg, rfc5322, section)
+		}
 	}
 
 	return respWriter.Close()
 }
 
-// writeBodySection handles a BODY[] or BODY[HEADER] fetch.
-func (s *imapSession) writeBodySection(respWriter *imapserver.FetchResponseWriter, msg *core.Record, section *imap.FetchItemBodySection) {
-	rfc5322, err := buildRFC5322(s.app, msg)
-	if err != nil {
-		return
-	}
-
-	var data []byte
-	if len(section.Part) == 0 && section.Specifier == imap.PartSpecifierNone {
-		// BODY[] — full message
-		data = rfc5322
-	} else if section.Specifier == imap.PartSpecifierHeader {
-		// BODY[HEADER] — headers only
-		headerEnd := bytes.Index(rfc5322, []byte("\r\n\r\n"))
-		if headerEnd < 0 {
-			headerEnd = bytes.Index(rfc5322, []byte("\n\n"))
-		}
-		if headerEnd >= 0 {
-			data = rfc5322[:headerEnd+4] // include \r\n\r\n
-		} else {
-			data = rfc5322
-		}
-	} else if section.Specifier == imap.PartSpecifierText {
-		// BODY[TEXT] — body only
-		headerEnd := bytes.Index(rfc5322, []byte("\r\n\r\n"))
-		if headerEnd >= 0 {
-			data = rfc5322[headerEnd+4:]
-		}
-	} else {
-		data = rfc5322
-	}
-
-	// Apply partial fetch (octet range)
-	if section.Partial != nil {
-		offset := int64(section.Partial.Offset)
-		if offset >= int64(len(data)) {
-			data = nil
-		} else {
-			count := int64(section.Partial.Size)
-			end := offset + count
-			if end > int64(len(data)) {
-				end = int64(len(data))
-			}
-			data = data[offset:end]
-		}
-	}
-
+// writeBodySection writes one BODY[...] section: the whole message, a part
+// by number (an attachment is BODY[2]), a header, or a text, with any
+// partial range applied.
+func (s *imapSession) writeBodySection(respWriter *imapserver.FetchResponseWriter, msg *core.Record, rfc5322 []byte, section *imap.FetchItemBodySection) {
+	data := imapserver.ExtractBodySection(bytes.NewReader(rfc5322), section)
 	wc := respWriter.WriteBodySection(section, int64(len(data)))
 	wc.Write(data)
 	wc.Close()
 
-	// Mark as seen if not a peek
 	if !section.Peek {
 		s.markSeen(msg)
 	}
