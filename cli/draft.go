@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/jaytaylor/html2text"
 	"github.com/spf13/cobra"
@@ -263,12 +264,19 @@ func downloadAttachments(ctx context.Context, c *client.Client, draft message) (
 	}
 	cleanup := func() { os.RemoveAll(dir) }
 	paths := make([]string, 0, len(draft.Attachments))
-	for _, stored := range draft.Attachments {
-		dest := filepath.Join(dir, displayName(stored))
+	for i, stored := range draft.Attachments {
+		name := draft.attachmentName(stored)
+		// One folder per file: two attachments can share an original name.
+		// The name arrives over the wire, so it is reduced to a bare filename.
+		sub := filepath.Join(dir, strconv.Itoa(i))
+		if err := os.Mkdir(sub, 0o700); err != nil {
+			return nil, cleanup, err
+		}
+		dest := filepath.Join(sub, client.LocalFileName(name))
 		err := client.DownloadToFile(ctx, c,
 			client.FileURL("mail_messages", draft.ID, stored), dest, nil)
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("fetching attachment %s: %w", displayName(stored), err)
+			return nil, cleanup, fmt.Errorf("fetching attachment %s: %w", name, err)
 		}
 		paths = append(paths, dest)
 	}

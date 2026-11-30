@@ -19,7 +19,11 @@ import (
 // attachment preview uses).
 var storedSuffix = regexp.MustCompile(`^(.+)_[a-zA-Z0-9]{10}(\.\w+)$`)
 
-func displayName(stored string) string {
+// attachmentName is the name a stored attachment was attached under.
+func (m message) attachmentName(stored string) string {
+	if name := m.AttachmentNames[stored]; name != "" {
+		return name
+	}
 	if m := storedSuffix.FindStringSubmatch(stored); m != nil {
 		return m[1] + m[2]
 	}
@@ -50,8 +54,8 @@ func newAttachmentsCmd(c *client.Client) *cobra.Command {
 			rows := make([][]string, len(m.Attachments))
 			raw := make([]attachmentRow, len(m.Attachments))
 			for i, stored := range m.Attachments {
-				raw[i] = attachmentRow{Index: i + 1, Name: displayName(stored), Stored: stored}
-				rows[i] = []string{strconv.Itoa(i + 1), displayName(stored)}
+				raw[i] = attachmentRow{Index: i + 1, Name: m.attachmentName(stored), Stored: stored}
+				rows[i] = []string{strconv.Itoa(i + 1), m.attachmentName(stored)}
 			}
 			return o.Write(cmd.OutOrStdout(), []string{"N", "NAME"}, rows, raw)
 		},
@@ -92,11 +96,11 @@ func newDownloadCmd(c *client.Client) *cobra.Command {
 				// The stored name arrives over the wire, so it is reduced to a
 				// bare filename: joining it verbatim would let an attachment
 				// named "../../.ssh/authorized_keys" write outside --out.
-				dest := filepath.Join(outDir, client.LocalFileName(displayName(stored)))
+				dest := filepath.Join(outDir, client.LocalFileName(m.attachmentName(stored)))
 				if err := ui.ConfirmOverwrite(o, yes, cmd.InOrStdin(), cmd.OutOrStdout(), dest); err != nil {
 					return err
 				}
-				prog := ui.NewProgress(o, cmd.ErrOrStderr(), displayName(stored))
+				prog := ui.NewProgress(o, cmd.ErrOrStderr(), m.attachmentName(stored))
 				err := client.DownloadToFile(ctx, c,
 					client.FileURL("mail_messages", m.ID, stored), dest, prog.Func())
 				prog.Done()
