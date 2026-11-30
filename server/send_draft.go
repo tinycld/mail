@@ -115,7 +115,7 @@ func draftAttachments(app core.App, draft *core.Record, kept []string) ([]Attach
 			continue
 		}
 		seen[stored] = true
-		name := originalAttachmentName(stored)
+		name := attachmentName(draft, stored)
 		if !slices.Contains(onDraft, stored) {
 			return nil, &sendError{
 				kind: sendErrBadRequest,
