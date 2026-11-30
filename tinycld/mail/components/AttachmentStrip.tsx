@@ -11,7 +11,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useAttachmentPreviewStore } from '../stores/attachment-preview-store'
 import { useAttachmentStripStore } from '../stores/attachment-strip-store'
 import { AttachmentThumbnail } from './AttachmentThumbnail'
-import { attachmentToSource } from './attachment-preview-source'
+import { attachmentDisplayName, attachmentToSource } from './attachment-preview-source'
 import { canAutoOpenStrip } from './attachment-strip-auto-open'
 
 export interface AttachmentGroup {
@@ -21,6 +21,8 @@ export interface AttachmentGroup {
     filenames: string[]
     /** Map of attachment filename → generated thumbnail filename, when available. */
     thumbnailMap?: Record<string, string>
+    /** Map of attachment filename → the name it was attached under. */
+    names: Record<string, string> | null
 }
 
 interface AttachmentStripProps {
@@ -83,6 +85,7 @@ export function AttachmentStrip({
                         collectionId,
                         recordId: group.messageId,
                         filename,
+                        originalName: attachmentDisplayName(filename, group.names),
                         thumbnailFilename: group.thumbnailMap?.[filename],
                     })
                 )

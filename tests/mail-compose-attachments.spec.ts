@@ -134,6 +134,43 @@ test.describe('Mail — Compose attachments', () => {
         await expect(row.getByRole('img', { name: 'Has attachments' })).toBeVisible()
     })
 
+    // PocketBase stores this as "invoice_no_<random>.<rest>.pdf": it takes
+    // everything after the first dot as the extension and drops the symbols,
+    // so the name cannot be rebuilt from the stored one. The server keeps the
+    // attached name, and every place that shows the file must use it.
+    test('a reopened draft shows a saved file under the name it was attached with', async ({
+        page,
+    }) => {
+        const subject = uniqueSubject('compose-name')
+        const fileName = 'Invoice (No. 6700) from Q.pdf'
+
+        await openCompose(page)
+        await page.getByTestId('mail-compose-subject').fill(subject)
+        await page.locator('.tinycld-mail-editor .ProseMirror').click()
+        await page.keyboard.type('Body text, so closing saves a draft.')
+        const chooserPromise = page.waitForEvent('filechooser')
+        await page.getByRole('button', { name: 'Attach' }).click()
+        const chooser = await chooserPromise
+        await chooser.setFiles({
+            name: fileName,
+            mimeType: 'application/pdf',
+            buffer: Buffer.from('%PDF-1.4\n'),
+        })
+        await closeCompose(page)
+
+        await navigateToPersonalInbox(page)
+        await clickSidebarItem(page, 'Drafts')
+        const row = emailRow(page, subject)
+        await expect(row.getByRole('img', { name: 'Has attachments' })).toBeVisible({
+            timeout: 20_000,
+        })
+
+        await row.click()
+        await expect(page.getByTestId('mail-compose-subject')).toHaveValue(subject)
+        // The chip cuts a long name short; its remove button carries it whole.
+        await expect(page.getByRole('button', { name: `Remove ${fileName}` })).toBeVisible()
+    })
+
     test('no progress bar renders before anything is uploading', async ({ page }) => {
         await openCompose(page)
         await page.getByTestId('mail-compose-subject').fill(uniqueSubject('compose-idle'))

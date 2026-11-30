@@ -19,23 +19,26 @@ import (
 // and Attachments hold PocketBase's stored file names — content comes from a
 // second, file-URL fetch, exactly like the app's EmailBody.
 type message struct {
-	ID             string   `json:"id"`
-	Thread         string   `json:"thread"`
-	MessageID      string   `json:"message_id"`
-	SenderName     string   `json:"sender_name"`
-	SenderEmail    string   `json:"sender_email"`
-	RecipientsTo   any      `json:"recipients_to"`
-	RecipientsCc   any      `json:"recipients_cc"`
-	RecipientsBcc  any      `json:"recipients_bcc"`
-	Date           string   `json:"date"`
-	Subject        string   `json:"subject"`
-	Snippet        string   `json:"snippet"`
-	HasAttach      bool     `json:"has_attachments"`
-	BodyHTML       string   `json:"body_html"`
-	RawHeaders     string   `json:"raw_headers"`
-	Attachments    []string `json:"attachments"`
-	Alias          string   `json:"alias"`
-	DeliveryStatus string   `json:"delivery_status"`
+	ID            string   `json:"id"`
+	Thread        string   `json:"thread"`
+	MessageID     string   `json:"message_id"`
+	SenderName    string   `json:"sender_name"`
+	SenderEmail   string   `json:"sender_email"`
+	RecipientsTo  any      `json:"recipients_to"`
+	RecipientsCc  any      `json:"recipients_cc"`
+	RecipientsBcc any      `json:"recipients_bcc"`
+	Date          string   `json:"date"`
+	Subject       string   `json:"subject"`
+	Snippet       string   `json:"snippet"`
+	HasAttach     bool     `json:"has_attachments"`
+	BodyHTML      string   `json:"body_html"`
+	RawHeaders    string   `json:"raw_headers"`
+	Attachments   []string `json:"attachments"`
+	// AttachmentNames maps a stored file name to the name it was attached
+	// under; a message stored before the map existed has none.
+	AttachmentNames map[string]string `json:"attachment_names"`
+	Alias           string            `json:"alias"`
+	DeliveryStatus  string            `json:"delivery_status"`
 }
 
 func newReadCmd(c *client.Client) *cobra.Command {

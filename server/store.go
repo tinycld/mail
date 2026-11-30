@@ -258,7 +258,7 @@ func storeMessage(app core.App, threadID string, msg *storedMessage) (*core.Reco
 				"name", att.Name, "error", err)
 			continue
 		}
-		record.Set("attachments+", f)
+		addAttachment(record, f)
 	}
 
 	toJSON, err := json.Marshal(msg.To)

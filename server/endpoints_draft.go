@@ -207,6 +207,7 @@ func updateDraftRecord(app core.App, record *core.Record, req api.SaveDraftReque
 
 	if len(req.RemoveAttachments) > 0 {
 		record.Set("attachments-", req.RemoveAttachments)
+		pruneAttachmentNames(record)
 	}
 
 	if err := appendFileAttachments(record, uploadedFiles); err != nil {
@@ -233,7 +234,7 @@ func appendFileAttachments(record *core.Record, fileHeaders []*multipart.FileHea
 		if err != nil {
 			return fmt.Errorf("failed to create attachment file %s: %w", fh.Filename, err)
 		}
-		record.Set("attachments+", file)
+		addAttachment(record, file)
 	}
 	return nil
 }

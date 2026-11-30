@@ -53,18 +53,30 @@ export function cleanFilename(filename: string): string {
     return match ? match[1] + (match[2] ?? '') : filename
 }
 
+// The name a stored attachment was attached under. The server records it in
+// the message's attachment_names, because PocketBase rewrites a stored name
+// past recovery; a message stored before that map existed falls back to the
+// stored name without its random suffix.
+export function attachmentDisplayName(
+    stored: string,
+    names: Record<string, string> | null | undefined
+): string {
+    return names?.[stored] || cleanFilename(stored)
+}
+
 export function attachmentToSource(args: {
     collectionId: string
     recordId: string
     filename: string
+    originalName: string
     thumbnailFilename?: string
 }): FilePreviewSource {
     return {
         collectionId: args.collectionId,
         recordId: args.recordId,
         fileName: args.filename,
-        displayName: cleanFilename(args.filename),
-        mimeType: mimeFromFilename(args.filename),
+        displayName: args.originalName,
+        mimeType: mimeFromFilename(args.originalName),
         size: 0,
         thumbnailFileName: args.thumbnailFilename,
     }

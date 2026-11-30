@@ -245,6 +245,7 @@ export default function MailDetailScreen() {
                 date: msg.date,
                 filenames: msg.attachments as string[],
                 thumbnailMap,
+                names: msg.attachment_names,
             },
         ]
     })
