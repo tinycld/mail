@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+    attachmentDisplayName,
     attachmentToSource,
     cleanFilename,
     mimeFromFilename,
@@ -57,18 +58,34 @@ describe('mimeFromFilename', () => {
     })
 })
 
+describe('attachmentDisplayName', () => {
+    it('uses the name the file was attached under', () => {
+        const stored = 'invoice_no_5nbrszyyts.omQEntertainment.pdf'
+        const names = { [stored]: 'Invoice (No. 6700) from Q Entertainment .pdf' }
+        expect(attachmentDisplayName(stored, names)).toBe(
+            'Invoice (No. 6700) from Q Entertainment .pdf'
+        )
+    })
+
+    it('falls back to the stored name without its suffix when no name is recorded', () => {
+        expect(attachmentDisplayName('report_aBc1234567.pdf', null)).toBe('report.pdf')
+        expect(attachmentDisplayName('report_aBc1234567.pdf', {})).toBe('report.pdf')
+    })
+})
+
 describe('attachmentToSource', () => {
-    it('builds a FilePreviewSource with cleaned displayName and inferred mime', () => {
+    it('builds a FilePreviewSource with the attached name and its mime', () => {
         const src = attachmentToSource({
             collectionId: 'mail_messages',
             recordId: 'rec123',
-            filename: 'report_aBc1234567.pdf',
+            filename: 'report_aBc1234567.weird.pdf',
+            originalName: 'Report (final).pdf',
         })
         expect(src).toEqual({
             collectionId: 'mail_messages',
             recordId: 'rec123',
-            fileName: 'report_aBc1234567.pdf',
-            displayName: 'report.pdf',
+            fileName: 'report_aBc1234567.weird.pdf',
+            displayName: 'Report (final).pdf',
             mimeType: 'application/pdf',
             size: 0,
             thumbnailFileName: undefined,
@@ -80,6 +97,7 @@ describe('attachmentToSource', () => {
             collectionId: 'mail_messages',
             recordId: 'rec',
             filename: 'doc.pdf',
+            originalName: 'doc.pdf',
             thumbnailFilename: 'doc_thumb.jpg',
         })
         expect(src.thumbnailFileName).toBe('doc_thumb.jpg')

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { cleanFilename } from '../components/attachment-preview-source'
+import { attachmentDisplayName } from '../components/attachment-preview-source'
 import { type AttachmentFile, useAttachments } from './useAttachments'
 
 /** One chip in the compose ribbon: a draft's saved file or a newly attached one. */
@@ -14,12 +14,22 @@ export interface RibbonItem {
 interface SavedDraft {
     id: string
     attachments: string[]
+    attachment_names: Record<string, string> | null
 }
 
 /** Pure: the ribbon chips, the draft's saved files first. */
-export function composeRibbonItems(saved: string[], local: AttachmentFile[]): RibbonItem[] {
+export function composeRibbonItems(
+    saved: string[],
+    local: AttachmentFile[],
+    names: Record<string, string> | null = null
+): RibbonItem[] {
     return [
-        ...saved.map(name => ({ id: name, name: cleanFilename(name), size: null, isSaved: true })),
+        ...saved.map(stored => ({
+            id: stored,
+            name: attachmentDisplayName(stored, names),
+            size: null,
+            isSaved: true,
+        })),
         ...local.map(a => ({ id: a.id, name: a.name, size: a.size, isSaved: false })),
     ]
 }
@@ -69,7 +79,7 @@ export function useComposeAttachments(draft: SavedDraft | null) {
     }, [clearLocal, resetSaved])
 
     return {
-        items: composeRibbonItems(saved.kept, local.attachments),
+        items: composeRibbonItems(saved.kept, local.attachments, draft?.attachment_names ?? null),
         files: local.attachments.map(a => a.file),
         removedSaved: saved.removed,
         keptSaved: saved.kept,

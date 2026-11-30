@@ -66,12 +66,14 @@ export interface MailMessages
         | 'recipients_bcc'
         | 'cid_map'
         | 'attachment_thumbnail_map'
+        | 'attachment_names'
     > {
     recipients_to: Recipient[]
     recipients_cc: Recipient[]
     recipients_bcc: Recipient[]
     cid_map: Record<string, string> | null
     attachment_thumbnail_map: Record<string, string> | null
+    attachment_names: Record<string, string> | null
 }
 
 // inbox_by_address: per address id, the personal inbox's unread and total
