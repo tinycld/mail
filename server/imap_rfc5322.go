@@ -2,7 +2,9 @@ package mail
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,7 +26,7 @@ func buildRFC5322(app core.App, record *core.Record) ([]byte, error) {
 
 	// Build header
 	var h gomail.Header
-	h.SetDate(parseDate(record.GetString("date")))
+	h.SetDate(messageDate(record))
 	h.SetSubject(record.GetString("subject"))
 	h.SetMessageID(bareMessageID(record.GetString("message_id")))
 
@@ -54,81 +56,97 @@ func buildRFC5322(app core.App, record *core.Record) ([]byte, error) {
 	htmlBody := loadHTMLBody(app, record)
 	textBody := record.GetString("snippet")
 
-	if len(attachmentFiles) > 0 {
-		// multipart/mixed: alternative part + attachments
-		mw, err := gomail.CreateWriter(&buf, h)
+	switch {
+	case len(attachmentFiles) > 0:
+		h.SetContentType("multipart/mixed", map[string]string{"boundary": partBoundary(record, "mixed")})
+		mw, err := message.CreateWriter(&buf, h.Header)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create mail writer: %w", err)
 		}
-
-		if err := writeAlternativePart(mw, textBody, htmlBody); err != nil {
+		var altH message.Header
+		altH.SetContentType("multipart/alternative", map[string]string{"boundary": partBoundary(record, "alternative")})
+		altW, err := mw.CreatePart(altH)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create alternative part: %w", err)
+		}
+		if err := writeTextParts(altW, textBody, htmlBody); err != nil {
 			return nil, err
 		}
-
 		for _, filename := range attachmentFiles {
 			if err := writeAttachmentFromRecord(app, record, filename, mw); err != nil {
 				app.Logger().Warn("failed to write attachment to RFC5322", "filename", filename, "error", err)
 			}
 		}
-
-		mw.Close()
-	} else if htmlBody != "" {
-		// multipart/alternative: text + html
-		mw, err := gomail.CreateWriter(&buf, h)
+		if err := mw.Close(); err != nil {
+			return nil, err
+		}
+	case htmlBody != "":
+		h.SetContentType("multipart/alternative", map[string]string{"boundary": partBoundary(record, "alternative")})
+		altW, err := message.CreateWriter(&buf, h.Header)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create mail writer: %w", err)
 		}
-		if err := writeAlternativePart(mw, textBody, htmlBody); err != nil {
+		if err := writeTextParts(altW, textBody, htmlBody); err != nil {
 			return nil, err
 		}
-		mw.Close()
-	} else {
-		// Plain text only
+	default:
 		h.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
-		w, err := gomail.CreateSingleInlineWriter(&buf, h)
+		h.Set("Content-Transfer-Encoding", "quoted-printable")
+		w, err := message.CreateWriter(&buf, h.Header)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create writer: %w", err)
 		}
-		io.WriteString(w, textBody)
-		w.Close()
+		if _, err := io.WriteString(w, textBody); err != nil {
+			return nil, err
+		}
+		if err := w.Close(); err != nil {
+			return nil, err
+		}
 	}
 
 	return buf.Bytes(), nil
 }
 
-func writeAlternativePart(mw *gomail.Writer, textBody, htmlBody string) error {
-	altW, err := mw.CreateInline()
-	if err != nil {
-		return fmt.Errorf("failed to create alternative part: %w", err)
-	}
-
-	// text/plain part
-	var textH gomail.InlineHeader
-	textH.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
-	tw, err := altW.CreatePart(textH)
-	if err != nil {
-		return fmt.Errorf("failed to create text part: %w", err)
-	}
-	io.WriteString(tw, textBody)
-	tw.Close()
-
-	// text/html part
-	if htmlBody != "" {
-		var htmlH gomail.InlineHeader
-		htmlH.SetContentType("text/html", map[string]string{"charset": "utf-8"})
-		hw, err := altW.CreatePart(htmlH)
-		if err != nil {
-			return fmt.Errorf("failed to create html part: %w", err)
-		}
-		io.WriteString(hw, htmlBody)
-		hw.Close()
-	}
-
-	altW.Close()
-	return nil
+// partBoundary is the boundary of one multipart level of a record's message.
+// It is fixed per record, not random: a mail app fetches a message in pieces
+// (the header, then the text in chunks), each in its own FETCH, and every
+// FETCH builds the message again. Random boundaries make the pieces disagree,
+// and the app then reads the whole message, attachments included, as text.
+func partBoundary(record *core.Record, level string) string {
+	sum := sha256.Sum256([]byte(record.Id + "/" + level))
+	return hex.EncodeToString(sum[:])
 }
 
-func writeAttachmentFromRecord(app core.App, record *core.Record, filename string, mw *gomail.Writer) error {
+// writeTextParts writes the text and HTML bodies into a multipart/alternative
+// writer and closes it.
+func writeTextParts(altW *message.Writer, textBody, htmlBody string) error {
+	if err := writeTextPart(altW, "text/plain", textBody); err != nil {
+		return err
+	}
+	if htmlBody != "" {
+		if err := writeTextPart(altW, "text/html", htmlBody); err != nil {
+			return err
+		}
+	}
+	return altW.Close()
+}
+
+func writeTextPart(altW *message.Writer, mediaType, body string) error {
+	var h message.Header
+	h.SetContentType(mediaType, map[string]string{"charset": "utf-8"})
+	h.Set("Content-Transfer-Encoding", "quoted-printable")
+	h.SetContentDisposition("inline", nil)
+	w, err := altW.CreatePart(h)
+	if err != nil {
+		return fmt.Errorf("failed to create %s part: %w", mediaType, err)
+	}
+	if _, err := io.WriteString(w, body); err != nil {
+		return err
+	}
+	return w.Close()
+}
+
+func writeAttachmentFromRecord(app core.App, record *core.Record, filename string, mw *message.Writer) error {
 	fsys, err := app.NewFilesystem()
 	if err != nil {
 		return err
@@ -153,12 +171,12 @@ func writeAttachmentFromRecord(app core.App, record *core.Record, filename strin
 		contentType = "application/octet-stream"
 	}
 
-	var attH gomail.InlineHeader
+	var attH message.Header
 	attH.SetContentType(contentType, map[string]string{"name": name})
 	attH.SetContentDisposition("attachment", map[string]string{"filename": name})
 	attH.Set("Content-Transfer-Encoding", "base64")
 
-	aw, err := mw.CreateSingleInline(attH)
+	aw, err := mw.CreatePart(attH)
 	if err != nil {
 		return err
 	}
@@ -275,12 +293,16 @@ func loadHTMLBody(app core.App, record *core.Record) string {
 	return string(data)
 }
 
-func parseDate(s string) time.Time {
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		return time.Now().UTC()
+// messageDate is the date IMAP reports for a message: its Date header and
+// INTERNALDATE. PocketBase stores dates as "2006-01-02 15:04:05.000Z", which
+// time.RFC3339 does not read, so the field is read as a PocketBase date. A row
+// with no date uses the time it was stored, never the current time: every
+// FETCH builds the message again, and a moving date changes its bytes.
+func messageDate(record *core.Record) time.Time {
+	if d := record.GetDateTime("date"); !d.IsZero() {
+		return d.Time()
 	}
-	return t
+	return record.GetDateTime("created").Time()
 }
 
 func parseRecipientAddresses(jsonStr string) []*gomail.Address {
