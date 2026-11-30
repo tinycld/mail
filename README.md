@@ -22,7 +22,7 @@ User-facing features:
 - **Attachment thumbnails** — server-side thumbnail generation via `core/thumbnails` for PDFs, Office docs, EPUBs, and HEIC photos. Plain images get on-demand `?thumb=` via PocketBase. Generated asynchronously on the same hook that fires for new messages.
 - **Custom domains** — verify your own domain end-to-end (MX → your provider's inbound host, plus SPF / DKIM / Return-Path for outbound) from the Domains settings screen (Settings → Mail → Domains). A background ticker reverifies pending domains every hour so DNS propagation eventually flips them green automatically.
 - **Providers** — **Postmark**: outbound via the REST API, inbound via a per-domain webhook-secret URL, bounce / spam-complaint callbacks via a parallel webhook. **Self-hosted SMTP**: direct-to-MX delivery, inbound via the built-in SMTP listener (gated by `MAIL_INBOUND_SMTP_ENABLED=true`) or an IMAP polling fetcher; bounces come from synchronous 5xx replies. Both implement the `Provider` interface in `server/provider.go`; the choice and its credentials live in the deployment-wide `system_settings` store.
-- **IMAP server** (port **993** implicit TLS in prod, `:1143` plain in dev) — full read / state-sync support via `github.com/emersion/go-imap/v2`. IDLE for push, UID validity for offline-safe sync, RFC 5322 message fetch, namespacing across mailboxes. Outlook, Apple Mail, Gmail, Thunderbird and mobile clients all work.
+- **IMAP server** (port **993** implicit TLS in prod, `:1143` plain in dev) — full read / state-sync support via `github.com/emersion/go-imap/v2`. IDLE for push, UID validity for offline-safe sync, RFC 5322 message fetch with BODYSTRUCTURE and single-part fetch, namespacing across mailboxes. Outlook, Apple Mail, Gmail, Thunderbird and mobile clients all work.
 - **SMTP submission** (port **465** implicit TLS in prod, `:1587` plain in dev) — send via any mail client using TinyCld credentials. Validates the envelope `MAIL FROM` address against its `mail_addresses` row and the user's mailbox membership before submitting to the provider. 25 MB total message size cap.
 - **Labels** — colored tags attached to `mail_thread_state` (per user), backed by core's unified `labels` / `label_assignments` collections shared with [Contacts](help://contacts:labels) and other packages.
 - **Search** — SQLite FTS5 across subject, snippet, sender name / email, message body (HTML-stripped), and text extracted from text-based attachments. Prefix matching (`joh*`). Recipients are not in the FTS index; the Advanced "to" filter matches them with a substring search on `recipients_to` / `recipients_cc`. Advanced filters (set via the Advanced panel): from / to / subject substrings, body words, date within a range of an anchor date, folder, and has-attachment. Search terms are treated as literal text. The server also accepts a `not` parameter that excludes terms with FTS `NOT`; only federated search sends it. Mail also registers a source with core's federated `GET /api/search` (`server/search_source.go`, plus `search: { adapter: 'search-adapter' }` in the manifest → `tinycld/mail/search-adapter.ts`), so mail rows appear in the cross-app search palette (`/`, `mail:` chip) and in the CLI; both paths call the same `searchMailResultRows` (`SearchMail` wraps it for the REST response).
@@ -103,8 +103,8 @@ The short version: every message is a `mail_messages` row owned by a `mail_threa
 │     mail_domains, mail_mailboxes, mail_mailbox_members,              │
 │     mail_addresses, mail_identities, mail_mailbox_aliases,           │
 │     mail_threads, mail_messages, mail_thread_state,                  │
-│     mail_imap_mailbox_state, mail_folder_counts, fts_mail_threads,   │
-│     fts_mail_messages                                                │
+│     mail_imap_mailbox_state, mail_folder_counts,                     │
+│     mail_correspondents, fts_mail_threads, fts_mail_messages         │
 │                                                                      │
 │   Hooks (register.go + the files it calls)                           │
 │     OnRecordAfter*(users):        ensureIdentity on create and on    │
@@ -183,6 +183,8 @@ mail_threads
 mail_messages
   thread, sender_*, recipients_*, subject, body_html (file),
   attachments (file list), attachment_thumbnails (file list),
+  attachment_names (json: stored file name → the name it was
+  attached under; PocketBase rewrites stored names past recovery),
   cid_map (json), delivery_status, message_id, in_reply_to,
   total_size, alias (legacy relation, nullable),
   delivered_to (address an inbound copy arrived through, nullable),
@@ -194,6 +196,9 @@ mail_thread_state
   (labels live in core's unified label_assignments, not a field here)
 mail_imap_mailbox_state
   mailbox, uid_validity, uid_next   (one row per mailbox; UNIQUE(mailbox))
+mail_correspondents
+  user, email, last_sent   (addresses each user has sent to; server-written only;
+                            UNIQUE(user, email))
 fts_mail_threads
   FTS5 virtual table mirroring mail_threads (subject, snippet, participants)
 fts_mail_messages
@@ -262,7 +267,7 @@ The 25 MB limit on submission is `mailproto.StartSMTP`'s default `MaxMessageByte
 - **LIST** — returns the standard set: `INBOX`, `Sent`, `Drafts`, `Trash`, `Spam`, `Archive`, `Starred`, `All Mail`, with the appropriate `\Sent` / `\Drafts` / `\Trash` / `\Junk` / `\Archive` / `\Flagged` / `\All` special-use flags. When the user has address views on (`mail_identities.address_views`), the personal inbox also lists one `Addresses/<address>` folder per visible address, if it has two or more. A message cannot be copied, moved or appended into these folders. The user's labels are listed as `Labels/<name>` folders; copying a message into one adds the label, and `CREATE` is allowed only for `Labels/<name>`.
 - **SELECT** — opens a mailbox/folder, returning UID validity and UID next. UID validity and the next-UID counter live on `mail_imap_mailbox_state`, keyed per-mailbox (one row per `mail_mailboxes` record, regardless of how many members it has). UID assignment is one SQL statement (`bumpUIDNext` in `imap_uid.go`: `UPDATE … SET uid_next = uid_next + 1 … RETURNING`). No Go lock is held; SQLite's single write connection keeps UIDs monotonic under concurrent inbound writes.
 - **STORE / APPEND / EXPUNGE / COPY / MOVE** — gated by `requireWritable`: a read-only user gets a `NO Your mail access is read-only` instead of a silent no-op.
-- **FETCH** — converts `mail_messages` rows to RFC 5322 bytes on the fly via `imap_rfc5322.go`. This is the only place TinyCld emits raw RFC 5322 — internally everything is structured fields.
+- **FETCH** — converts `mail_messages` rows to RFC 5322 bytes on the fly via `imap_rfc5322.go`. This is the only place TinyCld emits raw RFC 5322 — internally everything is structured fields. BODYSTRUCTURE and every BODY section (a part by number, a header, a text, a partial range) are read from that one built message. Each build of a row gives the same bytes: the multipart boundaries are fixed per record and the date is the stored date. A mail client fetches a large message in pieces, one FETCH each, and the pieces must join. Attachments carry the name they were attached under (`attachment_names`).
 - **IDLE** — the session subscribes to a per-mailbox channel via `idleNotifier(app)` (in `imap_notifier.go`), the core `mailproto.IdleNotifier` attached to the PocketBase app. When the package-level hooks see a new `mail_messages` row or a `mail_thread_state` change for a mailbox, they call `idleNotifier(app).Notify(mailboxID)`, which wakes up every IDLE'd session subscribed to that mailbox and dispatches an `EXISTS` / `EXPUNGE` / flag-update untagged response.
 
 ### Domain verification
@@ -351,7 +356,9 @@ server/
     client_discovery.go        Mozilla autoconfig, Outlook Autodiscover, profile routes
     client_profile.go          Apple configuration profile + profile token
     store.go                   findOrCreateThread, storeMessage
+    correspondents.go          mail_correspondents: addresses each user has sent to
     sanitize.go                bluemonday HTML sanitization, plain-text extraction
+    attachment_names.go        attachment_names: each stored file's attached name
     cid_rewrite.go             Content-ID normalization, cid_map builder
     thumbnails.go              attachment thumbnail generation
     domain_verify.go           MX / provider / SPF / DKIM / Return-Path checks
