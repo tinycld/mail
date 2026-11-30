@@ -1207,7 +1207,7 @@ func (s *imapSession) writeMessage(w *imapserver.FetchWriter, seqNum uint32, msg
 	}
 
 	if options.InternalDate {
-		respWriter.WriteInternalDate(parseDate(msg.GetString("date")))
+		respWriter.WriteInternalDate(messageDate(msg))
 	}
 
 	if options.Envelope {
@@ -1253,7 +1253,7 @@ func (s *imapSession) writeBodySection(respWriter *imapserver.FetchResponseWrite
 // buildEnvelope constructs an IMAP Envelope from a message record.
 func (s *imapSession) buildEnvelope(msg *core.Record) *imap.Envelope {
 	env := &imap.Envelope{
-		Date:      parseDate(msg.GetString("date")),
+		Date:      messageDate(msg),
 		Subject:   msg.GetString("subject"),
 		MessageID: bareMessageID(msg.GetString("message_id")),
 		InReplyTo: []string{},
@@ -1423,13 +1423,13 @@ func matchesCriteria(app core.App, msg *core.Record, criteria *imap.SearchCriter
 
 	// Check date criteria
 	if !criteria.Since.IsZero() {
-		msgDate := parseDate(msg.GetString("date"))
+		msgDate := messageDate(msg)
 		if msgDate.Before(criteria.Since) {
 			return false
 		}
 	}
 	if !criteria.Before.IsZero() {
-		msgDate := parseDate(msg.GetString("date"))
+		msgDate := messageDate(msg)
 		if !msgDate.Before(criteria.Before) {
 			return false
 		}
