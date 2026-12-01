@@ -3,7 +3,7 @@ package mail
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // verifyMailboxMembership checks that a user has access to a mailbox. Single-org:

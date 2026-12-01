@@ -3,7 +3,7 @@ package mail
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // TestMailMessagesHasDeliveryTrackingFields proves the shipped migrations add

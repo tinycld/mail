@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/automation"
 )
 

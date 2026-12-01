@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // findMailboxState returns the mail_imap_mailbox_state record for a mailbox,

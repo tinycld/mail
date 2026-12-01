@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // routingRecipients lists the addresses a message is routed by: the envelope

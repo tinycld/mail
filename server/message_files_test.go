@@ -3,7 +3,7 @@ package mail
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // PocketBase checks a file field's mimeTypes by sniffing the file's first

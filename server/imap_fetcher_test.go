@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 // TestIMAPFetcher_PullsUnseenAndIngests boots an in-memory IMAP server with

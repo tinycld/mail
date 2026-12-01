@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/appstate"
 	"tinycld.org/core/background"
 	"tinycld.org/core/readonly"

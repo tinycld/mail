@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"regexp"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 var addressSanitizer = regexp.MustCompile(`[^a-z0-9._-]`)

@@ -1,7 +1,7 @@
 package mail
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"golang.org/x/crypto/acme/autocert"
 	"tinycld.org/core/mailproto"
 )

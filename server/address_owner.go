@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // addressOwner is mail's authidentity resolver: the person whose own inbox

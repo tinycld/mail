@@ -1,8 +1,8 @@
 package mail
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 const lastMailboxOwnerMessage = "this is the mailbox's last owner — make another member an owner first"

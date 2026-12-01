@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2/imapserver"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // disabled_protocol_test.go proves the IMAP/SMTP half of the suspension gate.

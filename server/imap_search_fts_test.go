@@ -3,8 +3,8 @@ package mail
 import (
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // setupFTSMatchApp creates a test app carrying both live-shaped FTS indexes

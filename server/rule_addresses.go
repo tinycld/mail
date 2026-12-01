@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // ruleScope limits a reconcile to one user or one domain. The zero value

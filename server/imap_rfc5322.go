@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-message"
 	gomail "github.com/emersion/go-message/mail"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // buildRFC5322 constructs a complete RFC 5322 message from a PocketBase
