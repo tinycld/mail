@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // COPY, MOVE and APPEND name a destination folder. A destination that does

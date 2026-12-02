@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 const maxEmailNameLength = 64

@@ -3,7 +3,7 @@ package mail
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // verifyAliasBelongsToMailbox returns an error if alias is non-nil and does

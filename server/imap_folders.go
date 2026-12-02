@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/logging"
 )
 

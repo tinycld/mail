@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // go-imap writes every requested STATUS item by dereferencing its pointer,

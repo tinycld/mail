@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	gomail "github.com/emersion/go-message/mail"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/automation"
 )
 

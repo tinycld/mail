@@ -3,7 +3,7 @@ package mail
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // addAddressFixture adds the address tables to a hand-built fixture and

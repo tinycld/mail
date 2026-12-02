@@ -3,7 +3,7 @@ package mail
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // newCorrespondentsCollection mirrors migration 2040000019, with user as plain

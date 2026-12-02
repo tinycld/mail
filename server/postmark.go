@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/jaytaylor/html2text"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/mailer"
 )
 

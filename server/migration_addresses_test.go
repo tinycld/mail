@@ -3,8 +3,8 @@ package mail
 import (
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/rlstest"
 )
 

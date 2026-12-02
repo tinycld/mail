@@ -1,7 +1,7 @@
 package mail
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // registerMailboxCreatorGuard makes mail_mailboxes.created_by server-owned.

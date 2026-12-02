@@ -1,7 +1,7 @@
 package mail
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // recomputeThreadMarkers refreshes the has_draft and has_attachments flags on

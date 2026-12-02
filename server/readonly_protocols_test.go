@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-smtp"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/readonly"
 	"tinycld.org/core/readonly/readonlytest"
 )

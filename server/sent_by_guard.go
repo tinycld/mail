@@ -1,7 +1,7 @@
 package mail
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // registerSentByGuard makes mail_messages.sent_by server-owned.

@@ -1,6 +1,6 @@
 package mail
 
-import "github.com/pocketbase/pocketbase/core"
+import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // threadOwnedFields are the mail_threads columns the server derives from the
 // thread's messages. The thread updateRule lets any member write the thread,

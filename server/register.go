@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/mrz1836/postmark"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/appstate"
 	"tinycld.org/core/audit"
 	"tinycld.org/core/authidentity"

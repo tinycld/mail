@@ -3,8 +3,8 @@ package mail
 import (
 	"encoding/json"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 )
 
 // attachmentNamesField maps each stored attachment file name to the name it
