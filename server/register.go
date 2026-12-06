@@ -35,13 +35,16 @@ import (
 // its own runtime wiring, so it DETECTS that (coreserver.GetEmbeddedContext —
 // the single-Register contract) to pick where its protocol listeners come from:
 //
-//   - The process owns its ports: the IMAP / SMTP-submission / inbound-SMTP
-//     listeners bind fixed TCP ports here.
-//   - A supervisor owns them: this process must NEVER bind a port. The
-//     supervisor terminates TLS on :993/:465 and fronts :25, forwarding
-//     plaintext over pre-bound sockets injected through the EmbeddedContext
-//     (injected_listeners.go serves exactly those; none injected = no
-//     listeners, e.g. a supervisor running no mail at all).
+//   - No EmbeddedContext (registerMailListeners): the IMAP / SMTP-submission /
+//     inbound-SMTP servers use a listener inherited by name from a supervisor
+//     that holds the public ports, when there is one, and otherwise bind the
+//     ports themselves. Mail terminates TLS itself on this path.
+//   - An EmbeddedContext: the embedding process owns the ports and this
+//     process must NEVER bind one. The embedder terminates TLS on :993/:465
+//     and fronts :25, forwarding plaintext over pre-bound sockets injected
+//     through the EmbeddedContext (injected_listeners.go serves exactly
+//     those; none injected = no listeners, e.g. an embedder running no mail
+//     at all).
 func Register(app *pocketbase.PocketBase) {
 	registerShared(app)
 	if ec, ok := coreserver.GetEmbeddedContext(app); ok {
@@ -69,13 +72,13 @@ func registerShared(app *pocketbase.PocketBase) {
 	// sign-in screen and in a mail app (IMAP, SMTP).
 	authidentity.RegisterResolver("mail", addressOwner)
 
+	// Mail's contribution to the federated GET /api/search.
+	search.RegisterSources(searchSource())
+
 	// Storage ceilings: message bodies are real disk. No owner field —
 	// a mailbox is shared by its members, so a message is not chargeable to
 	// any one of them — which means these bytes count toward the ORG total
 	// only, never a per-user one. core/quota binds the enforcement.
-	// Mail's contribution to the federated GET /api/search.
-	search.RegisterSources(searchSource())
-
 	quota.RegisterSources(quota.Source{
 		Slug:       "mail",
 		Collection: "mail_messages",
@@ -280,7 +283,7 @@ func registerShared(app *pocketbase.PocketBase) {
 		return e.Next()
 	})
 
-	// Buffer inbound messages for batched notification delivery
+	// Buffer received messages for batched notification delivery
 	app.OnRecordAfterCreateSuccess("mail_messages").BindFunc(func(e *core.RecordEvent) error {
 		msg := e.Record
 		jobs.Run("mail notification buffer", func(context.Context) {
@@ -341,7 +344,8 @@ func registerShared(app *pocketbase.PocketBase) {
 			folderCountsLog.Error("could not fill the address view counts", "error", err)
 		}
 
-		// Send endpoint (requires auth, resolves provider from org settings)
+		// Send endpoint (requires auth; the provider comes from the
+		// deployment-wide system settings, newProviderFromSystem)
 		e.Router.POST("/api/mail/send", func(re *core.RequestEvent) error {
 			return handleSend(app, re)
 		}).BindFunc(requireAuth)
@@ -359,9 +363,9 @@ func registerShared(app *pocketbase.PocketBase) {
 			startDomainReverifyLoop(ctx, app)
 		})
 
-		// IMAP fetcher manager — runs one polling worker per org with the
-		// self-hosted SMTP provider in "imap" inbound mode. Reconciles on
-		// every mail settings record change through imapManagerFor.
+		// IMAP fetcher manager — runs one deployment-wide polling worker when
+		// the self-hosted SMTP provider is in "imap" inbound mode. Reconciles
+		// on every mail settings record change through imapManagerFor.
 		imapFetcherShutdown := startIMAPFetchers(app, jobs)
 		app.OnTerminate().BindFunc(func(te *core.TerminateEvent) error {
 			imapFetcherShutdown()
@@ -716,9 +720,9 @@ func mailboxMembersForMessage(app core.App, msgRecord *core.Record) []*core.Reco
 
 // bufferMailNotification queues a mail notification for batched delivery.
 func bufferMailNotification(app core.App, msgRecord *core.Record) {
-	// Skip outbound messages (sent by the user themselves)
-	direction := msgRecord.GetString("direction")
-	if direction == "outbound" || direction == "sent" {
+	// Drafts and sends are rows in the same collection; without this a sender
+	// gets a "New mail" push about their own reply.
+	if !isReceivedMessage(msgRecord) {
 		return
 	}
 

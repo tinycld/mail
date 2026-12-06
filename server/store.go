@@ -583,6 +583,12 @@ func isOutgoingMessage(msg *core.Record) bool {
 	return false
 }
 
+// isReceivedMessage reports whether a stored message came in from outside:
+// neither a draft nor one this mailbox sent.
+func isReceivedMessage(msg *core.Record) bool {
+	return msg.GetString("delivery_status") != "draft" && !isOutgoingMessage(msg)
+}
+
 // threadHasReceivedMessage reports whether a thread holds any inbound message.
 func threadHasReceivedMessage(app core.App, threadID string) bool {
 	messages, err := app.FindRecordsByFilter("mail_messages", "thread = {:thread}", "", 0, 0,
@@ -591,7 +597,7 @@ func threadHasReceivedMessage(app core.App, threadID string) bool {
 		return false
 	}
 	for _, msg := range messages {
-		if msg.GetString("delivery_status") != "draft" && !isOutgoingMessage(msg) {
+		if isReceivedMessage(msg) {
 			return true
 		}
 	}
