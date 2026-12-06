@@ -90,8 +90,27 @@ jobs:
       - name: Typecheck + unit
         working-directory: ws/${{ env.PACKAGE }}
         run: pnpm exec tinycld-pkg check
-      # cli/ is a second Go module (tinycld.org/packages/mail/cli) that
-      # tinycld-pkg does not cover. Its go.work — which resolves
+      # mail/server holds the Go suite: the inbound/send/draft endpoints, the
+      # IMAP and SMTP servers, the notification batcher, automation, and the
+      # RLS tests that apply the shipped migrations. `tinycld-pkg check` has no
+      # Go runner, so they run here.
+      #
+      # go mod download is not optional: in workspace mode the transitive
+      # /go.mod hashes live in go.work.sum, not go.sum, and `go test` fails with
+      # "missing go.sum entry for go.mod file" without it. The go.work itself
+      # was written by the generator during `pnpm install` above.
+      - name: Go build (server)
+        working-directory: ws/${{ env.PACKAGE }}/server
+        run: |
+          go mod download
+          go build ./...
+      # -count=1 defeats the test cache so a green run always reflects this
+      # commit's code. The suite takes about a minute, so it needs no sharding.
+      - name: Go test (server)
+        working-directory: ws/${{ env.PACKAGE }}/server
+        run: go test -count=1 ./...
+      # cli/ is a second Go module (tinycld.org/packages/mail/cli), and
+      # tinycld-pkg runs no Go. Its go.work — which resolves
       # tinycld.org/cli against the assembled app shell — is emitted by the
       # generator during the install above, so this must follow it.
       #
