@@ -6,17 +6,21 @@ import (
 )
 
 // registerAutomationResolver installs mail's OwnerResolver and TriggerFilter
-// for the "mail:message-received" trigger.
+// for the "mail:message-received" and "mail:message-bounced" triggers,
+// registers the "mail:message-classified" trigger (registerClassifiedTrigger),
+// and installs the automatic-mail send guards on mail_messages and
+// classifications.
 //
 // mail_messages has no direct user FK — a message belongs to whichever users
 // are members of its mailbox — so the generic owner auto-detection in
 // automation.ResolveOwners can't find it (OwnerResolver).
 //
 // The mail_messages create hook fires for every kind of message row, not
-// just genuinely received ones: composing a draft, sending outbound mail,
-// and a bounce/spam-complaint webhook update all pass through it too. A
-// trigger filter gates the event at the source so drafts and outbound sends
-// never enqueue "message-received" runs, for org-scoped rules as well as
+// just genuinely received ones: composing a draft and sending outbound mail
+// pass through it too. (A bounce or spam complaint is an update of the sent
+// row, in delivery_events.go, so it reaches the "mail:message-bounced"
+// trigger, not this one.) A trigger filter gates the event at the source so
+// drafts and outbound sends never enqueue "message-received" runs, for org-scoped rules as well as
 // personal ones (TriggerFilter, unlike OwnerResolver, applies to both).
 func registerAutomationResolver() {
 	automation.RegisterOwnerResolver("mail:message-received", messageOwnerResolver)
@@ -38,8 +42,8 @@ func registerAutomationResolver() {
 }
 
 // deliveryFailureStatuses are the two delivery_status values that mean the
-// message did not reach its recipient: a hard bounce, and a recipient marking
-// it as spam.
+// message did not reach its recipient: a bounce (soft or hard; bounce_class
+// tells them apart), and a recipient marking it as spam.
 var deliveryFailureStatuses = map[string]bool{
 	"bounced":        true,
 	"spam_complaint": true,
@@ -91,13 +95,8 @@ func messageOwnerResolver(app core.App, record *core.Record) []string {
 // endpoints_bounce.go). A message that just arrived over the inbound webhook
 // or IMAP sync reads as "sending" (storeMessage's default when unset) or
 // "delivered" (APPEND-to-inbox) — anything not in this set counts as
-// received.
-//
-// bufferMailNotification's own outbound guard reads a "direction" field that
-// mail_messages does not have in the shipped schema (no migration ever adds
-// it, no Go code ever sets it) — that check is dead and never skips
-// anything. delivery_status is the field mail's own send/draft/inbound code
-// paths actually set, so it is the real signal to gate on here.
+// received. bufferMailNotification gates on the same signal through
+// isReceivedMessage (store.go), which also reads sent_by.
 var outboundOrNonReceivedDeliveryStatuses = map[string]bool{
 	"draft":          true,
 	"sent":           true,

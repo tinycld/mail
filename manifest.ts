@@ -7,8 +7,10 @@ const manifest = {
     nav: { label: 'Mail', icon: 'mail', order: 5, shortcut: 'm' },
     sidebar: { component: 'sidebar' },
     slots: ['sidebar.after-labels', 'setup-domain-options'],
-    // Inside core's confirm to remove a person from a group, or to delete a
-    // group: names the addresses the person or the members lose.
+    // GroupRemovalNotice sits inside core's confirm to remove a person from a
+    // group, or to delete a group, and names the addresses the person or the
+    // members lose. MemberEmailPanel and GroupEmailPanel add an Email section
+    // to core's member and group drawers.
     sidebarContributions: [
         { target: 'core', slot: 'group-member-removal', component: 'settings/GroupRemovalNotice' },
         {
@@ -126,10 +128,10 @@ const manifest = {
         module: 'tinycld.org/packages/mail/cli',
     },
     repository: { url: 'https://github.com/tinycld/mail' },
-    // 0.8.0 is the first released core with the group-member-removal slot,
-    // MultiSelectInput, useMyLiveQuery's queryKey and the app on group
-    // membership events, which this version uses. It is also the first core
-    // with `mailhost` and `useMailHost` (Settings → Account → Mail apps).
+    // Pinned to the 0.13 core line. The oldest core features this version
+    // uses (the group-member-removal slot, MultiSelectInput, useMyLiveQuery's
+    // queryKey, the app on group membership events, `mailhost` and
+    // `useMailHost`) arrived in 0.8.0, so the floor covers them.
     peerVersions: { '@tinycld/core': '>=0.13.0 <0.14.0' },
 }
 

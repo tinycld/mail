@@ -2,7 +2,7 @@
 
 Gmail-style email for your server — threaded conversations, rich-text composer, attachments, delivery tracking, a privacy-preserving image proxy, custom domains, and native IMAP + SMTP servers so any desktop or mobile mail client just works.
 
-A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a standalone git repo alongside the [`tinycld`](https://tinycld.org/) app shell and other sibling feature packages (`drive`, `contacts`, `calendar`, `calc`, `text`, `google-takeout-import`). `@tinycld/core` is the shared runtime/UI library, nested inside the `tinycld` shell repo at `tinycld/core/` and imported as `@tinycld/core`.
+A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a standalone git repo alongside the [`tinycld`](https://tinycld.org/) app shell and other sibling feature packages (`drive`, `contacts`, `calendar`, `calc`, `text`, `boards`, `books`, `google-takeout-import`). `@tinycld/core` is the shared runtime/UI library, nested inside the `tinycld` shell repo at `tinycld/core/` and imported as `@tinycld/core`.
 
 ## What it does
 
@@ -14,9 +14,11 @@ User-facing features:
 - **Addresses** — each address is a `mail_addresses` row (`local_part` on a domain) that points at one mailbox or at one group. A mailbox can have many addresses on any domain (`support@`, `help@`, `contact@` all landing in the same mailbox). A domain's `coverage` (`everyone`, `groups`, or `manual`) controls which people get `<email name>@domain` automatically. Mail to a group address goes to the own inbox of each group member. The compose window's **From** picker lists every address of every mailbox the user is a member of (`useSendableIdentities`); replies use the address the inbound message was delivered to (`mail_messages.delivered_to`). The legacy `mail_mailbox_aliases` table is still accepted from released clients; the server copies each alias into `mail_addresses`.
 - **Threaded conversations** — server-side grouping using RFC 5322 `In-Reply-To` and `References` headers, with a normalized-subject fallback. Per-thread read / starred / folder state is **per user**, so shared-mailbox members don't step on each other's read state.
 - **Folders** — Inbox, Starred, Sent, Drafts, All Mail, Spam, Trash, Archive. Starred and Sent are flags (`is_starred`, `is_sent`) on `mail_thread_state`, orthogonal to folder; Inbox, Drafts, Trash, Spam and Archive are mutually-exclusive `folder` enum values. A reply keeps its thread's folder and sets `is_sent`; a thread the user starts is filed under `sent`. The Sent views (web list, search, IMAP, folder counts) read `is_sent` and exclude trash and spam. All Mail is a view that ignores folder placement.
-- **Unified All Inboxes** — when a user has 2+ mailboxes, a synthetic "All Inboxes" entry tops the sidebar with the union of new unread threads across every mailbox.
+- **Unified All Inboxes** — when a user has 2+ mailboxes, a synthetic "All Inboxes" entry tops the sidebar. It lists every Inbox thread of every mailbox, read and unread; its badge counts the unread ones.
+- **Address views** — a user whose personal inbox has two or more addresses can turn on address views in **Settings → Account → Email** (`mail_identities.address_views`) and hide single addresses there (`hidden_address_views`). Each visible address then gets its own Inbox view under the personal inbox in the sidebar, with an unread badge (`useAddressViews`), and its own `Addresses/<address>` IMAP folder. A thread is in a view when its `address_keys` (`server/address_keys.go`) hold that address.
+- **Email name and Default From** — **Settings → Account → Email** (`settings/AccountEmail.tsx`) shows the user's addresses and lets them pick their Default From address (`DefaultFromPicker`). Only an admin can change a person's email name (`EmailNameForm`, also shown in core's member drawer through `MemberEmailPanel`); the rename moves the inbox's main address to the new name in the same transaction (`server/identity_edits.go`). When an admin renames a user's login and the email name was made from the old username, the address follows the new name, and the old address stays as an added address so mail to it still arrives (`server/username_follow.go`).
 - **Rich-text composer** — core's shared Tiptap editor on both platforms (`useMailEditor` → `useRichEditor`; native runs it in a WebView through TenTap), with attachments, inline images via `cid:` rewriting, recipient autocomplete (sources from [Contacts](help://contacts:getting-started) when installed), and drafts saved when the compose window closes.
-- **Delivery tracking** — every outgoing message carries a `delivery_status` enum (`draft` | `sending` | `sent` | `delivered` | `bounced` | `spam_complaint`). The status is updated by Postmark's bounce webhook, or synchronously from the SMTP conversation when the self-hosted provider is in use.
+- **Delivery tracking** — every `mail_messages` row carries a `delivery_status` enum (`draft` | `sending` | `sent` | `delivered` | `bounced` | `spam_complaint`). An outgoing message is stored as `sent`, or `bounced` when the provider rejected every recipient synchronously; Postmark's bounce webhook later sets `bounced` or `spam_complaint`, and its delivery callback sets `delivered_at` without changing the status. No path sets `delivered` on an outgoing message: `delivered` marks a message that an IMAP client APPENDed into a non-Drafts, non-Sent folder, and inbound mail keeps `storeMessage`'s default, `sending`.
 - **Privacy-preserving image proxy** — all external images in inbound HTML are rewritten to `/api/mail/image-proxy?token=<auth>&url=<original>`. The proxy fetches images server-side with a 1-hour in-memory cache (500 entries), refuses private IPs (SSRF guard), and caps responses at 10 MB. Senders see your server's IP and not your browser.
 - **HTML sanitization** — every inbound HTML body is run through `bluemonday`'s UGC policy with table support enabled, before it touches a client. `<script>`, `<iframe>`, `<form>`, event handlers, and unsafe URL schemes are stripped; tables and inline styles for common elements are preserved so corporate templates still render.
 - **Attachment thumbnails** — server-side thumbnail generation via `core/thumbnails` for PDFs, Office docs, EPUBs, and HEIC photos. Plain images get on-demand `?thumb=` via PocketBase. Generated asynchronously on the same hook that fires for new messages.
@@ -25,22 +27,25 @@ User-facing features:
 - **IMAP server** (port **993** implicit TLS in prod, `:1143` plain in dev) — full read / state-sync support via `github.com/emersion/go-imap/v2`. IDLE for push, UID validity for offline-safe sync, RFC 5322 message fetch with BODYSTRUCTURE and single-part fetch, namespacing across mailboxes. Outlook, Apple Mail, Gmail, Thunderbird and mobile clients all work.
 - **SMTP submission** (port **465** implicit TLS in prod, `:1587` plain in dev) — send via any mail client using TinyCld credentials. Validates the envelope `MAIL FROM` address against its `mail_addresses` row and the user's mailbox membership before submitting to the provider. 25 MB total message size cap.
 - **Labels** — colored tags attached to `mail_thread_state` (per user), backed by core's unified `labels` / `label_assignments` collections shared with [Contacts](help://contacts:labels) and other packages.
-- **Search** — SQLite FTS5 across subject, snippet, sender name / email, message body (HTML-stripped), and text extracted from text-based attachments. Prefix matching (`joh*`). Recipients are not in the FTS index; the Advanced "to" filter matches them with a substring search on `recipients_to` / `recipients_cc`. Advanced filters (set via the Advanced panel): from / to / subject substrings, body words, date within a range of an anchor date, folder, and has-attachment. Search terms are treated as literal text. The server also accepts a `not` parameter that excludes terms with FTS `NOT`; only federated search sends it. Mail also registers a source with core's federated `GET /api/search` (`server/search_source.go`, plus `search: { adapter: 'search-adapter' }` in the manifest → `tinycld/mail/search-adapter.ts`), so mail rows appear in the cross-app search palette (`/`, `mail:` chip) and in the CLI; both paths call the same `searchMailResultRows` (`SearchMail` wraps it for the REST response).
+- **AI classification** — after an inbound message is stored, a background job (`enqueueClassification` in `server/classify.go`) asks core's `tinycld.org/core/classifier` to give it one label from a taxonomy of plain-English rules, separately for each mailbox member who turned it on. It runs only when an admin has turned on the classifier. Each user picks a mode (`off`, `preview`, `labels`, `labels_archive`) and a taxonomy (the org default or their own) in **Settings → Account → AI classification** (`settings/Classification.tsx`); admins edit the org taxonomy in **Settings → Mail → AI classification** (`settings/ClassificationOrg.tsx`). The first stage reads metadata only; the body is sent only when an archive decision needs more confidence. `decideAction` (`server/classify_apply.go`) archives only when the user chose `labels_archive`, the label is archive eligible, the confidence reaches the admin's threshold, the chosen label is the model's own top probability (`ArgmaxMismatch` is false), the message started the thread, and the thread is still in the Inbox. Each result is a core `classifications` row, shown as a chip in the message header (`AiLabelChip`) and in the account panel's recent list. Help topic: `help/ai-classification.md`.
+- **Search** — SQLite FTS5 across subject, snippet, sender name / email, message body (HTML-stripped), and text extracted from text-based attachments. Prefix matching (`joh*`). Recipients are not in the FTS index; the Advanced "to" filter matches them with a substring search on `recipients_to` / `recipients_cc`. Advanced filters (set via the Advanced panel): from / to / subject substrings, body words, date within a range of an anchor date, folder, and has-attachment. Search terms are treated as literal text. The server also accepts a `not` parameter that excludes terms with FTS `NOT`; federated search and the CLI (`tinycld mail search --not`) send it, the web UI does not. Mail also registers a source with core's federated `GET /api/search` (`server/search_source.go`, plus `search: { adapter: 'search-adapter' }` in the manifest → `tinycld/mail/search-adapter.ts`), so mail rows appear in the cross-app search palette (`/`, `mail:` chip) and in the CLI; both paths call the same `searchMailResultRows` (`SearchMail` wraps it for the REST response).
 - **Realtime updates** — message arrivals, read-state changes, and folder moves propagate via PocketBase's built-in collection-realtime subscriptions (`pbtsdb` `useLiveQuery`). IMAP IDLE notifications are dispatched through an internal mailbox-keyed notifier so IMAP clients see new messages within a second.
 - **Audit logging** — `mail_domains`, `mail_mailboxes`, `mail_mailbox_members`, `mail_addresses`, `mail_mailbox_aliases`, `mail_messages`, and `mail_thread_state` all register with `core/audit` from `registerShared` in `server/register.go`.
-- **Notifications** — new-message arrivals are buffered per-user and dispatched in batched core-notify pings every two minutes, so users get one summary notification per cycle instead of one per message.
+- **Notifications** — every new received `mail_messages` row (not drafts or outgoing mail, see [Notification batcher](#notification-batcher)) is buffered per-user and dispatched in batched core-notify pings every two minutes, so users get one summary notification per cycle instead of one per message.
 - **Storage quota** — `registerShared` (`server/register.go`) registers `mail_messages` / `total_size` as a source with `core/quota`. There is no `quota` block in `manifest.ts`. A mailbox is shared, so there is no `ownerField`: message bytes count toward the deployment-wide ceiling only. A create or growth that would cross it is refused with HTTP 413 `storage limit exceeded`.
-- **Read-only package access** — a user whose mail access level is below full (`pkgaccess.CanWrite`) is enforced over the protocol servers as well as REST: SMTP submission refuses at AUTH with `535 Your mail access is read-only; sending is not permitted` (`smtp_session.go`), and IMAP answers STORE / APPEND / EXPUNGE / COPY / MOVE with `NO Your mail access is read-only` (`requireWritable` in `imap_session.go`).
+- **Outbound stats** — `registerShared` also registers `sendsSince` (`server/send_gate.go`, which counts `sent` and `bounced` messages since a time) with core's `outboundstats` as `mail`, so the code that composes the app can read how much this deployment has sent.
+- **Read-only package access** — a user whose mail access level is below full (`pkgaccess.CanWrite`) is enforced over the protocol servers as well as REST: SMTP submission refuses at AUTH with `535 Your mail access is read-only; sending is not permitted` (`smtp_session.go`), and IMAP answers STORE / APPEND / EXPUNGE / COPY / MOVE / CREATE / DELETE / RENAME with `NO Your mail access is read-only` (`requireWritable` in `imap_session.go`).
 - **Inherited listeners** — the manifest's `ports` field declares `imaps` (993), `submissions` (465), and `smtp` (25), each with the same enable-env and address-override rules `StartIMAPServer` / `StartSMTPServer` / `StartSMTPInboundServer` already read. The supervisor that holds the public ports binds those ports once and passes them down to the server by name; mail checks for an inherited listener under its port's name before binding anything itself, and still terminates TLS/STARTTLS on its own. When the supervisor begins to drain the server, mail stops accepting on these ports at once (a `drainhooks.OnBegin` handler) and lets open sessions finish, and the inbound MX answers `451` (try later) while the server is read-only. Without a supervisor, mail binds the ports itself exactly as before. Separately, `Register` also detects an embedding process via `coreserver.GetEmbeddedContext`: such a process can pass mail pre-opened sockets of its own, in which case mail never binds a port and serves exactly those sockets instead (`server/injected_listeners.go`).
 
 ## Automation rules
 
-Mail contributes triggers and actions to the workflow-rules engine, so users can build "when this happens, do that" rules without writing code. Definitions live in `tinycld/mail/automation.ts`, declared via `automation: { definitions: 'automation' }` in `manifest.ts` plus a `"./automation"` entry in the package's exports map; the Go-side trigger filters and owner resolvers live in `server/automation.go`, and the action handlers in `server/automation_actions.go`.
+Mail contributes triggers and actions to the workflow-rules engine, so users can build "when this happens, do that" rules without writing code. Definitions live in `tinycld/mail/automation.ts`, declared via `automation: { definitions: 'automation' }` in `manifest.ts` plus a `"./automation"` entry in the package's exports map; the Go-side trigger filters and owner resolvers live in `server/automation.go` (the classified trigger and the extra fields in `server/automation_classified.go`), and the action handlers in `server/automation_actions.go`.
 
 **Triggers**
 
-- **`mail:message-received`** — "A message arrives". Fires on genuinely inbound mail only; drafts, outbound sends, and bounce records never fire it (enforced server-side by a Go trigger filter, `messageIsInbound`). Exposed fields: `subject`, `sender_email` (labelled "Sender"), `sender_name`, `has_attachments`, `delivered_to` (labelled "Received at address" — the `mail_addresses` row the message arrived at; a condition on it picks an address record, matched by id).
-- **`mail:message-bounced`** — "A message bounces". A `mail_messages` update watching `delivery_status`. Exposed fields: `subject`, `bounce_reason`, `delivery_status`, `sender_email`.
+- **`mail:message-received`** — "A message arrives". Fires on genuinely inbound mail only; drafts, outbound sends, and bounce records never fire it (enforced server-side by a Go trigger filter, `messageIsInbound`). Exposed fields: `subject`, `sender_email` (labelled "Sender"), `sender_name`, `has_attachments`, `delivered_to` (labelled "Received at address" — the `mail_addresses` row the message arrived at; a condition on it picks an address record, matched by id). Extra fields: `has_sent_to_sender` ("I have sent email to the sender") and `sender_in_contacts` ("Sender is in my contacts"). The server computes them (`receivedFields` in `server/automation_classified.go`) for personal rules only, and offers `sender_in_contacts` only when an address book is installed.
+- **`mail:message-classified`** — "AI classifies a message". A create on core's `classifications` collection. A Go trigger filter (`classificationIsMail` in `server/automation_classified.go`) fires it only for a mail row that is not a preview, has no error, and has a label; the owner is the row's user. Exposed fields: `label_name` ("AI label"), `confidence`, `stage`, `action`. Extra fields: `subject`, `sender_email`, `sender_name`, `archived` ("Archived by AI"), `has_sent_to_sender`, `sender_in_contacts`. The mail actions below act on the classified message.
+- **`mail:message-bounced`** — "A message bounces". A `mail_messages` update watching `delivery_status`. A Go trigger filter (`messageDidBounce` in `server/automation.go`) fires it only when the new status is `bounced` or `spam_complaint`, never on the ordinary `sending` → `sent` change. Exposed fields: `subject`, `bounce_reason`, `delivery_status`, `sender_email`.
 
 **Actions** (all `kind: 'native'`)
 
@@ -54,13 +59,13 @@ Mail contributes triggers and actions to the workflow-rules engine, so users can
 
 All five are native rather than record-ops because folder / read / star state lives per-user on `mail_thread_state`, not on the `mail_messages` row — there is no single field on the triggering record for a generic record-op to set.
 
-A shared mailbox has no direct user FK, so `mail/server/automation.go` registers `messageOwnerResolver` to fan a match out to the mailbox's members: a personal rule acts only on the owner's own view of the thread, while an organization rule acts for every mailbox member. A rule may not send to any address of its own mailbox, or to a group address that delivers to that mailbox — `ruleRecipient` rejects both as self-feeding loops.
+A shared mailbox has no direct user FK, so `mail/server/automation.go` registers `messageOwnerResolver` to fan a match out to the mailbox's members. Which users an action then acts for is decided by `actionAudience` (`server/automation_actions.go`), always within the mailbox's members: a personal rule acts only on the owner's own view of the thread, while an organization rule acts for every mailbox member. For `mail:message-classified`, a classification belongs to one user, so an organization rule acts only for that row's user. A rule may not send to any address of its own mailbox, or to a group address that delivers to that mailbox — `ruleRecipient` rejects both as self-feeding loops.
 
 The user-facing help topic is `help/rules.md`; see [Automation rules](https://tinycld.org/docs/automation-rules) for the end-user guide, and [package automation](https://tinycld.org/docs/anatomy/automation) for the package-author contract.
 
 ## Mounting with IMAP and SMTP
 
-For users connecting Outlook, Apple Mail, Gmail, Thunderbird, DAVx5, or any other standard mail client:
+For users connecting Outlook, Apple Mail, Gmail, Thunderbird, or any other standard mail client:
 
 | Protocol | Port (prod) | Encryption  | Auth                       |
 |----------|-------------|-------------|----------------------------|
@@ -77,7 +82,13 @@ Autoconfig and Autodiscover answer only for a verified domain, and the answer de
 
 Per-client connection walkthroughs (Outlook Windows / macOS, Apple Mail macOS / iOS, the Gmail app on Android, Thunderbird) live in the in-app help topics `mail:imap` and `mail:smtp` — they live there rather than in this README so they stay in sync with what users actually see in those clients.
 
-In dev mode, plain listeners run on `:1143` (IMAP) and `:1587` (SMTP) with optional STARTTLS so curl / openssl-based testing is easy. Set `IMAP_ENABLED=false` or `SMTP_ENABLED=false` to disable either server.
+In dev mode, plain listeners run on `:1143` (IMAP) and `:1587` (SMTP) with optional STARTTLS so curl / openssl-based testing is easy. When a TLS certificate is configured, dev also starts implicit-TLS listeners on `:1993` (IMAP) and `:1465` (SMTP); if one of these ports is taken, the server logs it and keeps the plain listener. Set `IMAP_ENABLED=false` or `SMTP_ENABLED=false` to disable either server.
+
+Listener configuration (environment variables; TLS resolution and binding live in core's `mailproto`):
+
+- **TLS** — IMAP reads `IMAP_TLS_CERT` / `IMAP_TLS_KEY`; SMTP submission reads `SMTP_TLS_CERT` / `SMTP_TLS_KEY` and falls back to the IMAP pair; the port-25 listener reads `SMTP_INBOUND_TLS_CERT` / `SMTP_INBOUND_TLS_KEY` and falls back to the SMTP pair. With no cert files, autocert (`AUTOCERT_ENABLED=true` + `PRIMARY_DOMAIN`) is used. In production, IMAP and SMTP submission refuse to start without TLS (set `IMAP_ENABLED=false` / `SMTP_ENABLED=false` to run without them).
+- **Addresses** — `IMAPS_ADDR` (default `:993`), `IMAP_ADDR` (dev plain, `:1143`), `SMTPS_ADDR` (default `:465`), `SMTP_ADDR` (dev plain, `:1587`), `SMTP_INBOUND_ADDR` (default `:25`, with `MAIL_INBOUND_SMTP_ENABLED=true`).
+- **Other** — `IMAP_INSECURE_AUTH=true` / `SMTP_INSECURE_AUTH=true` allow AUTH without TLS (always allowed in dev); `SMTP_DOMAIN` is the name the submission server announces (default `localhost`); `SMTP_PUBLIC_HOSTNAME` is the name the port-25 listener announces.
 
 ## Theory of operations
 
@@ -124,7 +135,7 @@ The short version: every message is a `mail_messages` row owned by a `mail_threa
 │     GET   /api/mail/search                        (auth, FTS)        │
 │     POST  /api/mail/domains                       (auth, admin/owner)│
 │     POST  /api/mail/domains/{id}/verify           (auth, admin/owner)│
-│     GET   /api/mail/domains/{id}/webhook-urls     (auth)             │
+│     GET   /api/mail/domains/{id}/webhook-urls     (auth, admin/owner)│
 │     POST  /api/mail/inbound/{token}               (webhook secret)   │
 │     POST  /api/mail/bounces/{token}               (webhook secret)   │
 │     GET   /api/mail/image-proxy?token=...&url=... (auth via token)   │
@@ -158,9 +169,11 @@ The short version: every message is a `mail_messages` row owned by a `mail_threa
 mail_domains
   domain, webhook_secret, verified + per-check *_verified flags,
   verification_details (json), coverage ('everyone'|'groups'|'manual'),
-  coverage_groups (relation list), rank
+  coverage_groups (relation list), rank, provider_domain_metadata (json),
+  last_checked_at
 mail_mailboxes
-  domain, address (local part), display_name, type ('personal'|'shared'), name
+  domain, address (local part), display_name, type ('personal'|'shared'), name,
+  created_by (server-owned)
   (domain + address are also stored as the mailbox's primary mail_addresses row)
 mail_mailbox_members
   mailbox, user, group, role ('owner'|'member')
@@ -181,17 +194,22 @@ mail_threads
   mailbox, subject, snippet, latest_date, message_count, participants,
   has_attachments, has_draft, address_keys
 mail_messages
-  thread, sender_*, recipients_*, subject, body_html (file),
+  thread, sender_*, recipients_*, subject, snippet, date, body_html (file),
+  raw_headers (file), imap_uid, has_attachments,
   attachments (file list), attachment_thumbnails (file list),
+  attachment_thumbnail_map (json),
   attachment_names (json: stored file name → the name it was
   attached under; PocketBase rewrites stored names past recovery),
   cid_map (json), delivery_status, message_id, in_reply_to,
   total_size, alias (legacy relation, nullable),
   delivered_to (address an inbound copy arrived through, nullable),
-  sent_from (address a sent message went out as, nullable)
+  sent_from (address a sent message went out as, nullable),
+  sent_by (server-owned), provider_message_id, delivered_at,
+  bounce_class ('soft'|'hard'|'complaint'), bounce_reason, is_auto_submitted
 mail_thread_state
   thread, user, folder ('inbox'|'sent'|'drafts'|'trash'|'spam'|'archive'),
-  is_read, is_starred, is_sent, address_keys
+  is_read, is_starred, is_sent, address_keys,
+  mailbox + latest_date (copied from the thread; server-owned)
   UNIQUE(thread, user)
   (labels live in core's unified label_assignments, not a field here)
 mail_imap_mailbox_state
@@ -206,10 +224,10 @@ fts_mail_messages
 mail_folder_counts
   base collection: one row per (user, mailbox) with inbox / inbox_total /
   archive / drafts / sent / starred / trash / spam / total counts, plus
-  inbox_by_address (JSON: unread inbox count per address)
+  inbox_by_address (JSON: {unread, total} inbox counts per address)
 ```
 
-The folder-counts collection (`1830000013_folder_counts_table.js`, which replaces the earlier `1830000000_create_mail_folder_counts_view.js` view) is what the sidebar's per-folder badge numbers query — a single aggregated row per user × mailbox, so the sidebar doesn't run separate filtered counts per mailbox. A Go hook (`registerFolderCountHooks` in `server/folder_counts.go`) recomputes the row on every `mail_thread_state` create, update, or delete, so realtime keeps the badges current. `useMailboxFolderCounts` exposes every column, including `archive`, `inboxTotal`, and `total`; the sidebar shows folder badges for Inbox (unread), Drafts, Spam, and Trash, plus unread badges on "All Inboxes" and on each per-address view (from `inbox_by_address`), and the per-folder totals feed the thread list's page indicator.
+The folder-counts collection (`1830000013_folder_counts_table.js`, which replaces the earlier `1830000000_create_mail_folder_counts_view.js` view) is what the sidebar's per-folder badge numbers query — a single aggregated row per user × mailbox, so the sidebar doesn't run separate filtered counts per mailbox. A Go hook (`registerFolderCountHooks` in `server/folder_counts.go`) recomputes the row on every `mail_thread_state` create, update, or delete, and on a `mail_identities` update that changes the address views, so realtime keeps the badges current. `useMailboxFolderCounts` exposes every column, including `archive`, `inboxTotal`, and `total`; the sidebar shows folder badges for Inbox (unread), Drafts, Spam, and Trash, plus unread badges on "All Inboxes" and on each per-address view (from `inbox_by_address`), and the per-folder totals feed the thread list's page indicator.
 
 ### Threading
 
@@ -230,21 +248,21 @@ A message arrives at `support@example.com` (Postmark path shown; the self-hosted
 2. **Postmark webhook** — Postmark POSTs the parsed JSON to `/api/mail/inbound/{webhook_secret}` on your TinyCld instance, where the secret is the 32-character hex `webhook_secret` stamped onto `mail_domains` at creation time.
 3. **Auth** — TinyCld's handler validates the secret via `isValidDomainWebhookSecret` (looks up the domain whose secret matches). Note: the URL itself is the credential — there's no signature, because Postmark uses URL-based auth for inbound webhooks.
 4. **Parse** — `provider.ParseInbound(body)` produces a normalized `InboundMessage` with sender, recipients, subject, headers, HTML / plain bodies, and attachments.
-5. **Resolve recipients** — `routeInbound` (`server/inbound_routing.go`) takes the envelope recipient first, then each `To`, then each `Cc` (`routingRecipients`, each address once). It removes a plus tag, then resolves each address through its `mail_addresses` row (`deliveryTargets`). An inbox address gives that inbox. A group address gives the own inbox of each group member. An inbox that two recipients reach stores one copy, and that copy records the first matching address in `delivered_to`. When no copy is stored and a recipient is unknown, the webhook answers 403 `No mailbox for recipient(s): …`, so the provider bounces the message; the port-25 listener refuses an unknown recipient at RCPT with `550 5.1.1 No such mailbox`. When at least one copy is stored, the unmatched recipients are logged and skipped. A failed lookup is a storage failure, so the webhook answers 500 and the provider retries.
-6. **Store** — `storeMessage` finds-or-creates the thread, inserts the `mail_messages` row, persists attachments (one PB file per attachment plus generated thumbnails), and creates `mail_thread_state` rows for every member of the mailbox with `folder='inbox'`, `read=false`.
+5. **Resolve recipients** — `routeInbound` (`server/inbound_routing.go`) takes the envelope recipient first, then each `To`, then each `Cc` (`routingRecipients`, each address once). It removes a plus tag, then resolves each address through its `mail_addresses` row (`deliveryTargets`). An inbox address gives that inbox. A group address gives the own inbox of each group member. An inbox that two recipients reach stores one copy, and that copy records the first matching address in `delivered_to`. When no copy is stored and a recipient is unknown, the webhook answers 403 `No mailbox for recipient(s): …`, so the provider bounces the message; the port-25 listener refuses an unknown recipient at RCPT with `550 5.1.1 No such mailbox`. When at least one copy is stored, the unmatched recipients are logged and skipped. A failed lookup is a storage failure. The webhook answers 500, so the provider retries, when nothing was stored or the message has a `Message-ID` (`retryIsSafe`: the retry skips the copies already stored). When some copies were stored and the message has no `Message-ID`, a retry would duplicate them, so the webhook answers 200 and logs the failure.
+6. **Store** — `processInboundForMailbox` (`endpoints_inbound.go`) stores each mailbox's copy in one transaction. A message whose `Message-ID` the mailbox already holds is skipped; if that copy is one the mailbox sent to itself, the thread is filed into every member's Inbox instead (`fileIntoInbox`). Otherwise it calls `findOrCreateThread`, creates a `mail_thread_state` row for every member of the mailbox with `folder='inbox'`, `is_read=false` (`ensureThreadState`), then `storeMessage` inserts the `mail_messages` row into that thread and persists the attachments (one PB file per attachment), and `updateThreadMetadata` updates the thread's message count, snippet, latest date and participants.
 7. **Sanitize** — the HTML body is run through `sanitizeEmailHTML` (bluemonday UGC + tables + cid scheme) before persistence. Plain-text version is kept verbatim.
 8. **CID rewriting** — `buildCIDMap` zips each attachment's `Content-ID` header (normalized to strip angle brackets and `cid:` prefix) with its stored filename, persisted on `mail_messages.cid_map` as JSON. The client uses this map to rewrite `<img src="cid:...">` to actual file URLs at render time.
-9. **Post-hooks** — FTS sync, attachment thumbnail generation (`generateAttachmentThumbnails` via `core/thumbnails`), IMAP IDLE notifier ping for any connected IMAP clients of this mailbox, and buffered notification dispatch.
+9. **Post-hooks** — FTS sync, attachment thumbnail generation (the after-create hook's `startAttachmentThumbnails` → `generateAttachmentThumbnails` via `core/thumbnails`), IMAP IDLE notifier ping for any connected IMAP clients of this mailbox, and buffered notification dispatch.
 
 ### Outbound flow
 
 Composing a message in the web UI:
 
-1. Closing the compose window with a non-empty body POSTs to `/api/mail/draft` (`handleClose` in `ComposeWindow.tsx`). The handler upserts a `mail_messages` row with `delivery_status='draft'`, threaded into a draft thread if one exists (matched on the in-progress message's `In-Reply-To` for replies, or a fresh thread for new compositions).
-2. Hit Send → `POST /api/mail/send`. The handler validates: the To list is non-empty, the user is a member of the From mailbox, the From address belongs to that mailbox (`resolveSendAddress`: the `from_address_id` row, else a legacy `alias_id` from a released client, else the mailbox's default address), and the message size is under 25 MB.
+1. Closing the compose window with a non-empty body POSTs to `/api/mail/draft` (`handleClose` in `ComposeWindow.tsx`). The handler upserts a `mail_messages` row with `delivery_status='draft'`. A draft that is already stored (the request names its record id) is updated in place. A new draft calls `findOrCreateThread` with the subject only (no `In-Reply-To` or `References`), so it joins an existing thread only through the prefixed-subject fallback; otherwise it gets a fresh thread.
+2. Hit Send → `POST /api/mail/send`. The handler validates: the To list is non-empty, the user is a member of the From mailbox, the From address belongs to that mailbox (`resolveSendAddress`: the `from_address_id` row, else a legacy `alias_id` from a released client, else the mailbox's default address), and the message size is under 25 MB. Then `checkSendAllowed` (`server/send_gate.go`) runs before the provider is called, on every send path (REST, SMTP submission, rule actions). It refuses: more than 100 recipients; a sending domain whose SPF, DKIM or Return-Path is not verified (the refusal names the missing records); a send over the hourly ceiling, when one is set; a send over the daily limit (`mail.max_sends_per_day` on a standalone deployment; it resets at midnight UTC); and any send when a count cannot be computed (the gate fails closed).
 3. The send handler calls `provider.Send(message)` first — for Postmark, this is `POST /email` with subject, body, recipients, attachments base64-encoded. No `mail_messages` row is written before this call.
 4. On success, the provider returns a `MessageID`. The handler then finds-or-creates the thread and stores the `mail_messages` row with that `message_id` and a `delivery_status` from `deliveryStatusForResult`: `sent`, or `bounced` when the provider rejected every recipient synchronously (per-recipient rejections are recorded in `bounce_reason` either way).
-5. Postmark eventually POSTs delivery, bounce, or spam-complaint callbacks to `/api/mail/bounces/{webhook_secret}`. The handler (`applyDeliveryEvent` in `server/delivery_events.go`) looks up the message by `provider_message_id` or `message_id`. A delivery sets `delivered_at` and leaves `delivery_status` unchanged; a bounce or spam complaint sets `delivery_status` to `bounced` or `spam_complaint`, plus `bounce_class` and `bounce_reason`.
+5. Postmark eventually POSTs delivery, bounce, or spam-complaint callbacks to `/api/mail/bounces/{webhook_secret}`. The handler (`applyDeliveryEvent` in `server/delivery_events.go`) looks up the message by `provider_message_id` or `message_id`. A delivery sets `delivered_at` and leaves `delivery_status` unchanged, except that a delivery for a message already `bounced` or `spam_complaint` is dropped and does not set `delivered_at`; a bounce or spam complaint sets `delivery_status` to `bounced` or `spam_complaint`, plus `bounce_class` and `bounce_reason`.
 6. If `provider.Send` fails synchronously, nothing is stored and the API returns the error to the client (so the Send button shows the failure). The synchronous send path never leaves a message in `sending`.
 
 ### SMTP submission server
@@ -252,7 +270,7 @@ Composing a message in the web UI:
 `server/smtp_server.go` drives core's `tinycld.org/core/mailproto` transport (`mailproto.StartSMTP` owns the TLS policy, bind, and `go-smtp` server); mail supplies only the backend. The session backend (`smtp_session.go`):
 
 - **AUTH** validates username + password via core's `davauth.VerifyCredentials`. The account email is not a sign-in name. An address of the user's own inbox is accepted as the user name too: mail registers `addressOwner` (`address_owner.go`) with core's `authidentity` registry, which the web sign-in screen also asks. AUTH then refuses a user whose mail access is read-only with `535 Your mail access is read-only; sending is not permitted`.
-- **MAIL FROM** validates the envelope sender: the address must resolve to an inbox's `mail_addresses` row through `resolveAddress` (`addresses.go`), else `550 Sender address not recognized`. A group address never resolves, because a group cannot send. The authenticated user must also be a member of that mailbox, else `550 Not authorized to send from this address`.
+- **MAIL FROM** answers `451 Mail service is restarting; try again later` while the server is read-only, so the client keeps the message and retries (the port-25 listener does the same). Then it validates the envelope sender: a failed address lookup answers `451 Temporary failure looking up the sender address; try again later`, and the address must resolve to an inbox's `mail_addresses` row through `resolveAddress` (`addresses.go`), else `550 Sender address not recognized`. A group address never resolves, because a group cannot send. The authenticated user must also be a member of that mailbox, else `550 Not authorized to send from this address`.
 - **RCPT TO** requires a prior AUTH (`530`) and MAIL FROM (`503`), rejects an address without `@` (`553 Invalid recipient address`), and caps the envelope at 100 recipients (`452 Too many recipients`). Recipient validity beyond that is the provider's job, not ours.
 - **DATA** parses the incoming RFC 5322 message. It does not validate the message's `From:` header — it **replaces** it, building the outgoing From with `formatFromAddress` (`send_address.go`) from the mailbox's `display_name` plus the `local_part` and domain of the address MAIL FROM resolved, so sender identity is consistent across channels. The stored copy records that address in `sent_from`. `To` / `Cc` come from the headers; any envelope recipient not in those headers becomes `Bcc`.
 - Hands the message off to the same `provider.Send` path as the web UI.
@@ -263,10 +281,10 @@ The 25 MB limit on submission is `mailproto.StartSMTP`'s default `MaxMessageByte
 
 `server/imap_server.go` drives core's `tinycld.org/core/mailproto` transport (`mailproto.StartIMAP` owns TLS, bind, serve, and shutdown); mail supplies only the session factory, touching `imapserver` just for the session type. Per-session state lives in `imapSession` (`imap_session.go`):
 
-- **LOGIN** — same auth as SMTP. Loads the user's `mail_mailbox_members` rows (membership points at `users` directly, so this is one query), resolves the user's read-only verdict once per session, then materializes a per-mailbox namespace prefixed with the mailbox's friendly name (its `name`, falling back to `display_name`, then `address@domain`) — e.g. `Acme Corp/INBOX`.
-- **LIST** — returns the standard set: `INBOX`, `Sent`, `Drafts`, `Trash`, `Spam`, `Archive`, `Starred`, `All Mail`, with the appropriate `\Sent` / `\Drafts` / `\Trash` / `\Junk` / `\Archive` / `\Flagged` / `\All` special-use flags. When the user has address views on (`mail_identities.address_views`), the personal inbox also lists one `Addresses/<address>` folder per visible address, if it has two or more. A message cannot be copied, moved or appended into these folders. The user's labels are listed as `Labels/<name>` folders; copying a message into one adds the label, and `CREATE` is allowed only for `Labels/<name>`.
+- **LOGIN** — same auth as SMTP. Loads the user's `mail_mailbox_members` rows (membership points at `users` directly, so this is one query), resolves the user's read-only verdict once per session, then materializes the folder namespace. A user with one mailbox sees plain folder names (`INBOX`). A user with two or more mailboxes sees each mailbox's folders prefixed with its friendly name (its `name`, falling back to `display_name`, then `address@domain`) — e.g. `Acme Corp/INBOX`.
+- **LIST** — returns the standard set: `INBOX`, `Sent`, `Drafts`, `Trash`, `Spam`, `Archive`, `Starred`, `All Mail`, with the appropriate `\Sent` / `\Drafts` / `\Trash` / `\Junk` / `\Archive` / `\Flagged` / `\All` special-use flags. When the user has address views on (`mail_identities.address_views`), the personal inbox also lists one `Addresses/<address>` folder per visible address, if it has two or more. A message cannot be copied, moved or appended into these folders. The user's labels are listed as `Labels/<name>` folders; copying a message into one adds the label, and `CREATE`, `DELETE` and `RENAME` work only on `Labels/<name>` folders, where they create, delete or rename a shared (org) label; a system folder cannot be deleted or renamed.
 - **SELECT** — opens a mailbox/folder, returning UID validity and UID next. UID validity and the next-UID counter live on `mail_imap_mailbox_state`, keyed per-mailbox (one row per `mail_mailboxes` record, regardless of how many members it has). UID assignment is one SQL statement (`bumpUIDNext` in `imap_uid.go`: `UPDATE … SET uid_next = uid_next + 1 … RETURNING`). No Go lock is held; SQLite's single write connection keeps UIDs monotonic under concurrent inbound writes.
-- **STORE / APPEND / EXPUNGE / COPY / MOVE** — gated by `requireWritable`: a read-only user gets a `NO Your mail access is read-only` instead of a silent no-op.
+- **STORE / APPEND / EXPUNGE / COPY / MOVE / CREATE / DELETE / RENAME** — gated by `requireWritable`: a read-only user gets a `NO Your mail access is read-only` instead of a silent no-op. While the server itself is read-only (waiting to be replaced), every user gets `NO [UNAVAILABLE] The server is updating; try again in a moment` (`errServerReadOnly`).
 - **FETCH** — converts `mail_messages` rows to RFC 5322 bytes on the fly via `imap_rfc5322.go`. This is the only place TinyCld emits raw RFC 5322 — internally everything is structured fields. BODYSTRUCTURE and every BODY section (a part by number, a header, a text, a partial range) are read from that one built message. Each build of a row gives the same bytes: the multipart boundaries are fixed per record and the date is the stored date. A mail client fetches a large message in pieces, one FETCH each, and the pieces must join. Attachments carry the name they were attached under (`attachment_names`).
 - **IDLE** — the session subscribes to a per-mailbox channel via `idleNotifier(app)` (in `imap_notifier.go`), the core `mailproto.IdleNotifier` attached to the PocketBase app. When the package-level hooks see a new `mail_messages` row or a `mail_thread_state` change for a mailbox, they call `idleNotifier(app).Notify(mailboxID)`, which wakes up every IDLE'd session subscribed to that mailbox and dispatches an `EXISTS` / `EXPUNGE` / flag-update untagged response.
 
@@ -274,7 +292,7 @@ The 25 MB limit on submission is `mailproto.StartSMTP`'s default `MaxMessageByte
 
 `mail_domains` has a `verification_details` JSON column with three sub-results: MX, Provider, and Outbound (which itself splits SPF / DKIM / Return-Path), plus top-level `ProviderConfigured` and `ProviderName` fields. `handleVerifyDomain` (`endpoints_verify_domain.go`) calls `verifyDomainRecord` (`domain_verify.go`), which runs the checks in sequence:
 
-- **MX** — `net.LookupMX(domain)`, expected target is `inbound.postmarkapp.com` (Postmark) or the provider's public hostname (self-hosted SMTP, built-in listener mode; skipped in IMAP-poll mode).
+- **MX** — `net.LookupMX(domain)`. When the `mail.inbound_mx_host` system setting is set, it is the expected target for every provider and mode, IMAP-poll included. Otherwise the target is `inbound.postmarkapp.com` (Postmark) or the provider's public hostname (self-hosted SMTP, built-in listener mode). With no expected target (IMAP-poll mode without the setting, or no provider) the check passes without a lookup.
 - **Provider** — asks the configured provider (`CheckInboundDomain`) to confirm that inbound is configured for this domain. When the `mail.inbound_mx_host` system setting is set, this check passes without asking the provider.
 - **Outbound** — reads the provider's domain record (`maildomains.Current().GetDomain`) and copies its SPF, DKIM, and Return-Path verified flags. It also records `Enrolled` (`yes` / `no` / `unknown`). It does no DNS lookups of its own.
 
@@ -298,14 +316,16 @@ A 500-entry in-process cache (when full, expired entries are dropped first, then
 
 ### Notification batcher
 
-When a new `mail_messages` row is created, `bufferMailNotification` (`register.go`) runs in a goroutine and, for each mailbox member, pushes the message's sender and subject into that user's buffer (`notify_batcher.go`). Every 2 minutes (`startMailBatcher` ticker), the buffer is drained per user and dispatched via `core/notify` as type `mail_new_message`. A single buffered message keeps its identity — "New mail from <sender>", with the subject as the body; two or more collapse into one "You have N new messages". This keeps mobile push storms in check when a long thread arrives.
+When a received `mail_messages` row is created, `bufferMailNotification` (`register.go`) runs in a goroutine and, for each mailbox member, pushes the message's sender and subject into that user's buffer (`notify_batcher.go`). Every 2 minutes (`startMailBatcher` ticker), the buffer is drained per user and dispatched via `core/notify` as type `mail_new_message`. A single buffered message keeps its identity — "New mail from <sender>", with the subject as the body; two or more collapse into one "You have N new messages". This keeps mobile push storms in check when a long thread arrives.
 
-Nothing is dispatched when the drained buffer is empty — either because no mail arrived, or because the user's notify mode is `important_only` and `filterImportantMail` dropped everything in it (that mode keeps only mail from a known contact).
+Before dispatch, `stillInInbox` drops each message whose thread a rule, the AI classifier, or the user has moved out of the user's Inbox. Nothing is dispatched when the drained buffer is empty — because no mail arrived, because every thread left the Inbox, or because the user's notify mode is `important_only` and `filterImportantMail` dropped everything in it (that mode keeps only mail from a known contact). In that mode `filterImportantMail` still saves a silent (no-push) `notifications` row for each message it drops.
+
+The create hook skips drafts and outgoing messages (`isReceivedMessage`, `store.go`). `mail_messages` has no direction field: a draft has `delivery_status` `draft`, and an outgoing message has `sent_by` set or `delivery_status` `sent`, `bounced` or `spam_complaint`. Thus a sender gets no "New mail" push about their own reply.
 
 ### Cross-package coupling
 
-- **Contacts (optional)** — when installed, the composer's recipient autocomplete queries the user's own `contacts` for matching names / emails. If Contacts isn't installed, the composer offers no suggestions.
-- **Drive (planned)** — large attachments (>25 MB) could be diverted to Drive automatically with a share link inserted in the body. Not yet implemented.
+- **Contacts (optional)** — when installed, the composer's recipient autocomplete queries the user's own `contacts` for matching names / emails. If Contacts isn't installed, the composer offers no suggestions. On the server, mail asks core's `addressbook` registry, never the `contacts` collection, for the `sender_in_contacts` rule field and the `important_only` notify mode; with no address book installed, every sender is unknown.
+- **Drive (optional)** — the attachment preview shows the actions other packages register with core's preview-action registry (`getPreviewActionFactories` in `AttachmentStrip.tsx`). When Drive is installed, this adds **Save to Drive**. Diverting large attachments (>25 MB) to Drive automatically is not implemented.
 
 Mail itself doesn't require any other package; it works standalone.
 
@@ -367,6 +387,33 @@ server/
     search_source.go           source for core's federated /api/search
     automation.go              workflow-rules trigger filters + owner resolver
     automation_actions.go      workflow-rules action handlers
+    automation_classified.go   mail:message-classified trigger, sender-fact extra fields, classified send guard
+    classify.go                AI classification: background job per inbound message, groups members by taxonomy
+    classify_apply.go          decideAction / applyAction: label, and archive only when every guard holds
+    classify_prefs.go          per-user classifier mode + taxonomy (user_preferences), org/personal classifier_labels
+    sender_facts.go            senderFacts: has-sent-to and in-contacts facts for the classifier and rules
+    mail_loops.go              isAutoSubmitted, rule-send headers, automatic-mail send guard
+    send_gate.go               checkSendAllowed: abuse gate before every provider send (recipient cap, domain authentication, hourly / daily limits)
+    sender_containment.go      ConcentratedSender / ContainSender: find the one account behind most recent delivery failures, disable it, tell the admins (exported; nothing in this repo calls them)
+    sent_by_guard.go           mail_messages.sent_by is server-owned on API writes
+    send_draft.go              loadSendDraft: the draft a send resumes, and its attachment names
+    delivery_events.go         applyDeliveryEvent: delivery / bounce / complaint → mail_messages (also core's deliveryevents sink)
+    bounce_classify.go         classifyBounce: provider bounce type → soft / hard / complaint
+    endpoints_add_domain.go    /api/mail/domains: enroll with the provider, then create the mail_domains row
+    mail_domains_guard.go      server-owned mail_domains fields (provider metadata, verified flags)
+    mail_domains_removal.go    releases a deleted domain at the provider
+    smtp_registrar.go          SMTPRegistrar: self-hosted counterpart of the Postmark domain registrar
+    group_coverage.go          group membership for 'groups' domain coverage
+    mailbox_creator_guard.go   mail_mailboxes.created_by is server-owned
+    member_backfill.go         a new mailbox member gets state rows for existing threads
+    member_jobs.go             limiter for member backfill and access-cleanup jobs
+    offboard.go                settles mailbox ownership and deletes the personal inbox when a user is offboarded
+    username_follow.go         moves a user's address when an admin renames their login (old address kept)
+    folder_counts.go           mail_folder_counts recompute hooks, inbox_by_address
+    address_keys.go            address_keys on threads (address views)
+    thread_owned_fields.go     server-owned mail_threads columns on API writes
+    thread_state_sync.go       copies mailbox / latest_date / address_keys from thread to state rows
+    drain_listeners.go         closes the IMAP / submission / inbound listeners when a drain begins
     endpoints_send.go          /api/mail/send
     endpoints_draft.go         /api/mail/draft
     endpoints_search.go        /api/mail/search (FTS + advanced filters) + SearchMail
@@ -376,7 +423,7 @@ server/
     endpoints_image_proxy.go   /api/mail/image-proxy
     imap_server.go             :993 / :1143 startup
     imap_session.go            per-connection state, LOGIN, namespacing, read-only guard
-    imap_folders.go            INBOX / Sent / Drafts / Trash / Spam / Archive
+    imap_folders.go            INBOX / Sent / Drafts / Trash / Spam / Archive / Starred / All Mail, Labels/<name>, Addresses/<address>
     imap_notifier.go           idleNotifier(app) — IDLE pub/sub
     imap_uid.go                UID validity / UID next per mailbox
     imap_rfc5322.go            builds RFC 5322 messages for FETCH; holds parseRFC5322, which IMAP APPEND, SMTP submission and SMTP inbound use
@@ -384,6 +431,7 @@ server/
     bodystructure.go           RFC 8621 parseStructure, and flatten onto storedMessage
     parsereport.go             what parsing salvaged, and the structure-only log line
     testdata/corpus/           the vendored corpus that gates the parser; refresh it with `go run ./testdata/corpus/tools/fetch`
+    testdata/fuzz/             seed corpus for FuzzParseRFC5322
     smtp_server.go             :465 / :1587 startup
     smtp_session.go            AUTH (incl. read-only refusal), MAIL FROM address check, DATA → Send
     notify_batcher.go          buffered new-mail notification batcher (2 min tick)
@@ -403,12 +451,18 @@ manifest.ts                package manifest (repo root — routes, nav, sidebar,
                            seed, search, automation, server, ports, payloads, cli,
                            repository, recordLabels, peerVersions)
 tinycld/mail/
-    sidebar.tsx            All Inboxes + per-mailbox sections + labels
+    sidebar.tsx            All Inboxes + per-mailbox sections + labels + Rules + Help links
     collections.ts         pbtsdb registration for the eleven mail_* collections (labels come from core's useLabels)
     types.ts               MailSchema (merged into MergedSchema)
     seed.ts                sample data
     search-adapter.ts      federated-search adapter (manifest `search.adapter`)
     automation.ts          workflow-rules trigger + action definitions
+    notify-events.ts       user-facing notification events + their toast policy (manifest `notifications.events`)
+    classifier/            AI classification: taxonomy presets, per-user prefs, recent-classification query, display text
+    lib/                   thread-list query, thread folder, spam toolbar item, email frame height, monospace font
+    styles/editor.css      composer editor styles (web; imported by useMailEditor.web)
+    setup/                 setup-wizard steps: EmailDomainStep (domain choice), AddressStep (first address + test message)
+                           + domain-choice / setup-logic / test-message helpers
     screens/
         _layout.tsx        package layout
         index.tsx          thread list (folder / label / search aware)
@@ -416,37 +470,53 @@ tinycld/mail/
         rules.tsx          automation rules
     settings/
         provider.tsx       domain list + verification (in-app Settings → Mail → Domains)
+            + AddDomainForm, DnsRecordsPanel, DomainCoverageControl, RemoveDomain, CopyButton
         mailboxes.tsx      shared-inbox CRUD + member CRUD, people and groups (+ Mailbox* parts)
         MailboxAddressesPanel + AddAddressForm   address CRUD (mail_addresses)
-        AccountEmail.tsx   account setting Settings → Account → Email
-        MailAppSetup.tsx   account setting Settings → Account → Mail apps
+        AccountEmail.tsx   account setting Settings → Account → Email (+ DefaultFromPicker, EmailNameForm)
+        MailAppSetup.tsx   account setting Settings → Account → Mail apps (+ MailAppLink, MailAppRecordsPanel)
+        Classification.tsx account setting Settings → Account → AI classification (mode, taxonomy, recent results)
+            + RecentClassifications, ClassifierUnavailable
+        ClassificationOrg.tsx  org setting Settings → Mail → AI classification (org taxonomy)
+        MemberEmailPanel + GroupEmailPanel   contributions to core's member / group drawers
+        GroupRemovalNotice contribution to core's group-member-removal slot (the remove / delete group confirm)
+        *.ts               zod schemas (addressSchema, mailbox-schema) and logic helpers for these screens
+                           (domains, coverage, verification, removal, records, member rows, email name),
+                           plus the hooks useAddressRules, usePersonEmail, useProfileToken, useReorderDomains
     system-settings/
-        provider.tsx       deployment-wide provider credentials (setup console)
+        provider.tsx       deployment-wide provider credentials (setup console) + providerSchema.ts
     components/
-        ComposeWindow + ComposeFields + RichTextToolbar (core) + compose-toolbar-items + ComposeHeader
+        ComposeWindow + ComposeFields + RichTextToolbar (core) + compose-toolbar-items + ComposeHeader + ComposeFAB
         InlineComposeForm + InlineReply
-        FromIdentityPicker (mailboxes + addresses) + RecipientField + RecipientSuggestionList
+        FromIdentityPicker (mailboxes + addresses) + ComposeFromRow + RecipientField + RecipientSuggestionList
         AttachmentRibbon + AttachmentStrip + AttachmentThumbnail + DropOverlay
-        EmailHeader + EmailBody + EmailRow + EmailListToolbar + EmailDetailToolbar
-        SearchBar + AdvancedSearchDropdown
-        LabelBadge
+            (+ attachment-preview-source, attachment-strip-auto-open)
+        EmailHeader + EmailBody + EmailRow + EmailListToolbar + EmailDetailToolbar + ToolbarIconButton
+            (+ rewrite-cid-references, thread-list-item)
+        SearchBar + AdvancedSearchDropdown (+ advancedSearchSchema)
+        NotFoundState
+        LabelBadge + AiLabelChip (AI classification label in the message header)
         MailboxSidebarSection + UnifiedInboxSection
         RichTextEditor (type re-export; the editor is core's shared Tiptap editor)
         ContactSuggestionsList (when Contacts is installed)
     hooks/
-        useMailboxes + useMailboxFolderCounts + useAddressViews
-        useSendableIdentities + groupSendableIdentities + defaultFromIdentity (From choice)
+        useMailboxes + useMailboxFolderCounts + useAddressViews + filterMailboxes + splitMailboxes
+        useSendableIdentities + groupSendableIdentities + defaultFromIdentity + useComposeFrom + composeFrom (From choice)
         useThreadListItems + useMailSelection + useMailListShortcuts + useThreadNavigation
-        useComposeState + useAttachments + useSaveDraft + useSendEmail + useMailSendReadiness
-        useMailEditor (.web / .native) + useOpenReply (file drop comes from core's useFileDrop)
+            + mailListHelpers + useScrolledToBottom
+        useComposeState + composeSchema + composeEvents + useAttachments + useComposeAttachments
+            + useDraftMessage + useSaveDraft + closeWithDraft + useSendEmail + useMailSendReadiness
+        useMailEditor (.web / .native) + useOpenReply + replyContext (file drop comes from core's useFileDrop)
         useMailSearch + useSearchState + useSearchThreadItems + useRecipientSuggestions
-        useMailBulkActions + useThreadActions + useLabels
+        useMailBulkActions + useThreadActions + useLabels + useThreadClassification
     stores/
         compose-store           zustand: open compose windows + their drafts
         sidebar-store           zustand: per-mailbox expand/collapse state
         thread-list-store       zustand: list selection, focus, scroll
         thread-expansion-store  zustand: which messages in a thread are expanded
         attachment-preview-store / attachment-strip-store
+        advanced-search-store   zustand: advanced search panel
+        domain-choice-store     zustand: setup wizard's domain choice
 ```
 
 As with the server list, `ls tinycld/mail/**` is the source of truth.
@@ -481,7 +551,7 @@ pnpm install
 cd tinycld && pnpm run dev
 ```
 
-By default `pnpm run dev` binds IMAP to `:1143` and SMTP to `:1587` (dev mode plain-text listeners). Set `IMAP_ENABLED=false` / `SMTP_ENABLED=false` to disable.
+By default `pnpm run dev` binds IMAP to `:1143` and SMTP to `:1587` (dev mode plain-text listeners), plus `:1993` / `:1465` implicit TLS when a certificate is configured. Set `IMAP_ENABLED=false` / `SMTP_ENABLED=false` to disable.
 
 ## Standalone checks
 
@@ -498,20 +568,11 @@ cd server && go test ./...        # Go server tests
 
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on every push to `main` and every PR: **Typecheck & Unit** (`pnpm exec tinycld-pkg check` — biome lint, tsc, vitest — followed by `go build ./... && go test ./...` in `cli/`, the second Go module `tinycld-pkg` does not cover) and **E2E** (`pnpm exec tinycld-pkg test:e2e` via Playwright, uploading trace / screenshot artifacts on failure). Each job assembles a workspace with `tinycld/tinycld` as a sibling (a branch matching the PR's when one exists, else `main`), runs `pnpm install` at the workspace root, and runs the checks — exactly what a developer does locally.
+`.github/workflows/ci.yml` runs two jobs on every push to `main` and every PR: **Typecheck & Unit** (`pnpm exec tinycld-pkg check` — biome lint, tsc, vitest — followed by `go mod download`, `go build ./...` and `go test -count=1 ./...` in `server/`, then `go build ./... && go test ./...` in `cli/`; `tinycld-pkg` runs no Go tests, so these steps run them) and **E2E** (`pnpm exec tinycld-pkg test:e2e` via Playwright, uploading trace / screenshot artifacts on failure). Each job assembles a workspace with `tinycld/tinycld` as a sibling (a branch matching the PR's when one exists, else `main`), runs `pnpm install` at the workspace root, and runs the checks — exactly what a developer does locally.
 
 ## Package anatomy
 
-- `manifest.ts` — declares the package's client-side capabilities (routes, nav, sidebar, `slots`, `setupSteps`, settings + account-settings + system-settings panels, collections, migrations, server module, `ports`, help, seed, `search` adapter, `automation` definitions, `payloads` contract, `cli` module). Server-side registrations such as quota sources (`server/register.go`) and OAuth scopes (`server/oauth_scopes.go`) live in Go.
-
-### Contributable slots
-
-Mail exposes two slots for other packages to extend (`slots` in `manifest.ts`):
-
-- `sidebar.after-labels` — rendered below the Labels group, above the Help link.
-- `setup-domain-options` — extra options on the setup wizard's email-domain step (`setup/EmailDomainStep.tsx`).
-
-Other packages can target these slots via `sidebarContributions` in their manifest. See [Sidebar slots](https://tinycld.org/docs/anatomy/sidebar-slots) for the full contract.
+- `manifest.ts` — declares the package's client-side capabilities (routes, nav, sidebar, `slots`, `setupSteps`, settings + account-settings + system-settings panels, collections, migrations, server module, `ports`, help, seed, `search` adapter, `automation` definitions, `payloads` contract, `cli` module, `sidebarContributions` to core's slots, `notifications` events, `recordLabels`, `repository`, and the `peerVersions` core pin). Server-side registrations such as quota sources (`server/register.go`) and OAuth scopes (`server/oauth_scopes.go`) live in Go.
 - `package.json` — name and exports map; framework deps come from the workspace root, and the `@tinycld/core` pin lives in `manifest.ts` as `peerVersions`
 - `tsconfig.json` — typecheck config (lint config lives in the app shell's `biome.json`)
 - `pb-migrations/` — PocketBase migrations (symlinked into the app shell's server on `packages:generate`)
@@ -521,4 +582,15 @@ Other packages can target these slots via `sidebarContributions` in their manife
 - `cli/` — Go module contributing this package's `tinycld` command group
 - `help/` — in-app help topics (markdown + frontmatter)
 - `tests/` — vitest unit tests (`pnpm exec tinycld-pkg test`) and playwright e2e specs
+- `vitest.config.ts`, `playwright.config.ts` — test configs that extend core's (`@tinycld/core/vitest-config`, `@tinycld/core/playwright-config`)
+- `docs/` — design notes (`folder-counts-realtime.md`, `superpowers/` plans and specs)
 - `tinycld/mail/` — TypeScript source, including `automation.ts` (workflow-rules trigger and action definitions)
+
+### Contributable slots
+
+Mail exposes two slots for other packages to extend (`slots` in `manifest.ts`):
+
+- `sidebar.after-labels` — rendered below the Labels group, above the Rules and Help links.
+- `setup-domain-options` — extra options on the setup wizard's email-domain step (`setup/EmailDomainStep.tsx`).
+
+Other packages can target these slots via `sidebarContributions` in their manifest. See [Sidebar slots](https://tinycld.org/docs/anatomy/sidebar-slots) for the full contract.

@@ -249,7 +249,7 @@ func sendAsRuleOwner(app core.App, req automation.ActionRequest, to, subject, bo
 // The param reaches us after template substitution, so its value is only as
 // trustworthy as the triggering message — {{sender_email}} is a documented
 // recipe ("reply to whoever mails you"), which means an attacker who can mail
-// the mailbox chooses this string. Three things are checked:
+// the mailbox chooses this string. Four things are checked:
 //
 //   - It parses as exactly one address. mail.ParseAddress rejects the header
 //     injection shapes (newlines, a bare comma list) that a raw string would

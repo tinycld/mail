@@ -33,8 +33,7 @@ const postmarkInboundMXHost = "inbound.postmarkapp.com"
 // "inbound.postmarkapp.com"; for the self-hosted SMTP provider it is the
 // operator's PublicHostname (the host running the inbound SMTP listener); for
 // everything else (NoopProvider, unconfigured) it returns "" — which
-// suppresses the MX check (always failing OK=false with an informative hint
-// in the UI).
+// skips the MX check: checkMX reports OK=true without a lookup.
 func expectedInboundMXHost(app core.App, provider Provider) string {
 	if host := systemSetting(app, "mail.inbound_mx_host"); host != "" {
 		return host
@@ -72,8 +71,8 @@ var errProviderNotConfigured = errors.New("mail provider not configured")
 // provider-specific expected inbound host. Returns OK=true if any MX record
 // points to the expected host. An empty expectedHost means the provider has
 // no MX requirement on our side (e.g. SMTP provider in IMAP-fetch mode) —
-// in that case we report OK=true with an explanatory hint and do not fetch
-// MX records (avoids a confusing "missing MX" error when none is required).
+// in that case we report OK=true and do not fetch MX records (avoids a
+// confusing "missing MX" error when none is required).
 func checkMX(ctx context.Context, domain, expectedHost string) api.MXCheckResult {
 	result := api.MXCheckResult{Expected: expectedHost}
 	if expectedHost == "" {
@@ -328,8 +327,11 @@ func recordLock(app core.App, recordID string) func() {
 
 // verifyDomainRecord runs all checks for a single mail_domains record, persists
 // per-check status and the overall `verified` flag, and returns the details.
-// `verified` is derived from inbound-readiness only (MX + Postmark InboundDomain
-// match). Outbound checks are advisory. Concurrent calls on the same record
+// `verified` is derived from inbound-readiness (MX + provider inbound check),
+// and also requires that the provider enrollment is not "no"
+// (details.Outbound.Enrolled). The SPF / DKIM / Return-Path flags do not
+// affect `verified`; the send gate (checkDomainAuthenticated) reads them.
+// Concurrent calls on the same record
 // serialize via recordLock so writes don't interleave.
 func verifyDomainRecord(ctx context.Context, app core.App, record *core.Record) (*api.VerificationDetails, error) {
 	unlock := recordLock(app, record.Id)

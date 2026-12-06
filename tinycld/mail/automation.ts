@@ -1,9 +1,9 @@
 import type { AutomationDefinitions } from '@tinycld/core/lib/automation/types'
 import type { MailSchema } from './types'
 
-// NOTE: mail_messages has no user FK (mailboxes are shared) — personal-rule
-// owner resolution for this trigger is defined in the engine phase. No
-// ownerField is declared here on purpose.
+// NOTE: mail_messages has no user FK (mailboxes are shared), so no ownerField
+// is declared here on purpose: messageOwnerResolver in server/automation.go
+// resolves the owners of the two mail_messages triggers.
 const automation = {
     triggers: [
         {
@@ -77,13 +77,15 @@ const automation = {
             ],
         },
     ],
-    // All four actions are native. Folder and read state live per-user on
+    // All five actions are native. Folder and read state live per-user on
     // mail_thread_state, not on the mail_messages row the trigger fires for,
     // so a record-op (which can only target the trigger record) cannot
     // express them; sending runs through the provider + persistence path.
     //
     // Scope: an org rule acts for every member of the message's mailbox, a
-    // personal rule only for its owner. See server/automation.go.
+    // personal rule only for its owner; on mail:message-classified an org rule
+    // acts only for the classification's user. See actionAudience in
+    // server/automation_actions.go.
     actions: [
         {
             id: 'move-to-folder',

@@ -53,7 +53,8 @@ type mailBucket struct {
 }
 
 // bufferMailNotificationForUser adds a mail message to the app's per-user
-// buffer for batched delivery. Called from the inbound message hook.
+// buffer for batched delivery. Called from bufferMailNotification, which the
+// mail_messages create hook runs for every new row.
 func bufferMailNotificationForUser(app core.App, userID, threadID, sender, senderEmail, subject string) {
 	val, _ := mailBufferFor(app).LoadOrStore(userID, &mailBucket{})
 	buf := val.(*mailBucket)
