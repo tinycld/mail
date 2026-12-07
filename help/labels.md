@@ -9,17 +9,27 @@ order: 60
 
 Labels are colored, named tags you can attach to threads. Unlike folders (where a thread is in exactly one), a thread can have any number of labels, and a label can be on any number of threads.
 
-Labels are **per user** — what you label as "Urgent" doesn't appear that way for other members of a shared inbox. They use the same label system as [Contacts](help://contacts:labels), so a label called "Clients" works consistently across packages.
+A label is either **yours** or **shared**. Only you can see your own labels. A shared label is for the whole organization: every member can see it and apply it, but only an owner or admin can rename or delete it.
+
+Labels you apply are **per user** — what you label as "Urgent" doesn't appear that way for other members of a shared inbox. They use the same label system as [Contacts](help://contacts:labels), so a label called "Clients" works consistently across packages.
 
 ## Managing labels
 
 Click the gear icon next to **Labels** in the sidebar. The label manager dialog opens:
 
-- The list of your labels with name and color swatch.
-- **Add label** — name + color picker.
-- Each row has **Edit** (rename / change color) and **Delete**.
+- The list of your labels and the shared labels, with name and color swatch.
+- **Add label** — name + color picker. A label you add is your own.
+- Click a row to rename it or change its color. The trash icon deletes it.
+- A shared label shows **Shared** and has no edit or delete, unless you are an owner or admin.
 
 Deleting a label removes it from every thread (and every contact, etc.) that had it assigned — but doesn't delete the threads themselves.
+
+## Making a shared label
+
+Only an owner or admin can make a shared label. The label manager always makes a label of your own, also for an owner or admin. To make a shared label, an owner or admin does one of these:
+
+- In a mail app connected over IMAP, create a folder under **Labels**, for example **Labels/Clients**. See [Connecting an IMAP client](help://mail:imap).
+- Add a label to the organization's AI classification labels in **Settings → Mail → AI classification**. See [AI classification](help://mail:ai-classification).
 
 ## Assigning labels to a thread
 

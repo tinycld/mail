@@ -136,9 +136,15 @@ async function selectFromMenu(page: Page, trigger: Locator, optionLabel: string)
 }
 
 // A personal rule that stars the message, built through the mail Rules screen.
+//
+// The rule belongs to the user every spec shares and runs on all their mail
+// while it exists. A condition that other specs' mail can meet stars their
+// threads too (mail-buttons' "Add star" then finds its fresh thread starred),
+// so pass `sender`, an address only this test sends from, when the condition
+// alone is that broad.
 async function buildStarRule(
     page: Page,
-    opts: { name: string; trigger: string; fieldTestID: string; value?: string }
+    opts: { name: string; trigger: string; fieldTestID: string; value?: string; sender?: string }
 ) {
     await openMailRules(page)
     await page.getByText('New rule', { exact: true }).first().click()
@@ -148,6 +154,12 @@ async function buildStarRule(
     await page.getByText('Field…', { exact: true }).click()
     await page.getByTestId(opts.fieldTestID).click()
     if (opts.value) await page.getByLabel('Condition value').fill(opts.value)
+    if (opts.sender) {
+        await page.getByText('add condition', { exact: true }).click()
+        await page.getByText('Field…', { exact: true }).last().click()
+        await page.getByTestId('condition-field-option-sender_email').click()
+        await page.getByLabel('Condition value').last().fill(opts.sender)
+    }
 
     await page.getByText('add action', { exact: true }).click()
     await page.getByTestId('action-option-mail:star-message').click()
@@ -276,17 +288,22 @@ test.describe('AI classification', () => {
     })
 
     test('a has-sent-to rule on message-received runs', async ({ page, request }) => {
-        await saveSentMessageTo('known@example.com')
+        // "I have sent email to the sender" is true for every address the
+        // shared user ever wrote to, so the rule is also held to this run's
+        // own sender (see buildStarRule).
+        const known = `known-${Date.now()}@example.com`
+        await saveSentMessageTo(known)
         const name = `Known sender rule ${Date.now()}`
         await buildStarRule(page, {
             name,
             trigger: 'A message arrives',
             fieldTestID: 'condition-field-option-fields.has_sent_to_sender',
+            sender: known,
         })
         try {
             const { subject } = await deliverInbound(request, {
                 subject: uniqueSubject('From a known sender'),
-                fromEmail: 'known@example.com',
+                fromEmail: known,
             })
             await navigateToPersonalInbox(page)
             await expectStarred(page, subject)

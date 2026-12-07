@@ -3099,4 +3099,4 @@ git commit -m "docs(mail): the RFC 8621 parser and its corpus"
 
 ## After the plan
 
-The mail release (patch), its deploy to tinycld.com (`pnpm run hosting -- expedite mail@<version>`), and the real-client captures are not tasks here. Release after the branch is reviewed and merged.
+The mail release (patch), its deploy to tinycld.com, and the real-client captures are not tasks here. Release after the branch is reviewed and merged.

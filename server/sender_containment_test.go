@@ -7,6 +7,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"tinycld.org/core/rlstest"
+	"tinycld.org/core/sendercontainment"
 )
 
 // setupContainmentApp builds the columns ConcentratedSender reads plus the
@@ -35,6 +36,7 @@ func setupContainmentApp(t *testing.T) *tests.TestApp {
 
 	messages := core.NewBaseCollection("mail_messages")
 	messages.Fields.Add(&core.TextField{Name: "delivery_status"})
+	messages.Fields.Add(&core.TextField{Name: "bounce_class"})
 	messages.Fields.Add(&core.DateField{Name: "date"})
 	messages.Fields.Add(&core.TextField{Name: "sent_by"})
 	if err := app.Save(messages); err != nil {
@@ -68,11 +70,26 @@ func seedSender(t *testing.T, app *tests.TestApp, email, role string) *core.Reco
 	return u
 }
 
-func seedFailure(t *testing.T, app *tests.TestApp, sentBy, status string, at time.Time) {
+// The failure kinds a provider reports, as applyDeliveryEvent stores them.
+const (
+	hardBounce = "hard"
+	softBounce = "soft"
+	complaint  = "complaint"
+)
+
+// seedFailure stores one failed message the way applyDeliveryEvent does: a
+// complaint is delivery_status spam_complaint, any bounce is bounced with its
+// class ("" when the provider did not say).
+func seedFailure(t *testing.T, app *tests.TestApp, sentBy, class string, at time.Time) {
 	t.Helper()
 	col, _ := app.FindCollectionByNameOrId("mail_messages")
 	rec := core.NewRecord(col)
+	status := "bounced"
+	if class == complaint {
+		status = "spam_complaint"
+	}
 	rec.Set("delivery_status", status)
+	rec.Set("bounce_class", class)
 	rec.Set("sent_by", sentBy)
 	rec.Set("date", at.UTC().Format("2006-01-02 15:04:05.000Z"))
 	if err := app.Save(rec); err != nil {
@@ -87,9 +104,9 @@ func TestConcentratedSender_FindsTheDominantAccount(t *testing.T) {
 	ok := seedSender(t, app, "normal@example.com", "member")
 
 	for i := 0; i < 9; i++ {
-		seedFailure(t, app, bad.Id, "spam_complaint", now)
+		seedFailure(t, app, bad.Id, complaint, now)
 	}
-	seedFailure(t, app, ok.Id, "bounced", now)
+	seedFailure(t, app, ok.Id, hardBounce, now)
 
 	got, n, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
 	if err != nil {
@@ -113,7 +130,7 @@ func TestConcentratedSender_SpreadFailuresBlameNobody(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		u := seedSender(t, app, string(rune('a'+i))+"@example.com", "member")
 		for j := 0; j < 3; j++ {
-			seedFailure(t, app, u.Id, "bounced", now)
+			seedFailure(t, app, u.Id, hardBounce, now)
 		}
 	}
 
@@ -134,7 +151,7 @@ func TestConcentratedSender_TooFewFailuresToAttribute(t *testing.T) {
 	u := seedSender(t, app, "unlucky@example.com", "member")
 
 	for i := 0; i < 3; i++ {
-		seedFailure(t, app, u.Id, "bounced", now)
+		seedFailure(t, app, u.Id, hardBounce, now)
 	}
 
 	got, _, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
@@ -146,6 +163,41 @@ func TestConcentratedSender_TooFewFailuresToAttribute(t *testing.T) {
 	}
 }
 
+// A soft bounce (a full mailbox, greylisting) is the recipient's problem and
+// says nothing about the sender. A bounce the provider did not classify could
+// be either, and an uncertain signal must not lock anybody out. Neither kind
+// may count toward a finding.
+func TestConcentratedSender_CountsOnlyHardBouncesAndComplaints(t *testing.T) {
+	app := setupContainmentApp(t)
+	now := time.Now().UTC()
+	u := seedSender(t, app, "busy@example.com", "member")
+
+	for i := 0; i < 10; i++ {
+		seedFailure(t, app, u.Id, softBounce, now)
+		seedFailure(t, app, u.Id, "", now)
+	}
+	for i := 0; i < 4; i++ {
+		seedFailure(t, app, u.Id, hardBounce, now)
+	}
+
+	got, _, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
+	if err != nil {
+		t.Fatalf("ConcentratedSender: %v", err)
+	}
+	if got != "" {
+		t.Errorf("sender = %q, want none — only four failures say anything about the sender", got)
+	}
+
+	seedFailure(t, app, u.Id, complaint, now)
+	got, n, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
+	if err != nil {
+		t.Fatalf("ConcentratedSender: %v", err)
+	}
+	if got != u.Id || n != 5 {
+		t.Errorf("sender = %q with %d failures, want the account with 5", got, n)
+	}
+}
+
 // Failures outside the window must not implicate somebody for last month.
 func TestConcentratedSender_RespectsTheWindow(t *testing.T) {
 	app := setupContainmentApp(t)
@@ -153,7 +205,7 @@ func TestConcentratedSender_RespectsTheWindow(t *testing.T) {
 	u := seedSender(t, app, "historic@example.com", "member")
 
 	for i := 0; i < 20; i++ {
-		seedFailure(t, app, u.Id, "spam_complaint", now.AddDate(0, 0, -30))
+		seedFailure(t, app, u.Id, complaint, now.AddDate(0, 0, -30))
 	}
 
 	got, _, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
@@ -172,7 +224,7 @@ func TestConcentratedSender_IgnoresUnattributedFailures(t *testing.T) {
 	now := time.Now().UTC()
 
 	for i := 0; i < 20; i++ {
-		seedFailure(t, app, "", "bounced", now)
+		seedFailure(t, app, "", hardBounce, now)
 	}
 
 	got, _, err := ConcentratedSender(app, now.AddDate(0, 0, -7))
@@ -208,6 +260,56 @@ func TestContainSender_DisablesAndTellsTheAdministrators(t *testing.T) {
 	}
 	if body := notices[0].GetString("body"); body == "" {
 		t.Error("the notice must say what happened and how to undo it")
+	}
+	// A literal on purpose: the notice must open the members screen, where the
+	// account is re-enabled. The drawer pushes the url at the router verbatim.
+	if url := notices[0].GetString("url"); url != "/a/settings/members" {
+		t.Errorf("notice url = %q, want %q", url, "/a/settings/members")
+	}
+}
+
+// Another package reaches containment only through core's registry, with a
+// window of its choice. This is the path it was built for.
+func TestSenderContainment_ThroughTheRegistry(t *testing.T) {
+	app := setupContainmentApp(t)
+	now := time.Now().UTC()
+	seedSender(t, app, "owner@example.com", "owner")
+	bad := seedSender(t, app, "compromised@example.com", "member")
+	ok := seedSender(t, app, "normal@example.com", "member")
+	for i := 0; i < 9; i++ {
+		seedFailure(t, app, bad.Id, complaint, now)
+	}
+	seedFailure(t, app, ok.Id, hardBounce, now)
+
+	r := sendercontainment.NewRegistry()
+	registerSenderContainment(r)
+
+	findings, partial, errs := r.Find(app, now.Add(-24*time.Hour))
+	if partial || len(errs) != 0 {
+		t.Fatalf("Find: partial = %v, errs = %v", partial, errs)
+	}
+	want := sendercontainment.Finding{Slug: "mail", UserID: bad.Id, Failures: 9}
+	if len(findings) != 1 || findings[0] != want {
+		t.Fatalf("findings = %v, want [%v]", findings, want)
+	}
+	if fresh, _ := app.FindRecordById("users", bad.Id); fresh.GetBool("disabled") {
+		t.Fatal("Find disabled the account; it must change nothing")
+	}
+
+	contained, errs := r.Contain(app, now.Add(-24*time.Hour))
+	if len(errs) != 0 || len(contained) != 1 || contained[0].UserID != bad.Id {
+		t.Fatalf("Contain = (%v, %v), want the compromised account", contained, errs)
+	}
+	if fresh, _ := app.FindRecordById("users", bad.Id); !fresh.GetBool("disabled") {
+		t.Error("the account was not disabled")
+	}
+	if fresh, _ := app.FindRecordById("users", ok.Id); fresh.GetBool("disabled") {
+		t.Error("an unremarkable sender was disabled")
+	}
+
+	// A window that starts after the failures implicates nobody.
+	if findings, _, _ := r.Find(app, now.Add(time.Hour)); len(findings) != 0 {
+		t.Errorf("findings outside the window = %v, want none", findings)
 	}
 }
 

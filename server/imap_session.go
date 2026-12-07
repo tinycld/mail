@@ -202,7 +202,7 @@ func (s *imapSession) List(w *imapserver.ListWriter, ref string, patterns []stri
 		if ctx.mailboxID == inboxID {
 			mailboxViews = views
 		}
-		folders, err := listUserFolders(s.app, s.user.Id, mailboxViews)
+		folders, err := listUserFolders(s.app, s.user, mailboxViews)
 		if err != nil {
 			continue
 		}
@@ -749,7 +749,7 @@ func (s *imapSession) Create(name string, options *imap.CreateOptions) error {
 			Text: "Can only create label folders (Labels/<name>)",
 		}
 	}
-	return createLabelFolder(s.app, bareName)
+	return createLabelFolder(s.app, s.user, bareName)
 }
 
 // Delete deletes a mailbox (only label folders supported).
@@ -765,7 +765,7 @@ func (s *imapSession) Delete(name string) error {
 			Text: "Cannot delete system folder",
 		}
 	}
-	return deleteLabelFolder(s.app, bareName)
+	return deleteLabelFolder(s.app, s.user, bareName)
 }
 
 // Rename renames a mailbox (only label folders supported).
@@ -782,7 +782,7 @@ func (s *imapSession) Rename(oldName, newName string, options *imap.RenameOption
 			Text: "Cannot rename system folder",
 		}
 	}
-	return renameLabelFolder(s.app, oldBareName, newBareName)
+	return renameLabelFolder(s.app, s.user, oldBareName, newBareName)
 }
 
 // Subscribe is a no-op (all folders are always subscribed).
@@ -870,7 +870,7 @@ func (s *imapSession) resolveDestination(name string) (destination, error) {
 	target := destination{mailboxID: mailboxID}
 
 	if labelName := extractLabelName(bareName); labelName != "" {
-		label, err := findFolderLabel(s.app, labelName, s.user.Id)
+		label, err := findFolderLabel(s.app, labelName, s.user)
 		if err != nil {
 			return destination{}, err
 		}
@@ -1025,7 +1025,7 @@ func (s *imapSession) buildStatusData(name, mailboxID string, options *imap.Stat
 		if options.NumUnseen {
 			// \Seen comes from the thread's read state (messageFlags), so a
 			// message is unseen when its thread is unread.
-			filter, params := folderToFilter(s.app, name, s.user.Id, mailboxID)
+			filter, params := folderToFilter(s.app, name, s.user, mailboxID)
 			filter += " && is_read = false"
 			states, err := s.app.FindRecordsByFilter("mail_thread_state", filter, "", 0, 0, params)
 			if err != nil {
@@ -1125,7 +1125,7 @@ func listedMessages(msgs []*core.Record) []*core.Record {
 
 // messagesForFolder loads messages for a specific IMAP folder name.
 func (s *imapSession) messagesForFolder(imapName, mailboxID string) ([]*core.Record, error) {
-	filter, params := folderToFilter(s.app, imapName, s.user.Id, mailboxID)
+	filter, params := folderToFilter(s.app, imapName, s.user, mailboxID)
 
 	states, err := s.app.FindRecordsByFilter(
 		"mail_thread_state",

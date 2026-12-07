@@ -126,6 +126,8 @@ In every IMAP client you'll see these folder names per inbox (case may vary by c
 
 If you turn on **Show a folder for each address** in **Settings → Account → Email**, your personal inbox also has an **Addresses** folder. It holds one folder for each address, for example **Addresses/you@example.com**. Each folder shows the messages in your INBOX that use that address. You cannot move, copy, or save messages into these folders, and you cannot rename or delete them. To change which folders show, use the switches in **Settings → Account → Email**. See [Your email addresses](help://mail:addresses).
 
+Your labels and the shared labels show as **Labels/<name>** folders. To add a label to a message, copy the message into its folder. A folder that you create, rename or delete under **Labels** creates, renames or deletes a shared label, so only an owner or admin can do it. For anybody else nothing changes, and your mail app shows the server's refusal: a permission error, which some apps show as **NOPERM**. A new name that another shared label already has is refused too ("already exists"). See [Labels](help://mail:labels).
+
 When you have multiple inboxes, IMAP namespaces them — typically as separate sub-folders or as separate accounts (depending on your client). Each inbox's folders are independent.
 
 ## Troubleshooting

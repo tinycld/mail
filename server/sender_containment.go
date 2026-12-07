@@ -6,7 +6,9 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
+	"tinycld.org/core/approutes"
 	"tinycld.org/core/notify"
+	"tinycld.org/core/sendercontainment"
 )
 
 // The most likely reason a deployment's mail suddenly goes wrong is ONE
@@ -47,6 +49,10 @@ const minFailuresToAttribute = 5
 // Returns "" when nothing dominates, which is the common case and the safe
 // answer: no finding beats a wrong one when the consequence is locking
 // somebody out of their own account.
+//
+// Only hard bounces and complaints count (see bounceClass). A soft bounce is
+// the recipient's problem, and a bounce the provider did not classify could
+// be either; counting them would judge a sender for who they wrote to.
 func ConcentratedSender(app core.App, since time.Time) (string, int, error) {
 	bound := since.UTC().Format("2006-01-02 15:04:05.000Z")
 
@@ -57,7 +63,8 @@ func ConcentratedSender(app core.App, since time.Time) (string, int, error) {
 	err := app.DB().NewQuery(`
 		SELECT sent_by, COUNT(*) AS n
 		FROM mail_messages
-		WHERE (delivery_status = 'bounced' OR delivery_status = 'spam_complaint')
+		WHERE ((delivery_status = 'bounced' AND bounce_class = 'hard')
+		       OR delivery_status = 'spam_complaint')
 		  AND date >= {:since}
 		  AND sent_by != ''
 		GROUP BY sent_by
@@ -83,6 +90,17 @@ func ConcentratedSender(app core.App, since time.Time) (string, int, error) {
 		return "", 0, nil
 	}
 	return top.SentBy, top.N, nil
+}
+
+// registerSenderContainment offers ConcentratedSender and ContainSender
+// through core's registry, so whoever judges this deployment's sending can
+// contain one account before it acts on everyone. Mail learns nothing about
+// who asks or why — see sendercontainment.
+func registerSenderContainment(r *sendercontainment.Registry) {
+	r.Register("mail", sendercontainment.Source{
+		Find:    ConcentratedSender,
+		Contain: ContainSender,
+	})
 }
 
 // ContainSender disables one account and tells the administrators why.
@@ -123,9 +141,9 @@ func ContainSender(app core.App, userID string, failures int, since time.Time) e
 				"to protect mail delivery for everyone else.\n\n"+
 				"This usually means the account's password has been obtained by somebody "+
 				"else. Review its recent sent mail, reset its password, then re-enable it "+
-				"from the people settings.",
+				"in Settings → Members.",
 			failures, user.GetString("email")),
-		URL: "/settings/people",
+		URL: approutes.Href("settings/members"),
 	}); err != nil {
 		// The account is already contained; failing to announce it must not
 		// undo that.

@@ -1,6 +1,7 @@
 import { HelpIcon } from '@tinycld/core/components/help/HelpIcon'
 import { ResponsiveToolbar, type ToolbarItem } from '@tinycld/core/components/ResponsiveToolbar'
 import { useBreakpoint } from '@tinycld/core/components/workspace/useBreakpoint'
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import type { HelpTopicId } from '@tinycld/core/lib/help/types'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Menu } from '@tinycld/core/ui/menu'
@@ -105,9 +106,8 @@ function DefaultToolbar({
                     <Pressable
                         className="p-2"
                         onPress={onToggleAll}
-                        accessibilityRole="checkbox"
+                        {...choiceA11y('checkbox', false)}
                         accessibilityLabel="Select all"
-                        accessibilityState={{ checked: false }}
                     >
                         <Square size={18} color={mutedColor} />
                     </Pressable>
@@ -195,9 +195,8 @@ function BulkActionsToolbar({
                     <Pressable
                         className="p-2"
                         onPress={onToggleAll}
-                        accessibilityRole="checkbox"
+                        {...choiceA11y('checkbox', selectAllChecked)}
                         accessibilityLabel="Select all"
-                        accessibilityState={{ checked: selectAllChecked }}
                     >
                         <SelectIcon size={18} color={primaryColor} />
                     </Pressable>

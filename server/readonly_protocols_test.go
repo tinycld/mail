@@ -56,10 +56,23 @@ const readOnlyAppendID = "<readonly-append@example.org>"
 var readOnlyAppendRaw = []byte("From: a@example.org\r\nTo: owner@example.org\r\nSubject: appended\r\n" +
 	"Date: Mon, 02 Jan 2006 15:04:05 +0000\r\nMessage-ID: " + readOnlyAppendID + "\r\n\r\nbody\r\n")
 
-// seedSharedLabel adds the shared label "Team": IMAP's DELETE and RENAME act
-// only on shared labels.
-func seedSharedLabel(t *testing.T, env *destinationEnv, _ *imapclient.Client) {
+// makeLabelAdmin makes the session's user an admin. IMAP's label CREATE,
+// DELETE and RENAME act on shared labels, which only an owner or admin may
+// manage; these cases test the read-only gate, not that rule. The session
+// holds env.user, so the change reaches it.
+func makeLabelAdmin(t *testing.T, env *destinationEnv, _ *imapclient.Client) {
 	t.Helper()
+	env.user.Set("role", "admin")
+	if err := env.app.Save(env.user); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedSharedLabel adds the shared label "Team" for an admin user: IMAP's
+// DELETE and RENAME act only on shared labels.
+func seedSharedLabel(t *testing.T, env *destinationEnv, client *imapclient.Client) {
+	t.Helper()
+	makeLabelAdmin(t, env, client)
 	saveRealRecord(t, env.app, "labels", map[string]any{"name": "Team", "color": "#000000"})
 }
 
@@ -134,7 +147,8 @@ var imapWriteCases = []imapWriteCase{
 		},
 	},
 	{
-		name: "CREATE",
+		name:    "CREATE",
+		prepare: makeLabelAdmin,
 		run: func(_ *destinationEnv, client *imapclient.Client) error {
 			return client.Create("Labels/Fresh", nil).Wait()
 		},

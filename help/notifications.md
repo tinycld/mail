@@ -1,0 +1,41 @@
+---
+title: Mail notifications
+summary: Turn new-mail notifications on or off, choose which messages notify you, and what the account suspension notice means
+tags: [notifications, push, new mail, important, suspended]
+order: 85
+---
+
+## Turn new-mail notifications on or off
+
+1. Open **Settings → Notifications**.
+2. Under **Mail**, find **New messages**.
+3. Turn the switch on or off.
+
+When the switch is off, you get no notification for new mail: no push, and nothing in the notification list.
+
+## Choose which messages notify you
+
+When **New messages** is on, two choices show under it:
+
+- **All messages (batched)** — every new message in your Inbox notifies you. The server collects new mail for two minutes and sends one notification. One message shows its sender and subject. Two or more show "You have N new messages".
+- **Important only** — only mail from a sender in your contacts sends a push. Other new mail still goes into the notification list, with no push.
+
+In both modes, a message that a rule, AI classification or you move out of the Inbox before the notification goes does not notify you. Mail you send does not notify you.
+
+## The account suspension notice (administrators)
+
+Owners and admins can get the notice **An account has been suspended**. The server sends it when most of the recent hard bounces and spam complaints of the deployment came from one account. That usually means that somebody else has the account's password. The server signs the account out and suspends it, so that the rest of the organization can still send mail.
+
+To restore the account:
+
+1. Look at the account's recent sent mail.
+2. Reset its password.
+3. Open the notice, or go to **Settings → Members**, and enable the account again.
+
+To stop these notices, turn off **An account suspended after delivery failures (administrators)** in **Settings → Notifications**. Members see this switch too, but the server sends the notice only to owners and admins.
+
+## See also
+
+- [Delivery tracking](help://mail:delivery-tracking)
+- [Mail rules](help://mail:rules)
+- [AI classification](help://mail:ai-classification)

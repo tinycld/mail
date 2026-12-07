@@ -21,6 +21,43 @@ func TestMailNotificationURL(t *testing.T) {
 	}
 }
 
+// In "important only" mode, mail from an unknown sender still leaves a silent
+// notification row, but only if the user has not turned new-message
+// notifications off: the switch must mean the same in both modes.
+func TestFilterImportantMail_HonoursMute(t *testing.T) {
+	t.Parallel()
+	app := newRealSchemaApp(t)
+	items := []pendingMail{{sender: "Zed", senderEmail: "zed@example.com", subject: "hi"}}
+
+	countFor := func(userID string) int {
+		rows, err := app.FindRecordsByFilter("notifications", "user = {:u}", "", 0, 0, map[string]any{"u": userID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+
+	muted := saveRealRecord(t, app, "users", map[string]any{
+		"email": "muted@example.org", "username": "muted", "name": "Muted", "role": "member",
+	})
+	saveRealRecord(t, app, "user_preferences", map[string]any{
+		"user": muted.Id, "app": "notifications", "key": "preferences",
+		"value": map[string]any{"mail_new_message": false},
+	})
+	filterImportantMail(app, muted.Id, items)
+	if n := countFor(muted.Id); n != 0 {
+		t.Errorf("a user who muted new-message notifications got %d silent rows, want 0", n)
+	}
+
+	listening := saveRealRecord(t, app, "users", map[string]any{
+		"email": "listening@example.org", "username": "listening", "name": "Listening", "role": "member",
+	})
+	filterImportantMail(app, listening.Id, items)
+	if n := countFor(listening.Id); n != 1 {
+		t.Errorf("a user with notifications on got %d silent rows, want 1", n)
+	}
+}
+
 func TestStillInInbox(t *testing.T) {
 	env := setupActionEnv(t, "notify-folder.test", "mb_notify_fold1")
 	if err := ensureThreadState(env.app, env.threadID, env.alice, "inbox", false); err != nil {

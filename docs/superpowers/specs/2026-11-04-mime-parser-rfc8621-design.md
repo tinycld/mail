@@ -446,8 +446,7 @@ No public corpus has mail from current clients. We build our own:
 2. Land `readTree`, `parseStructure` and `flatten` behind the same
    `parseRFC5322` signature.
 3. Land the diagnostics.
-4. Release mail as a patch. Move tinycld.com to it with
-   `pnpm run hosting -- expedite mail@<version>`.
+4. Release mail as a patch, then deploy that version to tinycld.com.
 
 ## Testing
 

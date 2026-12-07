@@ -25,6 +25,7 @@ import (
 	"tinycld.org/core/outboundstats"
 	"tinycld.org/core/quota"
 	"tinycld.org/core/search"
+	"tinycld.org/core/sendercontainment"
 	"tinycld.org/core/syscfg"
 	"tinycld.org/packages/mail/api"
 )
@@ -93,6 +94,10 @@ func registerShared(app *pocketbase.PocketBase) {
 	// The composition that received a provider notification may not be
 	// this package's own webhook; it hands the event over through core.
 	deliveryevents.Register("mail", applyDeliveryEvent)
+
+	// Whoever judges this deployment's sending can find and contain the one
+	// account behind most failures through core, without naming mail.
+	registerSenderContainment(sendercontainment.Default())
 
 	// Audit logging for mail collections
 	audit.RegisterCollection(app, "mail_domains", &audit.CollectionConfig{

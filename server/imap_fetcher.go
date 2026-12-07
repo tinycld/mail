@@ -18,12 +18,14 @@ import (
 )
 
 // imapFetcherManager runs a SINGLE IMAP polling goroutine for the deployment's
-// system mail account. The provider + IMAP credentials are system-wide
-// (system_settings, configured in /admin), so there is one mailbox to poll, not
-// one per org. Each fetched message is dispatched to whichever org owns the
-// recipient's domain (dispatchInbound resolves the mailbox — and thus the org —
-// from the recipient address). It (re)starts/stops the fetcher when the system
-// mail settings change.
+// system mail account. The provider + IMAP credentials are deployment-wide
+// (system_settings, configured in /admin), so there is one mailbox to poll.
+// That account receives mail for every domain the deployment serves, so each
+// fetched message is stored in the inbox of each recipient address
+// (dispatchInbound resolves it from the address through this deployment's
+// mail domains); a recipient on a domain the deployment does not serve is
+// skipped. It (re)starts/stops the fetcher when the system mail settings
+// change.
 //
 // Deliberately simple: a single poll loop on a fixed cadence. IMAP IDLE is a
 // follow-up; polling fails predictably without saturating the network with
@@ -131,7 +133,7 @@ func (m *imapFetcherManager) run(ctx context.Context) {
 }
 
 // tick performs one fetch cycle: connect, login, select mailbox, search for
-// unseen messages, fetch + dispatch each (by recipient domain → org), then mark
+// unseen messages, fetch + dispatch each (by recipient address → inbox), then mark
 // seen. Returns the first error encountered (the loop logs and retries next tick).
 func (m *imapFetcherManager) tick(ctx context.Context, cfg SMTPConfig) error {
 	// A read-only server is waiting to be replaced; a message it stores now
@@ -261,11 +263,10 @@ func realIMAPDial(ctx context.Context, addr string, useTLS bool) (*imapclient.Cl
 // dispatchInbound routes a parsed message to each recipient's mailbox. The
 // system IMAP account receives mail for every served domain, so routing is
 // purely by recipient address: deliveryTargets finds the inboxes via the
-// address's own domain (and thus the owning org), which keeps org isolation
-// intact without a separate org filter. A group address reaches each member's
-// own inbox, and one targetSet stores one copy per inbox. Reuses processInboundForMailbox (same path the webhook +
-// inbound SMTP listener use), so threading, FTS, notifications and dedup behave
-// identically.
+// address's own domain. A group address reaches each member's own inbox, and
+// one targetSet stores one copy per inbox. Reuses processInboundForMailbox
+// (same path the webhook + inbound SMTP listener use), so threading, FTS,
+// notifications and dedup behave identically.
 func dispatchInbound(app core.App, msg *InboundMessage) error {
 	var dispatched int
 	var storeErr, lookupErr error

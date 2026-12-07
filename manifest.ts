@@ -73,6 +73,23 @@ const manifest = {
     collections: { register: 'collections', types: 'types' },
     help: { directory: 'help' },
     notifications: { events: 'notify-events' },
+    // The server notifications this package sends (the Type each notify call
+    // in server/ passes). Settings → Notifications shows a switch for each, and
+    // the server skips a type the user turned off.
+    notificationTypes: [
+        // settings: the batching choice, shown under the switch while it is on.
+        {
+            type: 'mail_new_message',
+            label: 'New messages',
+            settings: 'settings/NotificationBatching',
+        },
+        // Sent to owners and admins only. Core's notificationTypes has no role
+        // field, so every user sees the switch; the label says who gets it.
+        {
+            type: 'mail.sender_contained',
+            label: 'An account suspended after delivery failures (administrators)',
+        },
+    ],
     seed: { script: 'seed' },
     // Mail is searchable through core's federated /api/search, which reads the
     // Go source registered in server/. The in-app advanced search keeps its own

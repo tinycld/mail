@@ -5,6 +5,7 @@ import { LabelBadge, LabelDots } from '@tinycld/core/components/LabelBadge'
 import { RowHoverActions } from '@tinycld/core/components/RowHoverActions'
 import { StarIcon } from '@tinycld/core/components/StarIcon'
 import { SwipeableRow } from '@tinycld/core/components/SwipeableRow'
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import { hexToRgba } from '@tinycld/core/lib/color-utils'
 import { formatRelativeDate } from '@tinycld/core/lib/format-utils'
 import { useOrgHref } from '@tinycld/core/lib/org-routes'
@@ -444,9 +445,8 @@ function DesktopEmailRow({
                         e.preventDefault()
                         onToggleSelect?.()
                     }}
-                    accessibilityRole="checkbox"
+                    {...choiceA11y('checkbox', !!isSelected)}
                     accessibilityLabel="Select"
-                    accessibilityState={{ checked: !!isSelected }}
                 >
                     <CheckboxIcon size={16} color={checkboxColor} />
                 </Pressable>

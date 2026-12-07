@@ -29,6 +29,10 @@ import (
 // this and it stays a fixed path.
 var mailNotificationURL = approutes.Href("mail")
 
+// mailNewMessageType is the notification type of new mail: the key of the
+// "New messages" switch in the user's notification preferences.
+const mailNewMessageType = "mail_new_message"
+
 var notifyLog = logging.ForPackage("mail")
 
 type pendingMail struct {
@@ -172,7 +176,7 @@ func flushMailBuffer(ctx context.Context, app core.App) {
 
 		params := notify.NotifyParams{
 			UserID:  userID,
-			Type:    "mail_new_message",
+			Type:    mailNewMessageType,
 			Package: "mail",
 			Title:   fmt.Sprintf("New mail from %s", items[0].sender),
 			Body:    items[0].subject,
@@ -232,7 +236,8 @@ func getMailNotifyMode(app core.App, userID string) string {
 }
 
 // filterImportantMail keeps only mail from a known contact, and records a
-// silent (no-push) notification for the rest.
+// silent (no-push) notification for the rest, unless the user turned
+// new-message notifications off.
 //
 // Core's address book answers "is this sender known"; mail never reads the
 // contacts collection. With no address book registered every sender reads as
@@ -240,9 +245,15 @@ func getMailNotifyMode(app core.App, userID string) string {
 // direction: the user still gets the silent notifications, just no push.
 func filterImportantMail(app core.App, userID string, items []pendingMail) []pendingMail {
 	var important []pendingMail
+	// The silent rows are written here, not through notify.DeliverToUser
+	// (which would push), so the mute check that path applies is asked here.
+	muted := notify.IsMuted(app, userID, mailNewMessageType)
 	for _, item := range items {
 		if known, ok := addressbook.IsKnown(context.Background(), app, userID, item.senderEmail); ok && known {
 			important = append(important, item)
+			continue
+		}
+		if muted {
 			continue
 		}
 
@@ -253,7 +264,7 @@ func filterImportantMail(app core.App, userID string, items []pendingMail) []pen
 		}
 		record := core.NewRecord(collection)
 		record.Set("user", userID)
-		record.Set("type", "mail_new_message")
+		record.Set("type", mailNewMessageType)
 		record.Set("package", "mail")
 		record.Set("title", fmt.Sprintf("New mail from %s", item.sender))
 		record.Set("body", item.subject)
