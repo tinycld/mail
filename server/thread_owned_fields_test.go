@@ -98,3 +98,40 @@ func TestThreadOwnedFields_Create(t *testing.T) {
 	}
 	scenario.Test(t)
 }
+
+// The importer creates a thread from whichever of its messages comes first in
+// the export. When that is not the earliest message, the thread starts with no
+// snippet, and the importer sets it when the earliest message arrives. A
+// member may fill an empty snippet; TestThreadOwnedFields_MemberCannotUpdate
+// shows that a member cannot replace one.
+func TestThreadOwnedFields_MemberFillsEmptySnippet(t *testing.T) {
+	t.Parallel()
+	var threadID string
+	scenario := tests.ApiScenario{
+		Name:            "a member PATCHes the snippet of a thread that has none",
+		Method:          http.MethodPatch,
+		Headers:         map[string]string{"Content-Type": "application/json"},
+		Body:            strings.NewReader(`{"snippet":"first message"}`),
+		ExpectedStatus:  http.StatusOK,
+		ExpectedContent: []string{`"snippet":"first message"`},
+	}
+	scenario.TestAppFactory = func(_ testing.TB) *tests.TestApp {
+		env := setupAddressKeysEnv(t)
+		thread := mustRecord(t, env.app, "mail_threads",
+			env.deliverTo(t, "ann@q.example", "<owned-empty@sender.example>", "").GetString("thread"))
+		thread.Set("snippet", "")
+		if err := env.app.Save(thread); err != nil {
+			t.Fatalf("clear snippet: %v", err)
+		}
+		threadID = thread.Id
+		scenario.URL = "/api/collections/mail_threads/records/" + threadID
+		scenario.Headers["Authorization"] = authTokenFor(t, env.ann)
+		return env.app
+	}
+	scenario.AfterTestFunc = func(_ testing.TB, app *tests.TestApp, _ *http.Response) {
+		if got := mustRecord(t, app, "mail_threads", threadID).GetString("snippet"); got != "first message" {
+			t.Errorf("snippet = %q after the PATCH, want %q", got, "first message")
+		}
+	}
+	scenario.Test(t)
+}
