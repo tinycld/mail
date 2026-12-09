@@ -416,7 +416,7 @@ server/
     username_follow.go         moves a user's address when an admin renames their login (old address kept)
     folder_counts.go           mail_folder_counts recompute hooks, inbox_by_address
     address_keys.go            address_keys on threads (address views)
-    thread_owned_fields.go     server-owned mail_threads columns on API writes
+    thread_owned_fields.go     server-owned mail_threads columns on API writes (a member may fill an empty snippet)
     thread_state_sync.go       copies mailbox / latest_date / address_keys from thread to state rows
     drain_listeners.go         closes the IMAP / submission / inbound listeners when a drain begins
     endpoints_send.go          /api/mail/send

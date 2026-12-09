@@ -24,7 +24,7 @@ In both modes, a message that a rule, AI classification or you move out of the I
 
 ## The account suspension notice (administrators)
 
-Owners and admins can get the notice **An account has been suspended**. The server sends it when most of the recent hard bounces and spam complaints of the deployment came from one account. That usually means that somebody else has the account's password. The server signs the account out and suspends it, so that the rest of the organization can still send mail.
+Owners and admins can get the notice **An account has been suspended**. The server sends it when most of the recent hard bounces and spam complaints of the deployment came from one account. That usually means that somebody else has the account's password. The server suspends the account, so that the rest of the organization can still send mail. The account can no longer sign in, but a session that is already open stays valid until it expires.
 
 To restore the account:
 

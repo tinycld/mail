@@ -108,7 +108,9 @@ func registerSenderContainment(r *sendercontainment.Registry) {
 // Disabling rather than throttling, because there is no per-account sending
 // limit to reach for and because a compromised account should not keep a
 // reduced budget — it should have none. Core enforces `disabled` at both
-// authentication and refresh, so an existing session dies with it.
+// authentication and refresh. This app.Save does not rotate the token key
+// (core does that only on its users update request hooks), so a session
+// that is already open stays valid until its token expires.
 //
 // The administrators are told because somebody has to restore the account,
 // and because "why can Dana not log in" should have an answer waiting rather
@@ -137,8 +139,9 @@ func ContainSender(app core.App, userID string, failures int, since time.Time) e
 		Title: "An account has been suspended",
 		Body: fmt.Sprintf(
 			"Most recent delivery failures from this deployment (%d of them) came from a "+
-				"single account, %s, so that account has been signed out and suspended "+
-				"to protect mail delivery for everyone else.\n\n"+
+				"single account, %s, so that account has been suspended to protect mail "+
+				"delivery for everyone else. It can no longer sign in, but a session that "+
+				"is already open stays valid until it expires.\n\n"+
 				"This usually means the account's password has been obtained by somebody "+
 				"else. Review its recent sent mail and reset its password. Then an owner or "+
 				"admin re-enables the account with POST /api/account/enable; the app has "+
