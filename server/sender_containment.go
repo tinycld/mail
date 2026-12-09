@@ -140,8 +140,9 @@ func ContainSender(app core.App, userID string, failures int, since time.Time) e
 				"single account, %s, so that account has been signed out and suspended "+
 				"to protect mail delivery for everyone else.\n\n"+
 				"This usually means the account's password has been obtained by somebody "+
-				"else. Review its recent sent mail, reset its password, then re-enable it "+
-				"in Settings → Members.",
+				"else. Review its recent sent mail and reset its password. Then an owner or "+
+				"admin re-enables the account with POST /api/account/enable; the app has "+
+				"no control for this yet.",
 			failures, user.GetString("email")),
 		URL: approutes.Href("settings/members"),
 	}); err != nil {

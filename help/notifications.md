@@ -30,7 +30,9 @@ To restore the account:
 
 1. Look at the account's recent sent mail.
 2. Reset its password.
-3. Open the notice, or go to **Settings → Members**, and enable the account again.
+3. Enable the account again. The app has no control for this step yet: an owner or admin sends `POST /api/account/enable` with the account's user ID (`{"user_id": "<id>"}`). If you cannot send an API request, ask the person who runs your server to do it.
+
+The notice opens **Settings → Members**, where you can find the account.
 
 To stop these notices, turn off **An account suspended after delivery failures (administrators)** in **Settings → Notifications**. Members see this switch too, but the server sends the notice only to owners and admins.
 

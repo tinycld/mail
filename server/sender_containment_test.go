@@ -262,7 +262,8 @@ func TestContainSender_DisablesAndTellsTheAdministrators(t *testing.T) {
 		t.Error("the notice must say what happened and how to undo it")
 	}
 	// A literal on purpose: the notice must open the members screen, where the
-	// account is re-enabled. The drawer pushes the url at the router verbatim.
+	// administrator finds the account. The drawer pushes the url at the router
+	// verbatim.
 	if url := notices[0].GetString("url"); url != "/a/settings/members" {
 		t.Errorf("notice url = %q, want %q", url, "/a/settings/members")
 	}
