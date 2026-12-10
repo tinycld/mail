@@ -140,9 +140,13 @@ function RowWrapper({
             </Pressable>
         )
     }
+    // asChild: a bare Link renders a Text on native, which sets the row on a text
+    // baseline and leaves a gap under it where the swipe actions show through.
     return (
-        <Link href={href} testID={testID} className="flex w-full">
-            {children}
+        <Link href={href} asChild>
+            <Pressable testID={testID} className="flex w-full">
+                {children}
+            </Pressable>
         </Link>
     )
 }
