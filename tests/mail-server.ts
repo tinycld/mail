@@ -5,7 +5,7 @@ import { startNoDns } from './dns'
 
 const LISTENERS = 'FERROBASE_LISTENERS_BIND'
 
-const settingsFor = (dnsServers: string) => ({
+export const settingsFor = (dnsServers: string) => ({
     'pkg.mailproto.hostname': 'mail.example.test',
     'pkg.mailproto.outbound': 'relay',
     'pkg.mailproto.relay.host': '127.0.0.1',
