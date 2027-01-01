@@ -28,7 +28,11 @@ Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
-When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. Within an hour, the storage of each of these mailboxes counts for the new owner. When two people or more are owners of such a mailbox, it counts for one of them only. With no new owner, the storage of such a mailbox counts only for the organization. With no new owner, or with a guest as the new owner, these mailboxes stay as they are. A removal with a guest as the new owner is refused when the removed person is the last owner of a shared mailbox.
+When an admin or an owner of the workspace removes a person, they can choose a new owner for the data of that person. The new owner becomes an owner of the personal mailbox of that person. The new owner also gets each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records the change.
+
+With no new owner, or with a guest as the new owner, these mailboxes stay as they are. A removal with a guest as the new owner is refused when the removed person is the last owner of a shared mailbox.
+
+Within an hour, the storage of the mailbox of a removed person counts for one of its owners. With two or more owners, it counts for the one who was added to the mailbox first. This can be another person than the new owner. A guest does not count. With no owner who is still here, the storage counts only for the organization.
 
 ## Make a shared mailbox
 

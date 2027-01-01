@@ -5,8 +5,8 @@
 //
 // For one person, the owner field of a mailbox is not enough: a removed person stays the owner of the personal mailbox,
 // also after the hand-over (`offboard.ts`). So a personal mailbox counts for:
-// - its owner, while that person is not deleted (a disabled person too);
-// - after that, the user of the first direct `owner` row, by id, who is not deleted. With none, nobody.
+// - its owner, while that person is not deleted (a disabled person or a guest too);
+// - after that, the user of the first direct `owner` row, by id, who is not deleted and not a guest. With none, nobody.
 // A shared mailbox, a `member` or a `reader` row, and a row of a group count for nobody.
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
 import { type BytesDb, registerStorageSources } from '@tinycld/core/server/quota/storage-source'
@@ -46,7 +46,21 @@ async function usersOf(db: BytesDb, ids: readonly string[], { deleted }: { delet
     return found
 }
 
-/** For each mailbox, the user of its first direct `owner` row, by id, who is not deleted. */
+/** Those of `ids` who can read mail that another person left: not deleted, and not a guest, who reads no mailbox. */
+async function heirsAmong(db: BytesDb, ids: readonly string[]) {
+    const found = new Set<string>()
+    for (const part of chunksOf([...new Set(ids)])) {
+        const users = await db.find('users', {
+            where: { id: { _in: part }, deleted: { _eq: false }, role: { _neq: 'guest' } },
+            fields: ['role'],
+            limit: PAGE,
+        })
+        for (const { id } of users) found.add(id)
+    }
+    return found
+}
+
+/** For each mailbox, the user of its first direct `owner` row, by id, who can be its heir. */
 async function heirsOf(db: BytesDb, mailboxes: readonly string[]) {
     const heirs = new Map<string, string>()
     const pages = pagesOf(after =>
@@ -59,9 +73,9 @@ async function heirsOf(db: BytesDb, mailboxes: readonly string[]) {
     )
     for await (const rows of pages) {
         const users = rows.flatMap(row => row.user ?? [])
-        const live = await usersOf(db, users, { deleted: false })
+        const able = await heirsAmong(db, users)
         for (const { mailbox, user } of rows) {
-            if (user && live.has(user) && !heirs.has(mailbox)) heirs.set(mailbox, user)
+            if (user && able.has(user) && !heirs.has(mailbox)) heirs.set(mailbox, user)
         }
     }
     return heirs

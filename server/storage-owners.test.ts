@@ -3,7 +3,7 @@
 import { globSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { newId } from '@ferrobase/client'
+import { newId, type Row } from '@ferrobase/client'
 import {
     insert,
     type SignedInClient,
@@ -198,6 +198,85 @@ test('a row in the mailbox of a live person counts for nobody else', async () =>
 
     expect(countedFor(live)).toBe(live.bytes)
     expect(countedFor(helper)).toBe(helper.bytes)
+})
+
+const change = (user: SignedInClient, values: Row) =>
+    asOwner(`/api/auth/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+    })
+
+// A guest reads no mailbox
+test('an inherited mailbox counts for the next owner who is not a guest', async () => {
+    const leaver = await person()
+    const heir = await person()
+    const next = await person()
+    await remove(leaver, heir)
+    await addMember(leaver.mailbox, next, 'owner')
+    await change(heir, { role: 'guest' })
+    await recount()
+
+    expect(countedFor(next)).toBe(next.bytes + leaver.bytes)
+    // The own mailbox of a person who became a guest is still that of the person
+    expect(countedFor(heir)).toBe(heir.bytes)
+})
+
+test('a member row that is older than the owner row counts nothing', async () => {
+    const gone = await person()
+    const member = await person()
+    const holder = await person()
+    await remove(gone)
+    await addMember(gone.mailbox, member, 'member')
+    await addMember(gone.mailbox, holder, 'owner')
+    await recount()
+
+    expect(countedFor(member)).toBe(member.bytes)
+    expect(countedFor(holder)).toBe(holder.bytes + gone.bytes)
+})
+
+test('an owner row of a group counts for nobody in the group', async () => {
+    const gone = await person()
+    const grouped = await person()
+    await remove(gone)
+    const group = newId()
+    await insert(owner, 'user_groups', { id: group, name: 'sorters' })
+    await insert(owner, 'group_members', { id: newId(), group_id: group, user: grouped.id })
+    await insert(owner, MEMBERS, {
+        id: newId(),
+        mailbox: gone.mailbox,
+        group_id: group,
+        role: 'owner',
+    })
+    await recount()
+
+    expect(countedFor(grouped)).toBe(grouped.bytes)
+    // The bytes that count for nobody are still in the total
+    const [all] = inDatabase('SELECT sum(used_bytes) AS bytes FROM mailproto_mailboxes')
+    expect(total()).toBe(Number(all?.bytes))
+})
+
+// The rows of a person are read in pages of 100, and the row of the inherited mailbox is after the first one
+test('an inherited mailbox is counted after more than 100 other owner rows', async () => {
+    const holder = await person()
+    const gone = await person()
+    const boxes = Array.from({ length: 120 }, () => newId())
+    const insertOp = (collection: string, row: Row) => ({
+        op: 'insert' as const,
+        collection,
+        row: { id: newId(), ...row },
+    })
+    await owner.connection.write(
+        boxes.flatMap((id, at) => [
+            insertOp('mailproto/mailboxes', { id, kind: 'shared', name: `busy ${at}` }),
+            insertOp(MEMBERS, { mailbox: id, user: holder.id, role: 'owner' }),
+        ]),
+        { jsonFields: new Set<string>() }
+    )
+    await remove(gone, holder)
+    await recount()
+
+    expect(countedFor(holder)).toBe(holder.bytes + gone.bytes)
 })
 
 test('a member and a reader of the mailbox of a removed person count nothing', async () => {
