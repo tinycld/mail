@@ -1,0 +1,215 @@
+// Whose storage a personal mailbox is (`server/storage.ts`): that of its person, and after a removal that of the new
+// owner. The total of the organization never changes by a hand-over.
+import { globSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { newId } from '@ferrobase/client'
+import {
+    insert,
+    type SignedInClient,
+    settleJobs,
+    startCoreServer,
+    startWithJobs,
+    type TestServer,
+    testClients,
+    untilPasses,
+} from '@tinycld/core/server-test-helpers'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
+import { deliver } from '../tests/smtp'
+
+const MEMBERS = 'mailproto/members'
+
+const log = serverLog()
+
+let mail: MailServer<TestServer>
+let clients: ReturnType<typeof testClients>
+let owner: SignedInClient
+
+beforeAll(async () => {
+    mail = await startMailServer(settings =>
+        log.capture(() => startWithJobs(() => startCoreServer('test', settings)))
+    )
+    clients = testClients(mail.server)
+    owner = await clients.signIn('owner')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await mail?.stop()
+    log.remove()
+})
+
+function inDatabase(sql: string, ...values: string[]) {
+    const [path = ''] = globSync(join(log.directory, 'tinycld-jobs-*/*/db/data.sqlite'))
+    const database = new DatabaseSync(path, { readOnly: true })
+    try {
+        database.exec('PRAGMA busy_timeout = 20000')
+        return database.prepare(sql).all(...values)
+    } finally {
+        database.close()
+    }
+}
+
+/** The recount runs each hour. */
+async function recount() {
+    await mail.server.clock.advance(60 * 60_000)
+    await settleJobs(mail.server)
+}
+
+const counters = () =>
+    Object.fromEntries(
+        inDatabase(`SELECT entry, bytes FROM core_storage_usage WHERE package = 'mail'`).map(
+            row => [String(row.entry), Number(row.bytes)]
+        )
+    )
+
+const countedFor = (person: SignedInClient) => counters()[`mail:${person.id}`] ?? 0
+
+const total = () => counters()['mail:']
+
+const usedBytes = (mailbox: string) =>
+    Number(
+        inDatabase('SELECT used_bytes FROM mailproto_mailboxes WHERE id = ?', mailbox)[0]
+            ?.used_bytes ?? 0
+    )
+
+/** A new sign-in: the hours of the recounts end the session of an earlier one for HTTP. */
+async function asOwner(path: string, init: RequestInit) {
+    const boss = await clients.signIn('owner')
+    const answer = await boss.fetch(path, init)
+    expect(answer.status).toBe(200)
+}
+
+/** A new user with a personal mailbox that holds one message. */
+async function person() {
+    const client = await clients.signIn('member')
+    await asOwner('/api/mailproto/reconcile', { method: 'POST' })
+    const [profile] = inDatabase(
+        'SELECT email_name, inbox FROM mailproto_profiles WHERE user = ?',
+        client.id
+    )
+    const mailbox = String(profile?.inbox)
+    const before = usedBytes(mailbox)
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: `${String(profile?.email_name)}@example.test`,
+        subject: 'A subject',
+        text: 'A text.',
+    })
+    await untilPasses(async () => expect(usedBytes(mailbox)).toBeGreaterThan(before))
+    await settleJobs(mail.server)
+    return { ...client, mailbox, bytes: usedBytes(mailbox) }
+}
+
+async function remove(leaver: SignedInClient, to?: SignedInClient) {
+    leaver.connection.close()
+    const target = to ? `?transferTo=${to.id}` : ''
+    await asOwner(`/api/auth/admin/users/${leaver.id}${target}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+    })
+}
+
+const addMember = (mailbox: string, user: SignedInClient, role: string) =>
+    insert(owner, MEMBERS, { id: newId(), mailbox, user: user.id, role })
+
+test('after a removal the mailbox counts for the new owner, and the total is the same', async () => {
+    const leaver = await person()
+    const heir = await person()
+    await recount()
+    expect(countedFor(leaver)).toBe(leaver.bytes)
+    const before = total()
+
+    await remove(leaver, heir)
+    await recount()
+
+    expect(countedFor(heir)).toBe(heir.bytes + leaver.bytes)
+    expect(countedFor(leaver)).toBe(0)
+    expect(total()).toBe(before)
+})
+
+test('the mailbox of a disabled person counts for that person', async () => {
+    const disabled = await person()
+    await asOwner(`/api/auth/admin/users/${disabled.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disabled: true }),
+    })
+    await recount()
+    expect(countedFor(disabled)).toBe(disabled.bytes)
+})
+
+test('with no new owner, or a guest, the mailbox counts only for the organization', async () => {
+    const alone = await person()
+    const beforeGuest = await person()
+    const guest = await clients.signIn('guest')
+    await recount()
+    const before = total()
+
+    await remove(alone)
+    await remove(beforeGuest, guest)
+    await recount()
+
+    expect(countedFor(alone)).toBe(0)
+    expect(countedFor(beforeGuest)).toBe(0)
+    expect(countedFor(guest)).toBe(0)
+    expect(total()).toBe(before)
+})
+
+test('an inherited mailbox goes on to a third person, and the second one goes back to 0', async () => {
+    const first = await person()
+    const second = await person()
+    const third = await person()
+    await remove(first, second)
+    await recount()
+    expect(countedFor(second)).toBe(second.bytes + first.bytes)
+    const before = total()
+
+    await remove(second, third)
+    await recount()
+
+    expect(countedFor(third)).toBe(third.bytes + second.bytes + first.bytes)
+    expect(countedFor(second)).toBe(0)
+    expect(countedFor(first)).toBe(0)
+    expect(total()).toBe(before)
+})
+
+test('a mailbox with two owners counts one time, for the first owner row', async () => {
+    const leaver = await person()
+    // The one who has the later row signed in first: the order is that of the rows, not of the people
+    const later = await person()
+    const heir = await person()
+    await remove(leaver, heir)
+    await addMember(leaver.mailbox, later, 'owner')
+    await recount()
+
+    expect(countedFor(heir)).toBe(heir.bytes + leaver.bytes)
+    expect(countedFor(later)).toBe(later.bytes)
+})
+
+test('a row in the mailbox of a live person counts for nobody else', async () => {
+    const live = await person()
+    const helper = await person()
+    await addMember(live.mailbox, helper, 'owner')
+    await recount()
+
+    expect(countedFor(live)).toBe(live.bytes)
+    expect(countedFor(helper)).toBe(helper.bytes)
+})
+
+test('a member and a reader of the mailbox of a removed person count nothing', async () => {
+    const gone = await person()
+    const member = await person()
+    const reader = await person()
+    await remove(gone)
+    await addMember(gone.mailbox, member, 'member')
+    await addMember(gone.mailbox, reader, 'reader')
+    await recount()
+
+    expect(countedFor(member)).toBe(member.bytes)
+    expect(countedFor(reader)).toBe(reader.bytes)
+    expect(countedFor(gone)).toBe(0)
+})

@@ -31,12 +31,14 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 
 The mail counts for the storage limit of core (`server/storage.ts`, `server/storage.test.ts`). The one source is `used_bytes` of `mailproto/mailboxes`: the sum of the sizes of the raw messages, drafts and sent mail too. Only the hourly recount counts it, and no delivery is refused. Nothing else counts the same bytes.
 
-- A personal mailbox counts for its owner. A shared mailbox counts only for the organization.
-- The mailbox of a removed person keeps that person as its owner, so its bytes stay under that person, also with a new owner.
+- A personal mailbox counts for its person, also a disabled one. A shared mailbox counts only for the organization.
+- The mailbox of a removed person keeps that person as its owner, so the owner field does not say whose the bytes are. The source has the function `bytesByUser`: the mailbox counts one time, for the user of the first direct `owner` row, by id, of a person who is not deleted. With no such row it counts only for the organization. A `member` row, a `reader` row and a row of a group count for nobody, and so does each row in the mailbox of another person who is not deleted.
+- The total of the organization does not depend on this, so a hand-over does not change it.
+- The function reads in pages. One recount part for 99 people who have 20 inherited mailboxes each took 129 ms on a busy development machine. A part has 1 s of CPU time.
 - A mailbox in delete keeps its bytes until its row goes, at the end of the delete: a delete of a message row does not change `used_bytes`. A reconcile in the meantime computes it again.
 - One mail to N mailboxes is stored one time but counts N times in the total of the organization.
 - The HTML file that `mailproto` makes from a message is not counted.
-- The list of use by person hides removed people, so their bytes show only in the total, and only the limit of the organization applies to them.
+- A change of the owners shows at the next recount. The recount counts the users in parts, so a hand-over between two parts of one run can count a mailbox two times or not at all, until the run after it.
 
 ## Delete of a mailbox
 
