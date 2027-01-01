@@ -559,6 +559,34 @@ Folder, label, star, and read changes write the caller's own per-user thread sta
 
 See [the command line tool](https://tinycld.org/docs/command-line-tool) for setup and authentication, the [full CLI reference](https://tinycld.org/docs/reference/cli-reference) for every flag, and the in-app help topic `help/command-line.md`.
 
+## Measures
+
+Made on 2027-01-01 on one machine (Mac16,7, 14 cores, 48 GiB) that did other work at the same time, so each row has the load average. State A: the planner statistics of a young database. State B: the server started again after the data load, so the statistics agree with the data. The data is filled by SQL (`tests/measure/fill.ts`).
+
+| Measure | Data | Load | State | Result |
+| --- | --- | --- | --- | --- |
+| Open a list of messages (Chromium, press to first rows, CPU x1) | 67,250 messages, inbox of 20,000 | 8-20 | B | 25-55 ms. Next page 25-35 ms. |
+| The same, CPU x4 | the same | 23-145 | B | 90-220 ms |
+| Mark read or archive, 1,000 messages | the same | 25-75 | A | commit 110-305 ms |
+| The same | the same | 18-210 | B | commit 110-1,490 ms; median of each case below 1 s |
+| Search, a word in 33,728 messages, 20 hits | the same | 9-17 | B | 77-85 ms, 69 KB. Bodies of 1 MiB give 21.6 MB: each row has its whole text. |
+| 10 live unread counts while 20 mails arrive | the same | 11-16 | B | first answer 0-19 ms; last push 97-110 ms after the last mail; other writes 48 ms at most |
+| Drafts, page of 25 | 201 drafts, 5 of 1 MiB | 11-15 | young | 8-14 ms, 3.3 MB |
+| One delete of a mailbox row (before `mail.deleteMailbox`) | 49,000 messages | 27-50 | B | 18.4 s, and each other write waits that long |
+
+`mail.deleteMailbox`, the same day, on data with one address on the mailbox (`tests/measure/fill.ts` gives the rows; the measure script is not in the repository). A small write ran each 25 ms and a mail came in by SMTP each second. State B.
+
+| Messages | Part | Load | Call | To the end | One part, median / p95 / max | Other write, median / p99 / max | Mail, median / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 5,000 | 500 | 32-36 | 9 ms | 6 s | 190 / 250 / 350 ms | 2 / 250 / 330 ms | 42 / 260 ms |
+| 49,000 | 500 | 34-80 | 7 ms | 95 s | 440 / 1,200 / 2,400 ms | 117 / 4,300 / 4,800 ms | 225 / 1,600 ms |
+| 5,000 | 250 (used) | 28-47 | 5 ms | 10 s | 100 / 130 / 150 ms | 2 / 110 / 160 ms | 53 / 150 ms |
+| 49,000 | 250 (used) | 43-78 | 15 ms | 134 s | 260 / 630 / 930 ms | 9 / 640 / 860 ms | 95 / 840 ms |
+
+One more run with 49,000 and parts of 250 (load 29-61, the script read the database each 20 ms and not each 200 ms) had other writes that waited up to 16 s, with no part above 1.9 s. The cause is not known.
+
+A delete of 1,000 messages adds 1,000 rows of the native audit log (one for each state).
+
 ## Development
 
 ```sh

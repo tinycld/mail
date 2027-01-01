@@ -29,10 +29,10 @@ const JOB = 'mail-mailbox-delete'
 const RETRY_JOB = 'mail-mailbox-delete-retry'
 const MARK = 'delete:'
 /**
- * The most rows of one part. A part of 500 messages holds the only writer for 0.2 to 0.5 s in a database of 49,000
- * (`README.md`, "Measures").
+ * The most rows of one part. In a database of 49,000 messages on a busy machine, a part of 250 messages holds the only
+ * writer for 0.22 s in the median and 0.87 s at the 95th percentile; 500 hold it for twice that (`README.md`, "Measures").
  */
-const PART = 500
+const PART = 250
 /** A part of large messages is smaller: the database takes at most 256 MiB of changed rows in one transaction. */
 const PART_BYTES = 16 * 1024 * 1024
 /** The time between two parts, in which deliveries and other writes pass. */
