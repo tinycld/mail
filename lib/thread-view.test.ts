@@ -42,12 +42,8 @@ describe('viewFromParams', () => {
         expect(view).toMatchObject({ mailboxes: ['me'], folder: 'inbox', isAllInboxes: false })
     })
 
-    test('a lost mailbox is said, and stays said after the address has no name of it', () => {
+    test('a lost mailbox is said', () => {
         expect(viewFromParams({ mailbox: 'other' }, two)?.isGone).toBe(true)
-        expect(viewFromParams({ gone: '1' }, two)).toMatchObject({
-            isGone: true,
-            isAllInboxes: true,
-        })
         expect(viewFromParams({ mailbox: 'sales' }, two)?.isGone).toBe(false)
     })
 
