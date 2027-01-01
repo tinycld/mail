@@ -13,15 +13,11 @@ import {
     undoChanges,
 } from '../lib/rows-to-change'
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
+import { writeRefusal } from '../lib/write-refusal'
 import type mailproto from '../shared/mailproto'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 
-/**
- * The most rows of one action. One write is all or nothing, and the server stops a write of some thousand rows at its
- * time limit for the checks of each row, so a larger action is refused before it writes.
- */
-export const MOST_CHANGES = 2000
 const LOAD_MS = 15_000
 const UNDO_MS = 8000
 const FAILURE_MS = 8000
@@ -36,7 +32,8 @@ interface Job {
     done?: string
 }
 
-class TooManyRows extends Error {}
+/** The action is over the bound of one write. The message is the text for the person. */
+class TooLarge extends Error {}
 
 const DONE: Record<SpecialFolder, string> = {
     inbox: 'Moved to inbox',
@@ -101,9 +98,11 @@ async function changeStates(states: States, { threads, plan }: Job) {
             held.push(found)
             await ready(found.toArrayWhenReady())
             rows.push(...found.toArray)
-            if (plan(rows).length > MOST_CHANGES) throw new TooManyRows()
         }
+        // Before the first write: an action is never half done
         const changes = plan(rows)
+        const refusal = writeRefusal(changes, threads.length)
+        if (refusal !== null) throw new TooLarge(refusal)
         if (changes.length > 0) {
             await performMutations(function* () {
                 yield atomic(() => writeChanges(states, changes))
@@ -116,12 +115,10 @@ async function changeStates(states: States, { threads, plan }: Job) {
 }
 
 function showFailure(error: unknown) {
-    const isLarge = error instanceof TooManyRows
+    const isLarge = error instanceof TooLarge
     if (!isLarge) logFailure('mail.actions', error)
     useToastStore.getState().addToast({
-        title: isLarge
-            ? 'Too many messages to change at once. Select fewer conversations.'
-            : 'Your mail did not change. Try again.',
+        title: isLarge ? error.message : 'Your mail did not change. Try again.',
         variant: 'error',
         duration: FAILURE_MS,
     })

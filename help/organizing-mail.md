@@ -37,7 +37,7 @@ Press **Undo** in the message at the bottom. Each message goes back to the folde
 
 ## Large selections
 
-One step changes at most 2000 messages. Above that, nothing changes, and a message tells you to select fewer conversations.
+One step changes at most 1,000 messages. Above that, nothing changes, and a message says why: select fewer conversations. A single conversation with more than 1,000 messages cannot be changed here.
 
 ## Who can act
 
