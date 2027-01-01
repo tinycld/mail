@@ -16,6 +16,8 @@ An admin or an owner of the workspace sets the access of each person to Mail.
 - With **Read-only**, you can read mail and change nothing.
 - With **None**, the app Mail is hidden and you can change nothing in it. Your mail stays on the server, and mail programs that connect to the server can still get it.
 
+A guest has no mailbox and cannot be a member of a shared mailbox. The access level that an admin sets for a guest in Mail changes nothing.
+
 Today the app sends no notification of new mail, to anybody.
 
 To take the mail of a shared mailbox away from a person, remove the person from that mailbox.
@@ -23,8 +25,6 @@ To take the mail of a shared mailbox away from a person, remove the person from 
 ## Find your shared mailboxes
 
 Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that you are a member of. Click a mailbox to see its members and addresses.
-
-Guests have no mailbox.
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
