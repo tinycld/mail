@@ -14,9 +14,9 @@ The delete of a mailbox takes no more than 500 member rows, because the hooks of
 
 ## Delete of a mailbox
 
-One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
+One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>-<new id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
 
-No mail reaches a mailbox in delete: a recipient is made lower case before it is compared, and the renamed address has capital letters. While the mark is there, no member row and no address can be made for the mailbox, changed or moved to it ("This mailbox is being deleted.").
+No mail reaches a mailbox in delete: a recipient is made lower case before it is compared, and the renamed address has capital letters. While the mark is there, no member row and no address can be made for the mailbox, changed, or moved to or from it, and no person can delete one of its addresses ("This mailbox is being deleted."). A delete of the whole domain still takes them.
 
 - The address rows stay to the end: the delete of an address clears `delivered_to` of each message that it took (0.7 s for 5,000 messages; for 49,000 the database refuses the write with `write_too_large`).
 - Until the job ends, a user of mail can read the renamed address rows.

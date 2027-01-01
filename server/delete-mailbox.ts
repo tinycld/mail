@@ -15,6 +15,7 @@ import {
     jobs,
     kv,
     log,
+    newId,
     reject,
     rpc,
     type Tx,
@@ -70,31 +71,42 @@ async function hide(tx: Tx, mailbox: string) {
     //
     // SECURITY: no mail reaches the new local part, which each mail user can read. It has capital letters, and
     // `mailproto` makes the local part of a recipient lower case before it compares it with the stored one. So never make
-    // it lower case. `server/delete-mailbox.test.ts` sends to it in both cases
+    // it lower case. The new id in it keeps the owner of another mailbox from taking the name first, which would stop the
+    // delete: a person can read the id of an address and write capital letters. `server/delete-mailbox.test.ts` proves
+    // both. It has 61 of the 64 characters of a local part
     const addresses = await tx.find('mailproto/addresses', { where, fields: [], limit: MOST_ROWS })
     await tx.batch(
         addresses.map(({ id }) => ({
             update: 'mailproto/addresses',
             id,
-            set: { local_part: `DELETED-${id}` },
+            set: { local_part: `DELETED-${id}-${newId()}` },
         }))
     )
 }
 
 // Nothing opens a mailbox in delete again: a member row would give its mail to a reader, and an address would take new
-// mail, which the job then deletes. A new row, a changed row and a row that moves to the mailbox are refused. An identity
-// needs a member row. The job only deletes these rows, and no delivery writes the two collections
+// mail, which the job then deletes. A new row, a changed row and a row that moves to or from the mailbox are refused, and
+// so is the delete of an address by a person. An identity needs a member row. No delivery writes the two collections
 // (`server/delivery-hooks.test.ts`)
-async function refuseInDelete({ record }: { record: { mailbox?: string | null } }) {
-    if (record.mailbox && (await isBeingDeleted(record.mailbox))) {
-        throw reject('mailbox_deleting', 'This mailbox is being deleted.')
+async function refuseInDelete(...mailboxes: readonly (string | null | undefined)[]) {
+    for (const mailbox of mailboxes) {
+        if (mailbox && (await isBeingDeleted(mailbox))) {
+            throw reject('mailbox_deleting', 'This mailbox is being deleted.')
+        }
     }
 }
 
-hooks.before('mailproto/members', 'create', refuseInDelete)
-hooks.before('mailproto/members', 'update', refuseInDelete)
-hooks.before('mailproto/addresses', 'create', refuseInDelete)
-hooks.before('mailproto/addresses', 'update', refuseInDelete)
+hooks.before('mailproto/members', 'create', ({ record }) => refuseInDelete(record.mailbox))
+hooks.before('mailproto/members', 'update', ({ record }) => refuseInDelete(record.mailbox))
+hooks.before('mailproto/addresses', 'create', ({ record }) => refuseInDelete(record.mailbox))
+hooks.before('mailproto/addresses', 'update', ({ record, old }) =>
+    refuseInDelete(record.mailbox, old.mailbox)
+)
+// At the pin a cascade runs no `before` hook. The job has no user, so the delete of the mailbox row, which takes its
+// addresses, passes also when a cascade does run it
+hooks.before('mailproto/addresses', 'delete', async ({ record, user }) => {
+    if (user !== null) await refuseInDelete(record.mailbox)
+})
 
 const argsSchema = z.object({ mailbox: z.string().min(1), name: z.string() })
 
@@ -118,7 +130,8 @@ export const deleteMailbox = rpc.define(
         }
         // Full authority: no rule of `mailproto` lets a user remove an owner row or write the address of another mailbox
         await ctx.admin.db.transaction(async tx => {
-            // A second call starts the job again if it is gone, and does no other thing
+            // Only a call that ran at the same time as the first finds the mark here: after step 1 no member is left, so
+            // a later call gets `mailbox_not_allowed`. Only the daily job starts a failed delete again
             if (!(await isBeingDeleted(mailbox))) {
                 await hide(tx, mailbox)
                 await kv.set(MARK + mailbox, true)

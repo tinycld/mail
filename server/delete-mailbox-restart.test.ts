@@ -10,7 +10,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { connect, newId } from '@ferrobase/client'
 import { untilPasses } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { fillMailbox, nothingOfMailbox, rowsOfMailbox } from '../tests/mail-fill'
+import {
+    filesAndSearchRows,
+    fillMailbox,
+    nothingOfMailbox,
+    rowsOfMailbox,
+} from '../tests/mail-fill'
 
 const PUBLIC_URL = 'http://127.0.0.1'
 const app = join(import.meta.dirname, '../../..')
@@ -161,6 +166,7 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     expect(left.mailproto_messages).toBeGreaterThan(0)
     // A stop just before the last step: nothing is left but the mailbox and its mark. The jobs run one at a time, so this
     // one did not start. A stop between the last part and the last step cannot be timed, so the test makes the state
+    expect(rowsOf(emptied)).toMatchObject({ mailproto_mailboxes: 1, mailproto_messages: 100 })
     withDatabase(database => {
         database.prepare('DELETE FROM mailproto_messages WHERE mailbox = ?').run(emptied)
         database.prepare('DELETE FROM mailproto_threads WHERE mailbox = ?').run(emptied)
@@ -184,4 +190,7 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
         expect(jobsOf(cancelled)).toEqual([])
     })
     expect(rowsOf(cancelled)).toEqual(cancelledRows)
+    // Each message that stays has its search row, and no search hit of a deleted mailbox stays
+    const { searchRows } = withDatabase(filesAndSearchRows)
+    expect(searchRows).toBe(cancelledRows.mailproto_messages)
 }, 120_000)

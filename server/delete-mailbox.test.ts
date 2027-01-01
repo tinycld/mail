@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import {
     insert,
+    remove,
     rows,
     type SignedInClient,
     settleJobs,
@@ -306,6 +307,24 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     })
 })
 
+// The owner of a mailbox can write capital letters, and can read the id of another address. So the new name also has a part
+// that no one can know before
+test('no address of another mailbox can block a delete', async () => {
+    const victim = await shared('victim')
+    const own = await shared('own')
+    await insert(boss, ADDRESSES, {
+        id: newId(),
+        local_part: `DELETED-${victim.address}`,
+        domain,
+        mailbox: own.id,
+    })
+
+    await call(admin, victim.id, victim.name)
+
+    await untilPasses(() => expect(rowsOf(victim.id)).toEqual(nothingOfMailbox))
+    await settleJobs(mail.server)
+})
+
 // A mail user reads the renamed address. A later pin that reaches a stored name with capital letters fails here
 test('no mail reaches a mailbox in delete by the name of its renamed address', async () => {
     const box = await shared('closed')
@@ -374,9 +393,12 @@ test('no member and no address goes to a mailbox in delete', async () => {
         () => update(admin, ADDRESSES, next.address, { mailbox: box.id }),
         () => update(admin, ADDRESSES, String(catchAll?.id), { mailbox: box.id }),
         () => update(admin, ADDRESSES, box.address, { local_part: 'shut-again' }),
+        // A move out of the mailbox, and a delete of its address
+        () => update(admin, ADDRESSES, box.address, { mailbox: next.id }),
+        () => update(admin, ADDRESSES, box.address, { mailbox: null, group_id: group }),
+        () => remove(admin, ADDRESSES, box.address),
     ]
-    for (const way of ways) await expect(way()).rejects.toMatchObject(beingDeleted)
-    // Another mailbox takes both
+    for (const way of ways) await expect(way()).rejects.toMatchObject(beingDeleted)    // Another mailbox takes both
     await address('open-too', next.id)
 
     await mail.server.cron.run('mail', 'mail-mailbox-delete-retry')
