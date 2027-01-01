@@ -103,7 +103,9 @@ export function useThreadList(view: ThreadListView) {
     const pages = useListPages(query, STATES_PAGE)
 
     // One step reads pages until it added enough threads: a long thread can fill a page alone
-    const [start, setStart] = useState({ pages: 0, threads: 0 })
+    const [step, setStep] = useState<{ list: unknown; pages: number; threads: number } | null>(null)
+    // Each view starts with its own first step
+    const start = step !== null && step.list === query.collection ? step : { pages: 0, threads: 0 }
     const isWanted =
         query.isReady &&
         !pages.isAsked &&
@@ -122,7 +124,7 @@ export function useThreadList(view: ThreadListView) {
         isNextFailed: pages.isNextFailed,
         loadMore: () => {
             if (pages.isLoadingMore) return
-            setStart({ pages: pages.count, threads: rows.length })
+            setStep({ list: query.collection, pages: pages.count, threads: rows.length })
             fetch()
         },
         isReady: query.isReady,
