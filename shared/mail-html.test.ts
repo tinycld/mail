@@ -40,9 +40,10 @@ test('an image that the caller has no address for keeps no source', () => {
     expect(rewriteImages(`<img src="${PARTS}9" alt="logo">`, () => null)).toBe('<img alt="logo">')
 })
 
-test('the address of a picture has the token and the URL', () => {
-    const address = imageAddress('https://mail.test', 'a.b', 'https://example.test/x?y=1&z=2')
-    const url = new URL(address)
+test('the address of a picture is on the server of the page, with the token and the URL', () => {
+    const address = imageAddress('a.b', 'https://example.test/x?y=1&z=2')
+    expect(address.startsWith('/api/mail/image?')).toBe(true)
+    const url = new URL(address, 'https://mail.test')
     expect(url.origin + url.pathname).toBe('https://mail.test/api/mail/image')
     expect(url.searchParams.get('t')).toBe('a.b')
     expect(url.searchParams.get('u')).toBe('https://example.test/x?y=1&z=2')

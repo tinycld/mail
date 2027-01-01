@@ -163,11 +163,32 @@ const messages = collection({
         parts: json(),
         // The cache of the sanitized HTML. The first read of `GET …/html` makes it
         html: file(),
+        // The text of the body, for a message with no HTML and for a draft
+        body_text: text(),
+    },
+    rules: {},
+})
+
+const deliveries = collection({
+    fields: {
+        message: relation('messages', { required: true, onDelete: 'cascade' }),
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        recipient: text({ required: true }),
+        status: enumOf(
+            ['queued', 'sent', 'delivered', 'deferred', 'bounced', 'complaint', 'refused'],
+            { required: true }
+        ),
+        code: text(),
+        detail: text(),
+        attempts: int({ required: true, default: 0 }),
+        next_at: date(),
+        updated_at: date(),
     },
     rules: {},
 })
 
 const mailproto = defineSchema({
+    deliveries,
     domains,
     mailboxes,
     members,

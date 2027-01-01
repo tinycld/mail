@@ -97,6 +97,9 @@ function addressFor(
     return addressOf(source)
 }
 
-/** The address of a remote image of a mail on our server, for one user and one message (the token). */
-export const imageAddress = (origin: string, token: string, url: string) =>
-    `${origin}${IMAGE_PATH}?${new URLSearchParams({ t: token, u: url })}`
+/**
+ * The address of a remote image of a mail on our server, for one user and one message (the token). It has no origin: the
+ * document that shows the mail has the server as its base.
+ */
+export const imageAddress = (token: string, url: string) =>
+    `${IMAGE_PATH}?${new URLSearchParams({ t: token, u: url })}`

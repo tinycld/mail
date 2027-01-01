@@ -7,8 +7,9 @@
 // `fetch` of the server refuses each address that is not public, at the connect and at each redirect, so a name that
 // resolves to a private address is refused too. This route adds the ports, the redirect count, the size and the type.
 import { type AdminDb, config, files, kv, reject, routes, rpc, tokens } from 'ferrobase:server'
+// By the name of the package: the screen imports this file too, and a relative import would make it server code
+import { remoteImageUrls } from '@tinycld/mail/shared/mail-html'
 import { z } from 'zod'
-import { remoteImageUrls } from '../shared/mail-html'
 
 const PURPOSE = 'mail.image'
 const TOKEN_MS = 10 * 60_000
