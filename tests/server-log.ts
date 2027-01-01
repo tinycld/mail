@@ -10,15 +10,15 @@ export function serverLog() {
 
     /**
      * Runs `start`, which starts a server whose log then goes to the file. The database of the server is below
-     * `directory`. `level` is a value of `RUST_LOG`.
+     * `directory`. `level` is a value of `RUST_LOG`. Give one always: a test server writes only `warn` with none, and a
+     * test of what the log holds must read the `info` lines.
      */
-    async function capture<T>(start: () => Promise<T>, level?: string): Promise<T> {
+    async function capture<T>(start: () => Promise<T>, level = 'info'): Promise<T> {
         const before = process.env.FERROBASE_BIN
         const temporary = process.env.TMPDIR
         const real = before ?? resolve(import.meta.dirname, '../../../../ferrobase/ferrobase')
         const program = join(directory, 'ferrobase')
-        const variables = level ? `RUST_LOG=${level} ` : ''
-        writeFileSync(program, `#!/bin/sh\n${variables}exec "${real}" "$@" 2>>"${file}"\n`)
+        writeFileSync(program, `#!/bin/sh\nRUST_LOG=${level} exec "${real}" "$@" 2>>"${file}"\n`)
         chmodSync(program, 0o755)
         process.env.FERROBASE_BIN = program
         try {

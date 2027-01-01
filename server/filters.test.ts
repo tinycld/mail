@@ -1,47 +1,25 @@
 // A mail comes in by SMTP, and the filter of this package marks automatic mail in the reasons of its message. The filter
 // changes no verdict and no folder.
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { type Connection, connect } from '@ferrobase/client'
 import { rows, startCoreServer, type TestServer } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
 import { deliver, type Mail } from '../tests/smtp'
 
 // Every test mail has these marks, so that a search of the log finds any subject or sender
 const SUBJECT = 'SECRETSUBJECT'
 const SENDER = 'secret.sender@example.test'
 
-const directory = mkdtempSync(join(tmpdir(), 'tinycld-mail-filters-'))
-const log = join(directory, 'server.log')
+const log = serverLog()
 
 let mail: MailServer<TestServer>
 let connection: Connection
 /** The seeded user, a member of the shared mailbox `support`. */
 let member: { id: string; connection: Connection }
 
-// The harness gives no log of a server, so the server is a script that writes it to a file
-async function startWithLogFile(settings: Record<string, string>) {
-    const before = process.env.FERROBASE_BIN
-    const real = before ?? resolve(import.meta.dirname, '../../../../ferrobase/ferrobase')
-    const program = join(directory, 'ferrobase')
-    writeFileSync(program, `#!/bin/sh\nexec "${real}" "$@" 2>>"${log}"\n`)
-    chmodSync(program, 0o755)
-    process.env.FERROBASE_BIN = program
-    try {
-        return await startCoreServer('test', settings)
-    } catch (error) {
-        // The reason of a failed start is in the log only
-        throw new Error(`${String(error)}\n${readFileSync(log, 'utf8').slice(-4000)}`)
-    } finally {
-        if (before === undefined) delete process.env.FERROBASE_BIN
-        else process.env.FERROBASE_BIN = before
-    }
-}
-
 beforeAll(async () => {
-    mail = await startMailServer(startWithLogFile)
+    mail = await startMailServer(settings => log.capture(() => startCoreServer('test', settings)))
     const user = await mail.server.signInAs('user@tinycld.org')
     const url = `${mail.server.url.replace(/^http/, 'ws')}/ws`
     connection = connect({ url, auth: () => user.token })
@@ -51,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => {
     connection?.close()
     await mail?.stop()
-    rmSync(directory, { recursive: true, force: true })
+    log.remove()
 })
 
 let sent = 0
@@ -131,7 +109,7 @@ test('a junk mail stays junk, with and without the mark', async () => {
 
 // Last: it reads the whole log
 test('the log of the server has no subject and no sender of a mail', () => {
-    const text = readFileSync(log, 'utf8')
+    const text = log.read()
     // The log is there
     expect(text).toContain('INFO')
     expect(text).not.toContain(SUBJECT)
