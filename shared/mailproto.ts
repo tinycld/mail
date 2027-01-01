@@ -8,6 +8,7 @@ import {
     date,
     defineSchema,
     enumOf,
+    file,
     int,
     json,
     relation,
@@ -157,6 +158,11 @@ const messages = collection({
         delivered_to: relation('addresses', { onDelete: 'setNull' }),
         direction: enumOf(['in', 'out', 'draft'], { required: true }),
         verdict: text(),
+        cc_text: text(),
+        // The part list: `shared/attachments.ts` has the shape
+        parts: json(),
+        // The cache of the sanitized HTML. The first read of `GET …/html` makes it
+        html: file(),
     },
     rules: {},
 })

@@ -1,0 +1,427 @@
+// `GET /api/mail/image`: a remote image of a mail through our server. The far servers of this test listen on the loopback
+// address only. The test server gets `fetch.allowCidr` for 127.0.0.1 only, so each other address is refused as on a
+// real server.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { newId } from '@ferrobase/client'
+import {
+    insert,
+    remove,
+    rows,
+    type SignedInClient,
+    startCoreServer,
+    type TestServer,
+    testClients,
+    untilPasses,
+} from '@tinycld/core/server-test-helpers'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { IMAGE_PATH, remoteImageUrls } from '../shared/mail-html'
+import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
+import { deliver } from '../tests/smtp'
+
+const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64'
+)
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'
+const MiB = 1024 * 1024
+const TO = 'pictures@example.test'
+// In each URL of a far server, so that the test finds it in a log
+const MARK = 'tracking-mark'
+
+const log = serverLog()
+
+interface Far {
+    server: Server
+    port: number
+    /** The requests that came, by their path. */
+    seen: IncomingMessage[]
+}
+
+/** Requests for `/hold/…` wait here until the test answers them. */
+const held: ServerResponse[] = []
+let mostHeld = 0
+
+function answerFar(request: IncomingMessage, response: ServerResponse) {
+    const url = new URL(request.url ?? '/', 'http://far')
+    const [, , kind = '', argument = ''] = url.pathname.split('/')
+    const send = (status: number, headers: Record<string, string>, body?: string | Buffer) => {
+        response.writeHead(status, headers)
+        response.end(body)
+    }
+    const png = { 'Content-Type': 'image/png' }
+    if (kind === 'ok') {
+        const extra = { 'Set-Cookie': 'far=1', 'X-Far': 'secret', 'Cache-Control': 'public' }
+        return send(200, { ...png, ...extra }, PNG)
+    }
+    if (kind === 'text') return send(200, { 'Content-Type': 'text/html' }, '<script></script>')
+    if (kind === 'svg') return send(200, { 'Content-Type': 'image/svg+xml' }, SVG)
+    // A server that lies about the type of its bytes
+    if (kind === 'liar') return send(200, png, SVG)
+    if (kind === 'octet') return send(200, { 'Content-Type': 'application/octet-stream' }, PNG)
+    if (kind === 'missing') return send(404, png, PNG)
+    const large = Buffer.concat([PNG, Buffer.alloc(10 * MiB)])
+    if (kind === 'large')
+        return send(200, { ...png, 'Content-Length': String(large.length) }, large)
+    // No length: the server must count the bytes
+    if (kind === 'chunked') {
+        response.writeHead(200, png)
+        response.write(large.subarray(0, MiB))
+        return response.end(large.subarray(MiB))
+    }
+    if (kind === 'redirect') {
+        const left = Number(argument)
+        const to = left === 1 ? '../ok' : `../redirect/${left - 1}`
+        return send(302, { Location: `${to}?${MARK}` })
+    }
+    if (kind === 'to') return send(302, { Location: url.searchParams.get('u') ?? '' })
+    if (kind === 'hold') {
+        held.push(response)
+        mostHeld = Math.max(mostHeld, held.length)
+        return
+    }
+    // `slow`: no answer
+}
+
+function listen(host: string, port = 0): Promise<Far> {
+    const seen: IncomingMessage[] = []
+    const server = createServer((request, response) => {
+        seen.push(request)
+        answerFar(request, response)
+    })
+    return new Promise((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(port, host, () =>
+            resolve({ server, port: (server.address() as AddressInfo).port, seen })
+        )
+    })
+}
+
+let far: Far
+/** Another port than the one that the settings permit. */
+let otherPort: Far
+/** The same port as `far`, on the IPv6 loopback address. */
+let six: Far
+let mail: MailServer<TestServer>
+let clients: ReturnType<typeof testClients>
+let admin: SignedInClient
+let person: SignedInClient
+let message: string
+let mailbox: string
+
+const farUrl = (path: string) => `http://127.0.0.1:${far.port}/f/${path}?${MARK}`
+
+/** Each URL of the mail of this test, by a name for the test. */
+function urlsOfTheMail() {
+    const port = far.port
+    const to = (target: string) => `${farUrl('to')}&u=${encodeURIComponent(target)}`
+    const holds = Object.fromEntries(
+        Array.from({ length: 12 }, (_, at) => [`hold${at}`, farUrl(`hold/${at}`)])
+    )
+    return {
+        ok: `${farUrl('ok')}&a=1&b=2`,
+        text: farUrl('text'),
+        svg: farUrl('svg'),
+        liar: farUrl('liar'),
+        octet: farUrl('octet'),
+        missing: farUrl('missing'),
+        large: farUrl('large'),
+        chunked: farUrl('chunked'),
+        threeRedirects: farUrl('redirect/3'),
+        fourRedirects: farUrl('redirect/4'),
+        toPrivate: to(`http://[::1]:${port}/f/ok`),
+        toOtherPort: to(`http://127.0.0.1:${otherPort.port}/f/ok`),
+        toScheme: to('ftp://example.test/x'),
+        toCredentials: to(`http://a:b@127.0.0.1:${port}/f/ok`),
+        otherLoopback: `http://127.0.0.2:${port}/f/ok`,
+        ipv6: `http://[::1]:${port}/f/ok`,
+        mapped: `http://[::ffff:127.0.0.2]:${port}/f/ok`,
+        zero: `http://0.0.0.0:${port}/f/ok`,
+        decimal: `http://2130706434:${port}/f/ok`,
+        octal: `http://0177.0.0.2:${port}/f/ok`,
+        tenNet: 'http://10.0.0.1/f/ok',
+        homeNet: 'http://192.168.0.1/f/ok',
+        linkLocal: 'http://169.254.169.254/f/ok',
+        otherPort: `http://127.0.0.1:${otherPort.port}/f/ok`,
+        credentials: `http://a:b@127.0.0.1:${port}/f/ok`,
+        slow: farUrl('slow'),
+        ...holds,
+    }
+}
+
+const attribute = (value: string) => value.replace(/&/g, '&amp;')
+
+async function messageOf(client: SignedInClient, subject: string) {
+    const found = (await rows(client, 'mailproto/messages')).find(row => row.subject === subject)
+    if (!found) throw new Error(`no message with the subject ${subject}`)
+    return String(found.id)
+}
+
+async function tokenOf(client: SignedInClient, id: string) {
+    const answer = (await client.connection.call('mail.imageToken', { message: id })) as {
+        token: string
+    }
+    return answer.token
+}
+
+/** A request with no session, as an `img` element sends it. */
+const picture = (token: string, url: string) =>
+    mail.server.fetch(`${IMAGE_PATH}?${new URLSearchParams({ t: token, u: url })}`)
+
+const statusOf = async (token: string, url: string) => (await picture(token, url)).status
+
+async function newPerson() {
+    const client = await clients.signIn('member')
+    const row = { id: newId(), mailbox, user: client.id, role: 'reader' }
+    await insert(admin, 'mailproto/members', row)
+    return { client, row }
+}
+
+beforeAll(async () => {
+    far = await listen('127.0.0.1')
+    otherPort = await listen('127.0.0.1')
+    six = await listen('::1', far.port)
+    mail = await startMailServer(settings =>
+        log.capture(() =>
+            startCoreServer('test', {
+                ...settings,
+                'fetch.allowCidr': '127.0.0.1/32',
+                'pkg.mail.imageProxyExtraPort': String(far.port),
+            })
+        )
+    )
+    clients = testClients(mail.server)
+    admin = await clients.signIn('admin')
+    // A shared mailbox of this test, which the admin owns
+    mailbox = newId()
+    await insert(admin, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: 'pictures' })
+    await insert(admin, 'mailproto/members', {
+        id: newId(),
+        mailbox,
+        user: admin.id,
+        role: 'owner',
+    })
+    const domain = (await rows(admin, 'mailproto/domains')).find(row => row.name === 'example.test')
+    await insert(admin, 'mailproto/addresses', {
+        id: newId(),
+        local_part: 'pictures',
+        domain: String(domain?.id),
+        mailbox,
+    })
+    const images = Object.values(urlsOfTheMail())
+        .map(url => `<img src="${attribute(url)}">`)
+        .join('')
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: TO,
+        subject: 'pictures',
+        text: 'Pictures.',
+        html: `<p>Pictures.</p>${images}`,
+    })
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: TO,
+        subject: 'another',
+        text: 'Another.',
+        html: '<p>No picture.</p>',
+    })
+    person = (await newPerson()).client
+    message = await messageOf(person, 'pictures')
+    // The first read makes the HTML of the message, as the screen does
+    const html = await person.fetch(`/api/mailproto/messages/${message}/html`)
+    expect(remoteImageUrls(await html.text())).toEqual(Object.values(urlsOfTheMail()))
+})
+
+afterAll(async () => {
+    for (const response of held.splice(0)) response.destroy()
+    clients?.close()
+    await mail?.stop()
+    log.remove()
+    for (const each of [far, otherPort, six]) {
+        each?.server.closeAllConnections()
+        each?.server.close()
+    }
+})
+
+test('a picture of the mail comes with its checked type and with no header of the far server', async () => {
+    const token = await tokenOf(person, message)
+    const answer = await picture(token, urlsOfTheMail().ok)
+    expect(answer.status).toBe(200)
+    expect(Buffer.from(await answer.arrayBuffer())).toEqual(PNG)
+    expect(Object.fromEntries(answer.headers)).toMatchObject({
+        'content-type': 'image/png',
+        'content-disposition': 'inline; filename="image.png"',
+        'content-security-policy': "default-src 'none'",
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=600',
+    })
+    expect(answer.headers.get('set-cookie')).toBeNull()
+    expect(answer.headers.get('x-far')).toBeNull()
+    // An `img` of the sandboxed document has no origin, so this header must not stop it
+    expect(answer.headers.get('cross-origin-resource-policy')).toBeNull()
+
+    const sent = far.seen.at(-1)?.headers ?? {}
+    expect(Object.keys(sent).sort()).toEqual(['accept', 'host', 'user-agent'])
+    expect(sent['user-agent']).toBe('ferrobase')
+})
+
+test('the route takes only a token of this server for this message', async () => {
+    const url = urlsOfTheMail().ok
+    const token = await tokenOf(person, message)
+    expect(await statusOf('', url)).toBe(403)
+    expect(await statusOf(`${token}x`, url)).toBe(403)
+    const other = await tokenOf(person, await messageOf(person, 'another'))
+    expect(await statusOf(other, url)).toBe(404)
+})
+
+test('a URL that the message does not hold gets nothing', async () => {
+    const token = await tokenOf(person, message)
+    const before = far.seen.length
+    for (const url of [`${farUrl('ok')}&a=1&b=3`, farUrl('ok'), '', 'http://127.0.0.1/']) {
+        expect(await statusOf(token, url)).toBe(404)
+    }
+    expect(far.seen).toHaveLength(before)
+})
+
+test('no address that is not public is reached, in no form', async () => {
+    const urls = urlsOfTheMail()
+    const token = await tokenOf(person, message)
+    const before = { far: far.seen.length, six: six.seen.length }
+    for (const name of [
+        'otherLoopback',
+        'ipv6',
+        'mapped',
+        'zero',
+        'decimal',
+        'octal',
+        'tenNet',
+        'homeNet',
+        'linkLocal',
+    ] as const) {
+        expect([name, await statusOf(token, urls[name])]).toEqual([name, 502])
+    }
+    expect(far.seen).toHaveLength(before.far)
+    expect(six.seen).toHaveLength(before.six)
+})
+
+test('another port than 80 and 443, and a user name in the URL, are refused', async () => {
+    const urls = urlsOfTheMail()
+    const token = await tokenOf(person, message)
+    const before = far.seen.length
+    expect(await statusOf(token, urls.otherPort)).toBe(502)
+    expect(await statusOf(token, urls.credentials)).toBe(502)
+    expect(otherPort.seen).toHaveLength(0)
+    expect(far.seen).toHaveLength(before)
+})
+
+test('three redirects pass and a fourth does not', async () => {
+    const urls = urlsOfTheMail()
+    const token = await tokenOf(person, message)
+    expect(await statusOf(token, urls.threeRedirects)).toBe(200)
+    const before = far.seen.length
+    expect(await statusOf(token, urls.fourRedirects)).toBe(502)
+    // The first request and three redirects, and not the fourth one
+    expect(far.seen).toHaveLength(before + 4)
+})
+
+test.each([
+    'toPrivate',
+    'toOtherPort',
+    'toScheme',
+    'toCredentials',
+] as const)('a redirect is checked as the first URL is: %s', async name => {
+    const token = await tokenOf(person, message)
+    const before = { far: far.seen.length, six: six.seen.length }
+    expect(await statusOf(token, urlsOfTheMail()[name])).toBe(502)
+    expect(far.seen).toHaveLength(before.far + 1)
+    expect(six.seen).toHaveLength(before.six)
+    expect(otherPort.seen).toHaveLength(0)
+})
+
+test.each([
+    'text',
+    'svg',
+    'liar',
+    'octet',
+    'missing',
+    'large',
+    'chunked',
+] as const)('an answer that is no picture of at most 10 MiB is refused: %s', async name => {
+    const token = await tokenOf(person, message)
+    const answer = await picture(token, urlsOfTheMail()[name])
+    expect(answer.status).toBe(502)
+    expect(answer.headers.get('content-type')).toContain('application/json')
+})
+
+test('a far server that says nothing is given up after 15 seconds', async () => {
+    const token = await tokenOf(person, message)
+    const start = Date.now()
+    expect(await statusOf(token, urlsOfTheMail().slow)).toBe(502)
+    expect(Date.now() - start).toBeGreaterThanOrEqual(14_000)
+})
+
+test('one user has 8 pictures at one time, and the others wait for a place', async () => {
+    const urls = urlsOfTheMail() as Record<string, string>
+    const token = await tokenOf(person, message)
+    mostHeld = 0
+    const answers = Array.from({ length: 12 }, (_, at) => statusOf(token, urls[`hold${at}`] ?? ''))
+    await untilPasses(() => expect(held).toHaveLength(8))
+
+    // Another user has places of their own
+    const { client } = await newPerson()
+    const other = await tokenOf(client, message)
+    expect(await statusOf(other, urls.ok ?? '')).toBe(200)
+
+    let answered = 0
+    await untilPasses(() => {
+        const next = held.shift()
+        if (next) {
+            next.writeHead(200, { 'Content-Type': 'image/png' })
+            next.end(PNG)
+            answered += 1
+        }
+        expect(answered).toBe(12)
+    })
+    expect(await Promise.all(answers)).toEqual(Array.from({ length: 12 }, () => 200))
+    expect(mostHeld).toBe(8)
+})
+
+test('a person who left the mailbox gets no picture with a token that is still valid', async () => {
+    const { client, row } = await newPerson()
+    const token = await tokenOf(client, message)
+    const url = urlsOfTheMail().ok
+    expect(await statusOf(token, url)).toBe(200)
+    await remove(admin, 'mailproto/members', row.id)
+    const before = far.seen.length
+    expect(await statusOf(token, url)).toBe(404)
+    expect(far.seen).toHaveLength(before)
+    await expect(tokenOf(client, message)).rejects.toMatchObject({ reason: 'not_found' })
+})
+
+test('a disabled person gets no picture', async () => {
+    const { client } = await newPerson()
+    const token = await tokenOf(client, message)
+    const answer = await admin.fetch(`/api/auth/admin/users/${client.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disabled: true }),
+    })
+    expect(answer.ok).toBe(true)
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
+})
+
+test('no line of the log has the URL of a picture', () => {
+    expect(log.read()).toContain('package_state')
+    expect(log.read()).not.toContain(MARK)
+})
+
+// The last test: it moves the clock past the end of the sessions
+test('a token ends after 10 minutes', async () => {
+    const url = urlsOfTheMail().ok
+    const token = await tokenOf(person, message)
+    await mail.server.clock.advance(9 * 60_000)
+    expect(await statusOf(token, url)).toBe(200)
+    await mail.server.clock.advance(2 * 60_000)
+    expect(await statusOf(token, url)).toBe(403)
+})
