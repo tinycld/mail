@@ -1,5 +1,6 @@
 import { eq } from '@tanstack/db'
 import { materialize, useLiveQuery } from '@tanstack/react-db'
+import { shownMailboxName } from '../shared/mailbox-name'
 import { useDomains } from './use-domains'
 import { useMailCollections } from './use-mail-collections'
 
@@ -16,7 +17,6 @@ export function useSharedMailboxes() {
                 .select(({ box }) => ({
                     id: box.id,
                     name: box.name,
-                    messageCount: box.message_count,
                     members: materialize(
                         q.from({ m: members }).where(({ m }) => eq(m.mailbox, box.id))
                     ),
@@ -27,7 +27,7 @@ export function useSharedMailboxes() {
     })
     const rows = (data ?? []).map(box => ({
         ...box,
-        name: box.name || 'Mailbox without a name',
+        name: shownMailboxName(box.name),
         addresses: box.addresses
             .map(a => ({
                 id: a.id,

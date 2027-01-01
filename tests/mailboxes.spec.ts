@@ -4,12 +4,16 @@ import {
     expectTouchSize,
     login,
     loginAs,
+    navigateToPackage,
+    openSettings,
     openSettingsItem,
     ownerOf,
     PHONE,
     setPackageAccess,
+    settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
+import { heading } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
 import { E2E_MAIL_SERVER } from './mail-server'
 
@@ -184,12 +188,16 @@ test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
     await button(page, 'Delete mailbox').click()
     const confirm = dialog(page, 'Delete mailbox')
     await expect(confirm).toContainText('All mail of this mailbox is deleted for good')
+    await expect(confirm).toContainText('goes on in the background')
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(confirm).toContainText('Type Passing to confirm')
     await field(page, 'Type Passing to confirm').fill('Passing')
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(confirm).toHaveCount(0)
     await expect(row(page, 'Passing')).toHaveCount(0)
+
+    // The address is free at once
+    await makeMailbox(page, 'Next', 'temporary')
 })
 
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
@@ -319,7 +327,34 @@ test('a mailbox with too many members is not deleted', async ({ page, newMember,
     await expect(page.getByRole('textbox', { name: /to confirm/ })).toHaveCount(0)
 })
 
-// The level lowers what the screens offer. The rules of `mailproto` do not read it: `server/mailboxes.test.ts`
+// The frame of core hides the app: this package has no code for the level
+test('a person with the level none gets no screen of Mail', async ({ page, newMember, server }) => {
+    const person = await newMember()
+    await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
+    await reconcile(server)
+    const denied = page.getByTestId('pkg-access-denied')
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    // `packageHref` of core loads only in the build of the app, so the address comes from the browser
+    const mailPath = new URL(page.url()).pathname
+
+    await setPackageAccess(server, person.id, 'mail', 'none')
+    await expect(denied).toContainText('You do not have access to Mail.')
+    await expect(heading(page, 'All Inboxes')).toHaveCount(0)
+    await expect(page.getByTestId('nav-mail')).toHaveCount(0)
+
+    // full load: an old link to a mail, which the person opens directly
+    await page.goto(`${mailPath}/01NOTTHERE`)
+    await expect(denied).toContainText('You do not have access to Mail.')
+
+    await openSettings(page)
+    await expect(settingsLink(page, 'Security')).toBeVisible()
+    for (const name of ['My email', 'Shared mailboxes']) {
+        await expect(settingsLink(page, name, 'mail')).toHaveCount(0)
+    }
+})
+
+// The server refuses each write too: `server/access-level.test.ts`
 test('a person with the level readonly gets no control that writes', async ({
     page,
     newMember,

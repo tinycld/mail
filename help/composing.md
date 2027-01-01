@@ -50,7 +50,7 @@ If the deployment has no mail provider configured, sending fails with a clear er
 
 ### Storage limit
 
-Stored messages — bodies and attachments — count toward this server's storage limit. If saving a draft or sending would push the total over the limit, the server refuses it with a `storage limit exceeded` error that shows how much is used, the limit, and how much the message needed. Free space by deleting large threads from Trash, or ask an administrator to raise the limit.
+Stored messages, with their attachments, count toward the storage limit within an hour: new mail still arrives over the limit, but you may be unable to add files elsewhere until you free space.
 
 ## Inline replies
 

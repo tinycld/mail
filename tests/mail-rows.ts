@@ -47,7 +47,7 @@ export async function makeSharedMailbox(
     server: Server,
     name: string,
     members: ({ user: string } | { group_id: string })[],
-    role: 'owner' | 'member' = 'owner'
+    role: 'owner' | 'member' | 'reader' = 'owner'
 ) {
     const [mailbox = ''] = await insertRows(server, 'mailproto/mailboxes', [
         { kind: 'shared', name },

@@ -45,6 +45,64 @@ const hooksIn = (text: string) =>
         ([, kind, collection]) => `${kind} ${collection}`
     )
 
+/** Each guard of this package that ran, by its collection. */
+const guardsIn = (text: string) =>
+    [...text.matchAll(/package="mail" kind="guard" collection="([^"]+)"/g)].map(([, name]) => name)
+
+// The guards refuse a person by the level in Mail. A write of the server has full authority, so none of them runs for it
+test('a reconcile, a delivery, a removal of a user and a delete of a mailbox run no guard', async () => {
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const mailbox = newId()
+    const leaver = await clients.signIn('member')
+    const heir = await clients.signIn('member')
+    const reconcile = async () =>
+        expect((await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })).status).toBe(200)
+    await insert(owner, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: 'gone' })
+    await insert(owner, 'mailproto/members', {
+        id: newId(),
+        mailbox,
+        user: owner.id,
+        role: 'owner',
+    })
+    await insert(owner, 'mailproto/addresses', {
+        id: newId(),
+        local_part: 'gone',
+        domain: String(domain?.id),
+        mailbox,
+    })
+    await settleJobs(mail.server)
+    // A write of a client runs its guard, so the log can show one
+    expect(guardsIn(log.read())).toContain('mailproto/members')
+    const mark = log.read().length
+
+    await reconcile()
+    await deliver(mail.smtpPort, {
+        from: 'ann@example.test',
+        to: 'gone@example.test',
+        subject: 'Four',
+        text: 'A text.',
+    })
+    await untilPasses(async () => {
+        const arrivals = await rows(owner, 'mail/arrivals')
+        expect(arrivals.filter(row => row.mailbox === mailbox)).toHaveLength(1)
+    })
+    leaver.connection.close()
+    const removal = await owner.fetch(`/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+    })
+    expect((await removal.json()).packages.mail).toEqual({ personalMailboxesHandedOver: 1 })
+    await owner.connection.call('mail.deleteMailbox', { mailbox, name: 'gone' })
+    await untilPasses(async () => {
+        const left = await rows(owner, 'mailproto/mailboxes')
+        expect(left.map(row => row.id)).not.toContain(mailbox)
+    })
+    await settleJobs(mail.server)
+
+    expect(guardsIn(log.read().slice(mark))).toEqual([])
+})
+
 const WRITTEN = ['folders', 'threads', 'messages', 'states', 'thread_states']
 
 test('a delivery runs no hook of this package in its transaction', async () => {
@@ -75,6 +133,9 @@ test('a delivery runs no hook of this package in its transaction', async () => {
 
     // The log shows a hook of ours: the setup above ran the audit of a domain, a member or an address
     expect(hooksIn(log.read())).toContain('before_commit mailproto/members')
+    // The refusal of a member or an address of a mailbox in delete: no delivery writes these two collections
+    expect(hooksIn(log.read())).toContain('before mailproto/members')
+    expect(hooksIn(log.read())).toContain('before mailproto/addresses')
     const mark = log.read().length
 
     const first = '<first@example.test>'

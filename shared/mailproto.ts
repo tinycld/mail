@@ -8,6 +8,7 @@ import {
     date,
     defineSchema,
     enumOf,
+    file,
     int,
     json,
     relation,
@@ -144,6 +145,7 @@ const messages = collection({
         mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
         // Null only for a draft
         thread: relation('threads', { onDelete: 'cascade' }),
+        size: int({ required: true }),
         // Who wrote a message of the app, such as a draft
         sent_by: relation('users', { onDelete: 'setNull' }),
         from_address: text(),
@@ -157,11 +159,37 @@ const messages = collection({
         delivered_to: relation('addresses', { onDelete: 'setNull' }),
         direction: enumOf(['in', 'out', 'draft'], { required: true }),
         verdict: text(),
+        cc_text: text(),
+        // The part list: `shared/attachments.ts` has the shape
+        parts: json(),
+        // The cache of the sanitized HTML. The first read of `GET …/html` makes it
+        html: file(),
+        // The text of the body, for a message with no HTML and for a draft
+        body_text: text(),
+    },
+    rules: {},
+})
+
+const deliveries = collection({
+    fields: {
+        message: relation('messages', { required: true, onDelete: 'cascade' }),
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        recipient: text({ required: true }),
+        status: enumOf(
+            ['queued', 'sent', 'delivered', 'deferred', 'bounced', 'complaint', 'refused'],
+            { required: true }
+        ),
+        code: text(),
+        detail: text(),
+        attempts: int({ required: true, default: 0 }),
+        next_at: date(),
+        updated_at: date(),
     },
     rules: {},
 })
 
 const mailproto = defineSchema({
+    deliveries,
     domains,
     mailboxes,
     members,

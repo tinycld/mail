@@ -23,33 +23,18 @@ Beyond tracking, an unsanitized HTML body can contain `<script>` tags, malicious
 
 Two layers of protection happen automatically — you don't have to configure anything:
 
-### Server-side HTML sanitization
+### Cleaned HTML
 
-Every inbound HTML body is run through **bluemonday**'s UGC policy with table support enabled. Stripped:
+The server takes scripts, forms, frames and event handlers out of the HTML of a message before you see it. A link keeps only a web or mail address. The message then shows in a frame that cannot reach the app.
 
-- `<script>`, `<iframe>`, `<embed>`, `<object>`, `<form>`, `<input>`, `<button>`.
-- `javascript:` and other unsafe URL schemes on links.
-- Event handlers (`onclick`, `onload`, etc.) on every element.
-- Unknown / unsafe HTML tags.
+### Pictures through our server
 
-Preserved:
+A picture from another site loads through your server:
 
-- Tables (with cell padding, alignment, colspan, etc.) — so corporate templates still render.
-- `style` attributes on common block and inline elements (also normalized).
-- Inline images via `cid:` references — those are rewritten to local file URLs.
-
-The sanitized HTML is what gets stored and what every client (web, IMAP, mobile) eventually displays. Even if a future client doesn't sanitize, you can't be shown raw inbound HTML.
-
-### Image proxy
-
-External images in an inbound HTML body are rewritten to load through `/api/mail/image-proxy` with a per-user token. When you view a message:
-
-- The proxy fetches the image *from your server*, not from your browser.
-- Senders see your server's IP, not yours.
-- They see the proxy's user-agent, not Safari / Chrome / your specific build.
-- Repeat opens are served from a 1-hour memory cache (500-entry cap) — senders don't see every view, just the first one per hour.
-- Private / RFC 1918 IPs are refused (SSRF guard) — proxy can't be used to scan your internal network.
-- Responses larger than 10 MB are refused (DoS guard).
+- The sender sees the address of your server, not yours, and nothing about your browser.
+- The sender can still see that the message was opened, each time.
+- The server gets pictures only, of at most 10 MB, and no SVG.
+- The server does not ask an address of a private network.
 
 So a 1×1 tracking pixel still loads visually (your message looks the same as in any other client), but the sender's analytics see only your server.
 
