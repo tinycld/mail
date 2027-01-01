@@ -6,6 +6,8 @@ type Server = Parameters<typeof ownerOf>[0]
 
 async function ask(server: Server, path: 'query' | 'write', body: unknown) {
     const auth = await ownerOf(server)
+    // raw write: setup that the specs do not test: hundreds of member rows, and rows of a mailbox whose admin is no member,
+    // which no screen shows
     const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
