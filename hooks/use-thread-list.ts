@@ -73,14 +73,13 @@ export function useThreadList(view: ThreadListView) {
         ...row,
         isStarred: (row.stars ?? 0) > 0 || row.flagged,
     }))
-    const pages = useListPages(query, STATES_PAGE)
+    const pages = useListPages(query)
 
     const loadMore = usePageStep({
         list: query.collection,
         pages,
         rows: rows.length,
         isReady: query.isReady,
-        pageSize: STATES_PAGE,
     })
 
     return {

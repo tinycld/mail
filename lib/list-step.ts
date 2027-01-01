@@ -1,6 +1,11 @@
 // How the lists of mail read their rows in pages.
+import { FerrobaseError } from '@ferrobase/client'
 
-export const STATES_PAGE = 100
+/**
+ * Not 100: a page asks for one row more than its size, and the join reads the threads of those rows with one `inArray`,
+ * which takes at most 100 values.
+ */
+export const STATES_PAGE = 99
 
 /** G156: a draft row comes with its text, which can have some MiB, so a page of drafts is small. */
 export const DRAFTS_PAGE = 10
@@ -15,25 +20,25 @@ export interface Loaded {
     threads: number
 }
 
-/** 20 pages: each page of a list is a subscription, and a connection has 100 of them. */
-export const MOST_DRAFTS = 20 * DRAFTS_PAGE
+/** The part of the health of a live query that tells why a page did not come. */
+interface Health {
+    error: { cause?: unknown } | null
+    sources: readonly Health[]
+}
 
-const hasRoom = (pages: number, pageSize: number, most = Number.POSITIVE_INFINITY) =>
-    pages * pageSize < most
-
-/** True when the list has older rows that it does not read. */
-export const isListStopped = (pages: number, pageSize: number, hasNext: boolean, most?: number) =>
-    hasNext && !hasRoom(pages, pageSize, most)
+/**
+ * True when the server takes no more subscription from this connection. A list holds one for about each 1,000 of its
+ * rows, so this is the real end of a list: at about 90,000 rows, or before when other views hold subscriptions.
+ */
+export function isListFull(health: Health | undefined): boolean {
+    if (!health) return false
+    const cause = health.error?.cause
+    if (cause instanceof FerrobaseError && cause.code === 'too_many_subscriptions') return true
+    return health.sources.some(isListFull)
+}
 
 /** True when the step that started at `start` reads one more page. The limit of pages counts from 20 threads on. */
-export const wantsPage = (
-    now: Loaded,
-    start: Loaded,
-    hasNext: boolean,
-    pageSize = STATES_PAGE,
-    most?: number
-) =>
+export const wantsPage = (now: Loaded, start: Loaded, hasNext: boolean) =>
     hasNext &&
-    hasRoom(now.pages, pageSize, most) &&
     (now.threads < FEW_THREADS ||
         (now.pages - start.pages < PAGES_IN_A_STEP && now.threads - start.threads < FEW_THREADS))

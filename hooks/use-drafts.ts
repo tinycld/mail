@@ -5,7 +5,7 @@ import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { authorOf } from '../lib/draft-author'
 import { MOST_IN_LIST } from '../lib/list-scope'
-import { DRAFTS_PAGE, MOST_DRAFTS } from '../lib/list-step'
+import { DRAFTS_PAGE } from '../lib/list-step'
 import { reloadList } from '../lib/reload-lists'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
@@ -46,14 +46,12 @@ export function useDrafts(mailboxes: string[]) {
                 })),
         { queryKey: ['mail-drafts', ids.join(' ')], pageSize: DRAFTS_PAGE }
     )
-    const pages = useListPages(query, DRAFTS_PAGE, MOST_DRAFTS)
+    const pages = useListPages(query)
     const loadMore = usePageStep({
         list: query.collection,
         pages,
         rows: query.data.length,
         isReady: query.isReady,
-        pageSize: DRAFTS_PAGE,
-        most: MOST_DRAFTS,
     })
     return {
         rows: query.data.map(row => ({ ...row, author: authorOf(row, user.id) })),

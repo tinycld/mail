@@ -39,7 +39,7 @@ export function useThread(id: string) {
                 .orderBy(({ message }) => message.received_at, 'asc')
                 .limit(1),
     })
-    const pages = useListPages(query, PAGE)
+    const pages = useListPages(query)
     return {
         rows: query.data,
         subject: first?.[0]?.subject,

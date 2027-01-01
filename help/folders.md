@@ -30,7 +30,7 @@ Press **Unread only** above the list. Press it again to see all mail.
 
 ## To read older mail
 
-The list shows the newest mail first. Scroll down, or press **Show older mail**. A list reads at most 950 messages, and **Drafts** at most 200 drafts. A draft that another member wrote shows their name.
+The list shows the newest mail first. Scroll down, or press **Show older mail**. A draft that another member wrote shows their name.
 
 ## Shared mailboxes
 

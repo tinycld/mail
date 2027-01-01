@@ -42,7 +42,7 @@ async function ownDrafts(
     return person
 }
 
-test('drafts come ten at a time, and the list stops after 20 pages', async ({
+test('drafts come ten at a time, and the list reads to its end', async ({
     page,
     newMember,
     server,
@@ -51,9 +51,8 @@ test('drafts come ten at a time, and the list stops after 20 pages', async ({
     await openDrafts(page, person, 'Personal')
     await expect(folder(page, 'Personal', 'Drafts')).toHaveAccessibleName('Drafts 201')
     await expect(row(page, 'Draft 201.')).toBeVisible()
-    await scrollTo(page, 'Draft 2.')
-    await expect(page.getByText('Use search or a filter to see older mail')).toBeVisible()
-    await expect(row(page, 'Draft 1.')).toHaveCount(0)
+    await scrollTo(page, 'Draft 1.')
+    await expect(button(page, 'Show older mail')).toHaveCount(0)
 })
 
 // G156: a page of drafts comes with the texts, so ten large drafts are 10 MiB

@@ -67,7 +67,7 @@ async function openMail(page: Page, person: Person) {
     await navigateToPackage(page, 'mail')
 }
 
-// A page of the list is 95 messages (G201: the list reads messages and groups them)
+// A page of the list is 99 messages (G201: the list reads messages and groups them)
 test('a thread of 300 messages does not hide the threads below it', async ({
     page,
     newMember,
