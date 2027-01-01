@@ -9,6 +9,15 @@ A shared mailbox is for an address that a team uses together, for example `suppo
 
 If your access to Mail is read-only, you can see these lists and change nothing.
 
+## Access to Mail
+
+An admin or an owner of the workspace sets the access of each person to Mail.
+
+- With **Read-only**, you can read mail and change nothing.
+- With **None**, the app Mail is hidden, no new notification comes, and you can change nothing in it. Your mail stays on the server, and mail programs that connect to the server can still get it.
+
+To take the mail of a shared mailbox away from a person, remove the person from that mailbox.
+
 ## Find your shared mailboxes
 
 Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that you are a member of. Click a mailbox to see its members and addresses.

@@ -4,12 +4,15 @@ import {
     expectTouchSize,
     login,
     loginAs,
+    openSettings,
     openSettingsItem,
     ownerOf,
     PHONE,
     setPackageAccess,
+    settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
+import { heading } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
 import { E2E_MAIL_SERVER } from './mail-server'
 
@@ -323,7 +326,32 @@ test('a mailbox with too many members is not deleted', async ({ page, newMember,
     await expect(page.getByRole('textbox', { name: /to confirm/ })).toHaveCount(0)
 })
 
-// The level lowers what the screens offer. The rules of `mailproto` do not read it: `server/mailboxes.test.ts`
+// The frame of core hides the app: this package has no code for the level
+test('a person with the level none gets no screen of Mail', async ({ page, newMember, server }) => {
+    const person = await newMember()
+    await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
+    await reconcile(server)
+    const denied = page.getByTestId('pkg-access-denied')
+    await loginAs(page, person.email, person.password, { startAt: '/a/mail' })
+    await expect(heading(page, 'All Inboxes')).toBeVisible()
+
+    await setPackageAccess(server, person.id, 'mail', 'none')
+    await expect(denied).toContainText('You do not have access to Mail.')
+    await expect(heading(page, 'All Inboxes')).toHaveCount(0)
+    await expect(page.getByTestId('nav-mail')).toHaveCount(0)
+
+    // full load: an old link to a mail, which the person opens directly
+    await page.goto('/a/mail/01NOTTHERE')
+    await expect(denied).toContainText('You do not have access to Mail.')
+
+    await openSettings(page)
+    await expect(settingsLink(page, 'Security')).toBeVisible()
+    for (const name of ['My email', 'Shared mailboxes']) {
+        await expect(settingsLink(page, name, 'mail')).toHaveCount(0)
+    }
+})
+
+// The server refuses each write too: `server/access-level.test.ts`
 test('a person with the level readonly gets no control that writes', async ({
     page,
     newMember,

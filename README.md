@@ -12,6 +12,15 @@ So the audit log has no entry for the create or rename of a mailbox (G217): ther
 
 The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook when G217 is done.
 
+## Access level of a person
+
+An owner or an admin sets the level of a person in Mail ("Package access" in `CONVERSION.md` of the app).
+
+- The read rule of `mail/arrivals` refuses the level `none` (`mayReadPackage`).
+- `server/guards.ts` refuses each write of a client in `mailproto` for the levels `readonly` and `none`. A function that writes with full authority for a person, such as `mail.deleteMailbox`, calls `requirePackageWrite` first. A delivery, the reconciler, the hand-over at the removal of a person and the delete job write with full authority, and no guard runs (`server/delivery-hooks.test.ts`).
+- G220: the read rules of `mailproto` are its own. A person with the level `none` still reads the mail of their mailboxes by sync, by HTTP and later by IMAP. To take it away, remove the person from the mailbox.
+- Cost of the guard on a busy development machine, median of 7 client writes, with and without it: 200 messages marked as read 114 and 31 ms, 1,000 marked as read 650 and 160 ms, 200 member rows deleted 200 and 66 ms.
+
 ## Delete of a mailbox
 
 One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>-<new id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
