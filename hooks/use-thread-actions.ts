@@ -12,7 +12,13 @@ import {
 } from '../lib/action-failure'
 import { progressToast } from '../lib/action-toasts'
 import { changeStates } from '../lib/change-states'
-import { moveChanges, type RowChange, seenChanges, starChanges } from '../lib/rows-to-change'
+import {
+    moveChanges,
+    type RowChange,
+    type StateRow,
+    seenChanges,
+    starChanges,
+} from '../lib/rows-to-change'
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
 import { writeStates } from '../lib/write-states'
 import { useMailActionStore } from '../stores/mail-action-store'
@@ -28,8 +34,14 @@ const DONE: Record<SpecialFolder, string> = {
     drafts: 'Moved',
 }
 
-/** The actions on the state rows that threads have in the view `view`. */
-export function useThreadActions(view: ViewFolder) {
+/**
+ * The actions on the state rows that threads have in the view `view`. `decide` gives, for one action, the view by the rows
+ * that it reads (`lib/page-view.ts`).
+ */
+export function useThreadActions(
+    view: ViewFolder,
+    decide?: () => (rows: StateRow[]) => ViewFolder
+) {
     const { states } = useMailCollections()
     const { list: boxes } = useMailboxes()
     const db = useDb()
@@ -70,27 +82,32 @@ export function useThreadActions(view: ViewFolder) {
         if (canRun(job.threads, false)) mutate(job, { onSuccess: onDone })
     }
 
+    // One for each action: it keeps its view over its parts and its retry
+    const viewOfAction = () => decide?.() ?? (() => view)
+
     return {
-        moveThreads: (threads: string[], special: SpecialFolder, onDone?: () => void) =>
+        moveThreads: (threads: string[], special: SpecialFolder, onDone?: () => void) => {
+            const viewOf = viewOfAction()
             run(
                 {
                     threads,
-                    plan: rows => moveChanges(rows, view, special, boxes),
+                    plan: rows => moveChanges(rows, viewOf(rows), special, boxes),
                     verb: 'Moving',
                     done: DONE[special],
                 },
                 onDone
-            ),
-        setSeen: (threads: string[], seen: boolean, onDone?: () => void) =>
-            run(
-                { threads, plan: rows => seenChanges(rows, view, seen, boxes), verb: 'Changing' },
-                onDone
-            ),
-        setStar: (threads: string[], on: boolean, onDone?: () => void) =>
-            run(
-                { threads, plan: rows => starChanges(rows, view, on, boxes), verb: 'Changing' },
-                onDone
-            ),
+            )
+        },
+        setSeen: (threads: string[], seen: boolean, onDone?: () => void) => {
+            const viewOf = viewOfAction()
+            const plan = (rows: StateRow[]) => seenChanges(rows, viewOf(rows), seen, boxes)
+            run({ threads, plan, verb: 'Changing' }, onDone)
+        },
+        setStar: (threads: string[], on: boolean, onDone?: () => void) => {
+            const viewOf = viewOfAction()
+            const plan = (rows: StateRow[]) => starChanges(rows, viewOf(rows), on, boxes)
+            run({ threads, plan, verb: 'Changing' }, onDone)
+        },
     }
 }
 

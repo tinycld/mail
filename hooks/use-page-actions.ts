@@ -1,5 +1,6 @@
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
+import { decidedPageView, pageView } from '../lib/page-view'
 import { seenChanges } from '../lib/rows-to-change'
 import { runAction } from '../lib/run-action'
 import { type ActionId, actionsFor } from '../lib/thread-action-list'
@@ -13,17 +14,21 @@ interface PageActions {
     id: string
     folder: ViewFolder
     rows: ReturnType<typeof useThread>['rows']
+    /** False while older rows of the thread are not loaded: one of them can be in the folder. */
+    isWhole: boolean
     canWrite: boolean
 }
 
 /** The actions and the keys of the page of a thread. */
-export function usePageActions({ id, folder, rows, canWrite }: PageActions) {
+export function usePageActions({ id, folder, rows, isWhole, canWrite }: PageActions) {
     const back = useNavigateBack(() => packageHref('mail'))
     const { list: boxes } = useMailboxes()
-    const actions = useThreadActions(folder)
+    // An action reads each row of the thread, so it can always decide
+    const actions = useThreadActions(folder, () => decidedPageView(folder, boxes))
     const states = rows.map(row => ({ ...row, thread: id, received_at: row.receivedAt }))
-    const offered = actionsFor(folder, {
-        isAllRead: seenChanges(states, folder, true, boxes).length === 0,
+    const shown = isWhole ? pageView(states, folder, boxes) : folder
+    const offered = actionsFor(shown, {
+        isAllRead: seenChanges(states, shown, true, boxes).length === 0,
         isAllStarred: rows.some(row => row.flagged),
     })
     const act = (action: ActionId) => {

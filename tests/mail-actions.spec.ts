@@ -150,6 +150,32 @@ test('spam and trash from the list, and back to the inbox', async ({ page, newMe
     await expect(rows(page)).toHaveCount(2)
 })
 
+test('a thread that left the folder of its address still has its actions', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Filed'])
+    await box(page, 'Filed').click()
+    await act(page, 'Archive')
+    await expect(row(page, 'Filed')).toHaveCount(0)
+
+    await showFolder(page, 'Archive')
+    await row(page, 'Filed').click()
+    await expect(heading(page, 'Filed')).toBeVisible()
+    const address = new URL(page.url())
+    address.searchParams.set('in', 'inbox')
+    // full load: an address kept from before the move, such as of a page that was open, names the old folder
+    await page.goto(address.href)
+    await expect(heading(page, 'Filed')).toBeVisible()
+
+    await expect(toolbar(page).getByRole('button', { name: 'Move to inbox' })).toBeVisible()
+    await act(page, 'Move to trash')
+    await showFolder(page, 'Trash')
+    await expect(row(page, 'Filed')).toBeVisible()
+})
+
 test('an action on the open thread goes back to the list', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     await withMails(page, server, person, ['Keep', 'Spam it', 'Bin it', 'File it', 'Later'])

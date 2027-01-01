@@ -13,28 +13,48 @@ import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 import { ThreadToolbar } from './ThreadToolbar'
 
-export function ThreadView({ id, folder }: { id: string; folder: ViewFolder }) {
+interface ThreadViewProps {
+    id: string
+    folder: ViewFolder
+    /** The id of a message that starts open. */
+    message?: string
+}
+
+export function ThreadView({ id, folder, message }: ThreadViewProps) {
     const thread = useThread(id)
     const canMarkRead = useCanMarkRead(thread.mailbox)
-    const page = usePageActions({ id, folder, rows: thread.rows, canWrite: canMarkRead })
+    const page = usePageActions({
+        id,
+        folder,
+        rows: thread.rows,
+        isWhole: !thread.pages.hasMore && !thread.pages.isStopped,
+        canWrite: canMarkRead,
+    })
     const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
             <SubjectHeader row={subject} />
             <ThreadToolbar isVisible={page.isShown} actions={page.offered} onAction={page.act} />
-            <Messages key={id} id={id} thread={thread} canMarkRead={canMarkRead} />
+            <Messages
+                key={id}
+                id={id}
+                message={message}
+                thread={thread}
+                canMarkRead={canMarkRead}
+            />
         </View>
     )
 }
 
 interface MessagesProps {
     id: string
+    message?: string
     thread: ReturnType<typeof useThread>
     canMarkRead: boolean
 }
 
-function Messages({ id, thread, canMarkRead }: MessagesProps) {
-    const open = useOpenCards(thread.rows)
+function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
+    const open = useOpenCards(thread.rows, message)
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),
