@@ -2,7 +2,13 @@
 import { globSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { type Connection, connect, newId, type Row } from '@ferrobase/client'
+import {
+    type Connection,
+    connect,
+    newId,
+    type Row,
+    type SubscriptionQuery,
+} from '@ferrobase/client'
 import {
     denied,
     insert,
@@ -289,7 +295,9 @@ describe('who reads and writes an arrival', () => {
     })
 
     // The queries of a list that is not the plain one: a filter, an order and a count
-    const byMailbox = { eq: [{ field: 'mailbox' }, { value: mailbox }] } as const
+    const byMailbox: SubscriptionQuery['where'] = {
+        eq: [{ field: 'mailbox' }, { value: mailbox }],
+    }
     const listed = ({ connection }: SignedInClient) =>
         new Promise<Row[]>((resolve, reject) => {
             const end = connection.subscribe(

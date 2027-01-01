@@ -1,6 +1,6 @@
 // Ferrobase gives server code no types of the collections of a Rust peer. This is the part of `mailproto` that the
 // server code of this package uses, so that tsc checks its reads. No code imports this file.
-import { bool, collection, date, defineSchema, text } from '@ferrobase/client/schema'
+import { bool, collection, date, defineSchema, enumOf, text } from '@ferrobase/client/schema'
 
 const mailproto = defineSchema({
     messages: collection({
@@ -15,10 +15,13 @@ const mailproto = defineSchema({
             reasons: text(),
             received_at: date({ required: true }),
             delivered_to: text(),
+            direction: enumOf(['in', 'out', 'draft'], { required: true }),
+            verdict: text(),
         },
         rules: {},
     }),
-    mailboxes: collection({ fields: { name: text() }, rules: {} }),
+    // `owner` is a relation to `users`
+    mailboxes: collection({ fields: { name: text(), owner: text() }, rules: {} }),
     addresses: collection({
         fields: { local_part: text({ required: true }), domain: text({ required: true }) },
         rules: {},
