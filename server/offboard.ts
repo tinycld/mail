@@ -124,6 +124,7 @@ hooks.offboard(async context => {
     // A person who deletes the own account names no new owner: the server gives `to` as null then. `self` says it also
     // if that changes
     if (self || to === null) return
+    // `to` is no guest: the hook of core refuses one, and a test of this package proves it
     const own = await personalMailboxesOf(db, user.id)
     const mailboxes: Personal[] = [
         ...own.map(id => ({ id, person: user.name })),

@@ -260,7 +260,8 @@ function mailRows() {
     return Object.fromEntries([...ofTables, ['audit', audit]])
 }
 
-// Core refuses a guest. Its hook can run after that of this package, so the refusal must take all writes back
+// Core refuses a guest, so the hook of this package has no case for one. The hooks run in the order of the package names,
+// core before mail, and a refusal takes the writes of all of them back
 test('a removal with a guest as the new owner is refused and leaves all mail rows', async () => {
     const leaver = await person('Refused Leaver')
     // A mailbox of each kind that a removal hands over, and an arrival row of the leaver
