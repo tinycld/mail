@@ -75,6 +75,9 @@ test('a delivery runs no hook of this package in its transaction', async () => {
 
     // The log shows a hook of ours: the setup above ran the audit of a domain, a member or an address
     expect(hooksIn(log.read())).toContain('before_commit mailproto/members')
+    // The refusal of a member or an address of a mailbox in delete: no delivery writes these two collections
+    expect(hooksIn(log.read())).toContain('before mailproto/members')
+    expect(hooksIn(log.read())).toContain('before mailproto/addresses')
     const mark = log.read().length
 
     const first = '<first@example.test>'

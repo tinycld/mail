@@ -1,6 +1,7 @@
 import './filters'
 import './arrivals'
 import './offboard'
+import './delete-mailbox'
 // Last: its `beforeCommit` hooks log each change that the others accept
 import './audit'
 

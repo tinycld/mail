@@ -10,11 +10,34 @@
 // (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the
 // hook when G217 is done.
 import { hooks } from 'ferrobase:server'
-import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
+import {
+    type AuditDb,
+    type AuditHookDb,
+    type AuditHooks,
+    auditCollection,
+    auditEvent,
+    findNamed,
+    viaOf,
+} from '@tinycld/core/server/audit'
+import { mailboxesInDelete } from './delete-mark'
 
 auditCollection({ hooks }, 'mailproto/domains', { label: 'name', typeName: 'Mail domain' })
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
+
+// The delete of a mailbox has one entry, of `logMailboxDeleted`. The member rows that it takes and the addresses that it
+// renames have none: their hooks run at the commit, when the mark is set
+const unlessDeleting: AuditHooks = {
+    beforeCommit(address, run) {
+        hooks.beforeCommit(address as 'mailproto/members', async context => {
+            const gone = await mailboxesInDelete()
+            const changes = context.changes.filter(
+                ({ record, old }) => !gone.has(textOf((old ?? record)?.mailbox))
+            )
+            await run({ ...context, changes })
+        })
+    },
+}
 
 // The server takes at most 100 values in one list of a filter
 const MOST_IN_LIST = 100
@@ -41,7 +64,7 @@ async function findMailboxes(db: AuditHookDb, ids: readonly string[]) {
 }
 
 // A row of two ids says nothing to a person. The label is who got the right, and on which mailbox
-auditCollection({ hooks }, 'mailproto/members', {
+auditCollection({ hooks: unlessDeleting }, 'mailproto/members', {
     typeName: 'Member of a mailbox',
     async labelRecords(records, db) {
         const ids = (field: string) =>
@@ -65,7 +88,26 @@ auditCollection({ hooks }, 'mailproto/members', {
     },
 })
 
-auditCollection({ hooks }, 'mailproto/addresses', {
+// G217 (interim): the entry of the delete of a mailbox, which `server/delete-mailbox.ts` writes in the transaction that
+// hides the mailbox. No other delete of a mailbox has an entry. Goes with the native audit.
+export function logMailboxDeleted(
+    db: AuditDb,
+    mailbox: { id: string; name: string },
+    call: { user: { id: string }; session: { kind: string } }
+) {
+    return auditEvent(db, {
+        // The function writes it one time for each mark
+        key: null,
+        verb: 'deleted',
+        resourceType: 'mailproto/mailboxes',
+        resourceId: mailbox.id,
+        label: mailbox.name,
+        actor: call.user.id,
+        via: viaOf(call.session),
+    })
+}
+
+auditCollection({ hooks: unlessDeleting }, 'mailproto/addresses', {
     label: 'local_part',
     typeName: 'Mail address',
 })
