@@ -1,0 +1,361 @@
+// The actions on threads: from the list, from the page of a thread, with keys, and on a phone
+import {
+    expect,
+    type login,
+    loginAs,
+    navigateToPackage,
+    PHONE,
+    setPackageAccess,
+    test,
+} from '@tinycld/core/e2e-helpers'
+import { change, mail, type Person, withMailbox } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
+import { act, button, folder, heading, row, rows, toolbar } from './mail-page'
+import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
+
+test.use(E2E_SMTP_SERVER)
+test.beforeAll(startDns)
+test.afterAll(stopDns)
+
+type Page = Parameters<typeof login>[0]
+type Server = Parameters<typeof mail>[0]
+
+/** A person with more than one mailbox starts at All Inboxes. */
+async function openMail(page: Page, person: Person, title = 'Inbox') {
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail')
+    await expect(heading(page, title)).toBeVisible()
+}
+
+/** A person with these mails, on the list of the inbox. */
+async function withMails(page: Page, server: Server, person: Person, subjects: string[]) {
+    for (const subject of subjects) await mail(server, person.address, subject)
+    await openMail(page, person)
+    await expect(rows(page)).toHaveCount(subjects.length)
+}
+
+// The row shows the subject of a thread in lower case (G221)
+const box = (page: Page, subject: string) =>
+    page.getByRole('checkbox', { name: new RegExp(`^Select ${subject}$`, 'i') })
+const toast = (page: Page, text: string) => page.getByTestId('toast-card').filter({ hasText: text })
+
+/** Gives a shared mailbox its address, and one more person who only reads it. */
+async function shareAddress(server: Server, mailbox: string, local: string, reader: string) {
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: local, domain: domain.id, mailbox },
+    ])
+    await insertRows(server, 'mailproto/members', [{ mailbox, user: reader, role: 'reader' }])
+}
+
+async function showFolder(page: Page, name: string) {
+    await folder(page, 'Personal', name).click()
+    await expect(heading(page, name)).toBeVisible()
+}
+
+test('the selected threads move together, and undo puts them back', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['One', 'Two', 'Three'])
+
+    await box(page, 'One').click()
+    await box(page, 'Two').click()
+    await expect(page.getByText('2 selected')).toBeVisible()
+    await act(page, 'Archive')
+    await expect(row(page, 'One')).toHaveCount(0)
+    await expect(row(page, 'Two')).toHaveCount(0)
+    await expect(row(page, 'Three')).toBeVisible()
+    await expect(page.getByText('2 selected')).toHaveCount(0)
+
+    await toast(page, 'Archived').getByRole('button', { name: 'Undo' }).click()
+    await expect(rows(page)).toHaveCount(3)
+})
+
+test('a selection made while an action is on its way stays', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    let release = () => {}
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            if (JSON.parse(String(message)).t !== 'write') return upstream.send(message)
+            release = () => upstream.send(message)
+        })
+    })
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Junk', 'Old'])
+
+    await box(page, 'Junk').click()
+    await act(page, 'Report spam')
+    await expect(row(page, 'Junk')).toHaveCount(0)
+    await box(page, 'Old').click()
+    await expect(page.getByText('1 selected')).toBeVisible()
+    release()
+    await expect(toast(page, 'Reported as spam')).toBeVisible()
+    await expect(box(page, 'Old')).toBeChecked()
+})
+
+test('select all, mark and star from the list', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['One', 'Two'])
+
+    await box(page, 'One').click()
+    await page.getByRole('checkbox', { name: 'Select all' }).click()
+    await expect(page.getByText('2 selected')).toBeVisible()
+    // The rows stay selected until the action ends, and the toolbar goes then
+    await act(page, 'Mark as read')
+    await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox')
+    await expect(toolbar(page)).toHaveCount(0)
+
+    await box(page, 'One').click()
+    await act(page, 'Add star')
+    await expect(row(page, 'One').getByRole('img', { name: 'Starred' })).toBeVisible()
+    await expect(toolbar(page)).toHaveCount(0)
+
+    await box(page, 'One').click()
+    await act(page, 'Remove star')
+    await expect(row(page, 'One').getByRole('img', { name: 'Starred' })).toHaveCount(0)
+    await expect(toolbar(page)).toHaveCount(0)
+
+    await box(page, 'Two').click()
+    await act(page, 'Mark as unread')
+    await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 1')
+})
+
+test('spam and trash from the list, and back to the inbox', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Junk', 'Old'])
+
+    await box(page, 'Junk').click()
+    await act(page, 'Report spam')
+    await expect(row(page, 'Junk')).toHaveCount(0)
+    await box(page, 'Old').click()
+    await act(page, 'Move to trash')
+    await expect(row(page, 'Old')).toHaveCount(0)
+
+    await showFolder(page, 'Spam')
+    await box(page, 'Junk').click()
+    await act(page, 'Not spam')
+    await expect(row(page, 'Junk')).toHaveCount(0)
+    await showFolder(page, 'Trash')
+    await box(page, 'Old').click()
+    await act(page, 'Move to inbox')
+    await expect(row(page, 'Old')).toHaveCount(0)
+    await showFolder(page, 'Inbox')
+    await expect(rows(page)).toHaveCount(2)
+})
+
+test('a thread that left the folder of its address still has its actions', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Filed'])
+    await box(page, 'Filed').click()
+    await act(page, 'Archive')
+    await expect(row(page, 'Filed')).toHaveCount(0)
+
+    await showFolder(page, 'Archive')
+    await row(page, 'Filed').click()
+    await expect(heading(page, 'Filed')).toBeVisible()
+    const address = new URL(page.url())
+    address.searchParams.set('in', 'inbox')
+    // full load: an address kept from before the move, such as of a page that was open, names the old folder
+    await page.goto(address.href)
+    await expect(heading(page, 'Filed')).toBeVisible()
+
+    await expect(toolbar(page).getByRole('button', { name: 'Move to inbox' })).toBeVisible()
+    await act(page, 'Move to trash')
+    await showFolder(page, 'Trash')
+    await expect(row(page, 'Filed')).toBeVisible()
+})
+
+test('an action on the open thread goes back to the list', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Keep', 'Spam it', 'Bin it', 'File it', 'Later'])
+
+    for (const [subject, name] of [
+        ['File it', 'Archive'],
+        ['Bin it', 'Move to trash'],
+        ['Spam it', 'Report spam'],
+    ] as const) {
+        await row(page, subject).click()
+        await expect(heading(page, subject)).toBeVisible()
+        await act(page, name)
+        await expect(heading(page, 'Inbox')).toBeVisible()
+        await expect(row(page, subject)).toHaveCount(0)
+    }
+
+    await row(page, 'Later').click()
+    await act(page, 'Add star')
+    await expect(toolbar(page).getByRole('button', { name: 'Remove star' })).toBeVisible()
+    await act(page, 'Mark as unread')
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 2')
+
+    await showFolder(page, 'Archive')
+    await row(page, 'File it').click()
+    await act(page, 'Move to inbox')
+    await expect(heading(page, 'Archive')).toBeVisible()
+    await expect(row(page, 'File it')).toHaveCount(0)
+})
+
+test('the view Sent offers no Archive, by button or key', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await mail(server, person.address, 'Gone out')
+    await change(server, person, 'Gone out', { folder: 'sent', seen: true })
+    await openMail(page, person)
+    await showFolder(page, 'Sent')
+
+    await box(page, 'Gone out').click()
+    await expect(toolbar(page).getByRole('button', { name: 'Move to trash' })).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Archive' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await page.keyboard.press('j')
+    await page.keyboard.press('e')
+    await row(page, 'Gone out').click()
+    await expect(heading(page, 'Gone out')).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Move to trash' })).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Archive' })).toHaveCount(0)
+    await page.keyboard.press('e')
+    // The key does nothing: the next key still acts on this thread
+    await act(page, 'Add star')
+    await expect(toolbar(page).getByRole('button', { name: 'Remove star' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(row(page, 'Gone out')).toBeVisible()
+})
+
+// No screen of the list or of a thread has a field. The matcher of core runs no key of these while one has the focus
+test('the keys move, select, open and change', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await mail(server, person.address, 'Third')
+    await mail(server, person.address, 'Second')
+    await mail(server, person.address, 'First')
+    await openMail(page, person)
+    await expect(rows(page)).toHaveCount(3)
+    const focused = rows(page).locator('[aria-current="true"]')
+
+    await page.keyboard.press('j')
+    await expect(focused).toHaveAccessibleName(/first/i)
+    await page.keyboard.press('j')
+    await expect(focused).toHaveAccessibleName(/second/i)
+    await page.keyboard.press('k')
+    await expect(focused).toHaveAccessibleName(/first/i)
+
+    await page.keyboard.press('x')
+    await expect(box(page, 'First')).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(box(page, 'First')).not.toBeChecked()
+
+    await page.keyboard.press('s')
+    await expect(row(page, 'First').getByRole('img', { name: 'Starred' })).toBeVisible()
+    await page.keyboard.press('e')
+    await expect(row(page, 'First')).toHaveCount(0)
+    // The next row takes the focus
+    await expect(focused).toHaveAccessibleName(/second/i)
+    await page.keyboard.press('Shift+#')
+    await expect(row(page, 'Second')).toHaveCount(0)
+
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Third')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await page.keyboard.press('o')
+    await expect(heading(page, 'Third')).toBeVisible()
+    await page.keyboard.press('u')
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 1')
+})
+
+test('a refused write shows a message, and the row stays', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    // Answers each write in place of the server
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            if (frame.t !== 'write') return upstream.send(message)
+            const answer = { t: 'error', id: frame.id, code: 'forbidden', message: 'no' }
+            socket.send(JSON.stringify(answer))
+        })
+    })
+    await withMails(page, server, person, ['Stays'])
+    await box(page, 'Stays').click()
+    await act(page, 'Archive')
+    await expect(toast(page, 'Your mail did not change. Try again.')).toBeVisible()
+    await expect(row(page, 'Stays')).toBeVisible()
+})
+
+test('two members see one state, and a reader sees no action', async ({
+    page,
+    browser,
+    newMember,
+    server,
+}) => {
+    const writer = await withMailbox(server, await newMember())
+    const reader = await withMailbox(server, await newMember())
+    const name = `Team ${writer.id.slice(-6)}`
+    const local = `team-${writer.id.slice(-6).toLowerCase()}`
+    const mailbox = await makeSharedMailbox(server, name, [{ user: writer.id }], 'member')
+    await shareAddress(server, mailbox, local, reader.id)
+    await mail(server, `${local}@example.test`, 'Ours')
+
+    const other = await browser.newContext()
+    const theirs = await other.newPage()
+    await openMail(theirs, reader, 'All Inboxes')
+    await expect(row(theirs, 'Ours')).toBeVisible()
+    await expect(theirs.getByRole('checkbox')).toHaveCount(0)
+    await theirs.keyboard.press('j')
+    await theirs.keyboard.press('e')
+    await theirs.keyboard.press('x')
+    await expect(theirs.getByRole('checkbox')).toHaveCount(0)
+    await row(theirs, 'Ours').click()
+    await expect(heading(theirs, 'Ours')).toBeVisible()
+    await expect(toolbar(theirs)).toHaveCount(0)
+    await button(theirs, 'Back').click()
+
+    await openMail(page, writer, 'All Inboxes')
+    await box(page, 'Ours').click()
+    await act(page, 'Archive')
+    await expect(row(page, 'Ours')).toHaveCount(0)
+    await expect(row(theirs, 'Ours')).toHaveCount(0)
+    await other.close()
+})
+
+test('a person with the level readonly sees no action', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await withMails(page, server, person, ['Look'])
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
+    await row(page, 'Look').click()
+    await expect(heading(page, 'Look')).toBeVisible()
+    await expect(toolbar(page)).toHaveCount(0)
+})
+
+test('on a phone, a long press selects, and the actions are in a sheet', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['One', 'Two'])
+    await page.setViewportSize(PHONE)
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
+
+    await row(page, 'One').click({ delay: 700 })
+    await expect(box(page, 'One')).toBeChecked()
+    // With a selection, a press selects and does not open
+    await row(page, 'Two').click()
+    await expect(page.getByText('2 selected')).toBeVisible()
+    await act(page, 'Move to trash')
+    await expect(rows(page)).toHaveCount(0)
+    await toast(page, 'Moved to trash').getByRole('button', { name: 'Undo' }).click()
+    await expect(rows(page)).toHaveCount(2)
+})

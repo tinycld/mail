@@ -26,6 +26,7 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 | Gap | What is missing | What this package does until then |
 |---|---|---|
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, and the notification of new mail of this package is the only one (`server/notify.ts`). A seeded profile has `all` until its next write (the seed runs no hook) |
+| G226 | The delete of a mail address rewrites each message that came in on it, in one transaction, so the removal of a person with a very large mailbox fails | Nothing in code. `help/mailboxes.md` says to disable such an account |
 | G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage

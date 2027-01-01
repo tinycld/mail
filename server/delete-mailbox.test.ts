@@ -18,15 +18,10 @@ import {
     update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import {
-    filesAndSearchRows,
-    fillMailbox,
-    nothingOfMailbox,
-    rowsOfMailbox,
-} from '../tests/mail-fill'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 import { serverLog } from '../tests/server-log'
-import { deliver } from '../tests/smtp'
+import { deliver, deliverAll } from '../tests/smtp'
+import { filesAndSearchRows, fillMailbox, nothingOfMailbox, rowsOfMailbox } from './mail-fill'
 
 const MAILBOXES = 'mailproto/mailboxes'
 const MEMBERS = 'mailproto/members'
@@ -335,7 +330,7 @@ test('no mail reaches a mailbox in delete by the name of its renamed address', a
     const box = await shared('closed')
     withDatabase(database => fillMailbox(database, box.id, 1200))
     await call(admin, box.id, box.name)
-    // With no mark the job ends, and the mailbox stays as it is
+    // With no mark the job ends, and the mailbox stays as it is. A direct write: no function takes a delete back
     withDatabase(database =>
         database.prepare('DELETE FROM _kv WHERE key = ?').run(`delete:${box.id}`)
     )
@@ -364,6 +359,7 @@ test('no member and no address goes to a mailbox in delete', async () => {
     await insert(admin, 'user_groups', { id: group, name: 'helpers' })
     const newcomer = await clients.signIn('member')
     await settleJobs(mail.server)
+    // A direct write: no function leaves a mark with no job
     withDatabase(database =>
         database
             .prepare(
@@ -428,12 +424,29 @@ test('the address of a deleted mailbox is free at once', async () => {
 test('a mailbox is deleted with an address that took much mail of another mailbox', async () => {
     const from = await shared('before')
     const box = await shared('after')
-    withDatabase(database => {
-        fillMailbox(database, from.id, 160, box.address)
+    const large = {
+        from: SENDER,
+        to: from.email,
+        subject: SUBJECT,
+        text: `${'x'.repeat(900)}\n`.repeat(1_100),
+    }
+    await deliverAll(
+        mail.smtpPort,
+        Array.from({ length: 160 }, () => large)
+    )
+    await untilPasses(() => expect(rowsOf(from.id).mailproto_messages).toBe(160))
+    await settleJobs(mail.server)
+    // The address moves with the mail that it took
+    await update(admin, ADDRESSES, from.address, { mailbox: box.id })
+    // The rows are past the bytes of one transaction: 16 MiB
+    const stored = withDatabase(database =>
         database
-            .prepare('UPDATE mailproto_messages SET body_text = ?, size = ? WHERE mailbox = ?')
-            .run('x'.repeat(1_000_000), 1_000_000, from.id)
-    })
+            .prepare(
+                'SELECT sum(length(body_text)) AS n FROM mailproto_messages WHERE delivered_to = ?'
+            )
+            .get(from.address)
+    )
+    expect(Number(stored?.n)).toBeGreaterThan(100_000_000)
 
     await call(admin, box.id, box.name)
 
@@ -442,7 +455,7 @@ test('a mailbox is deleted with an address that took much mail of another mailbo
     const marked = withDatabase(database =>
         database
             .prepare('SELECT count(*) AS n FROM mailproto_messages WHERE delivered_to = ?')
-            .get(box.address)
+            .get(from.address)
     )
     expect(marked?.n).toBe(0)
 }, 120_000)
@@ -468,7 +481,8 @@ test('the daily job goes on with a delete that has no job', async () => {
     const box = await shared('stuck')
     const marked = await shared('unmarked')
     await settleJobs(mail.server)
-    // The state after a job that failed for good: the mark is there, and no job is
+    // The state after a job that failed for good: the mark is there, and no job is. A direct write: a test cannot make
+    // the job fail
     withDatabase(database =>
         database
             .prepare(
@@ -485,26 +499,26 @@ test('the daily job goes on with a delete that has no job', async () => {
 
 test('a mailbox with 500 member rows is deleted, and one with more is refused', async () => {
     const box = await shared('crowd')
-    const addRows = (count: number) =>
-        withDatabase(database => {
-            const row = database.prepare(
-                "INSERT INTO mailproto_members (id, mailbox, user, role, _version, _seq) VALUES (?, ?, ?, 'member', 1, 0)"
-            )
-            for (let index = 0; index < count; index++) row.run(newId(), box.id, person.id)
-        })
-    addRows(498)
+    // One person in many rows: the count of the rows is what the function refuses
+    const added = Array.from({ length: 498 }, () => newId())
+    // In parts of 100. The audit hook makes one entry for each row of a write, in the 100 ms that the hooks of a commit
+    // have for one collection, and a part takes at most a quarter of it (ruling 361): measured, some 0.11 ms a row, so
+    // 11 to 15 ms for 100 rows on a loaded machine, and a slow one has room. One write of all rows can pass the 100 ms
+    for (let from = 0; from < added.length; from += 100) {
+        await admin.connection.write(
+            added.slice(from, from + 100).map(id => ({
+                op: 'insert',
+                collection: MEMBERS,
+                row: { id, mailbox: box.id, user: person.id, role: 'member' },
+            }))
+        )
+    }
     await expect(call(admin, box.id, box.name)).rejects.toMatchObject({
         code: 'rejected',
         reason: 'too_many_members',
     })
     expect(entriesOf(box.id)).toEqual([])
-    withDatabase(database =>
-        database
-            .prepare(
-                'DELETE FROM mailproto_members WHERE id = (SELECT id FROM mailproto_members WHERE mailbox = ? AND user = ? LIMIT 1)'
-            )
-            .run(box.id, person.id)
-    )
+    await remove(admin, MEMBERS, String(added[0]))
     await call(admin, box.id, box.name)
     await untilPasses(() => expect(rowsOf(box.id)).toEqual(nothingOfMailbox))
 })

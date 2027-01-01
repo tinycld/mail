@@ -38,5 +38,6 @@ The members of a mailbox share its folders and marks. When one person reads or m
 
 ## See also
 
+- [Organize mail](help://mail:organizing-mail)
 - [Reading threads](help://mail:reading-threads)
 - [Labels](help://mail:labels)
