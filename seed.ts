@@ -1,6 +1,6 @@
 // The drafts that only specs need. `mailproto` is the store: only the server writes a message, so a seed writes the rows,
-// with the shapes that its reconciler and its seed give them. An interim: the screen to write a mail is not there yet,
-// and the PR of that screen makes these drafts through the UI
+// with the shapes that its reconciler and its seed give them. The drafts are here only until the screen to write a mail
+// is there: the PR of that screen makes these drafts through the UI
 import { defineSeed, type SeedContext } from '@ferrobase/client/seed'
 import { DRAFTERS, numbered, SEEDED_PASSWORD, type SeededPerson, SHARED } from './shared/seeded'
 
