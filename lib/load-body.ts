@@ -59,15 +59,24 @@ async function htmlOf({ id, serverFetch, signal }: Source) {
     return response.text()
 }
 
-// The server gives a token only when it has stored the HTML. `mailproto` stores it at a read, and loses that store when
-// the message changes in the same moment (the text of a new message is read then), so one more read stores it
+const isNotReady = (error: unknown) =>
+    error instanceof FerrobaseError && error.reason === 'body_not_ready'
+
+// G237: the server gives a token only when it has stored the HTML. `mailproto` stores it at a read, and loses that store
+// when the message changes in the same moment (the text of a new message is read then), so one more read stores it. When
+// that store is lost too, there is no token (null), and the next open asks again
 async function tokenFor(source: Source) {
     try {
         return await source.imageToken()
     } catch (error) {
-        if (!(error instanceof FerrobaseError && error.reason === 'body_not_ready')) throw error
-        await htmlOf(source)
-        return source.imageToken()
+        if (!isNotReady(error)) throw error
+    }
+    await htmlOf(source)
+    try {
+        return await source.imageToken()
+    } catch (error) {
+        if (!isNotReady(error)) throw error
+        return null
     }
 }
 
@@ -78,7 +87,7 @@ export async function loadBody(source: Source): Promise<Body> {
     const token = remoteImageUrls(html).length > 0 ? await tokenFor(source) : ''
     const inline = await inlineImages(inlineToLoad(inlinePartIds(html, id), parts), source)
     const rewritten = rewriteImages(html, image => {
-        if (image.kind === 'remote') return imageAddress(token, image.url)
+        if (image.kind === 'remote') return token === null ? null : imageAddress(token, image.url)
         return image.message === id ? (inline.get(image.part) ?? null) : null
     })
     return { html: rewritten, shown: [...inline.keys()] }

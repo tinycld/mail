@@ -10,7 +10,8 @@ export async function imageTokenOf(client: SignedInClient, message: string) {
     try {
         return await ask()
     } catch (error) {
-        // `mailproto` loses the store of the HTML when the message changes in that moment, so one more read stores it
+        // G237: `mailproto` loses the store of the HTML when the message changes in that moment, so one more read stores
+        // it
         if ((error as { reason?: string }).reason !== 'body_not_ready') throw error
         return ask()
     }

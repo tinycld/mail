@@ -71,6 +71,20 @@ test('a reader of parts gives the same URLs as the whole text, at each byte', ()
     expect(readInParts(CUT, bytes)).toEqual(whole)
 })
 
+test('a reader of parts keeps a U+FEFF at the start of a part', () => {
+    const html = '<img data-src="https://example.test/\uFEFFa">'
+    const at = new TextEncoder().encode('<img data-src="https://example.test/').length
+    expect(readInParts(html, [at])).toEqual(['https://example.test/\uFEFFa'])
+})
+
+test('a reader of parts drops a tag above 256 KiB and reads the next one', () => {
+    // Values in quotes, which can hold `>` and `<`, also after the bound
+    const values = ` title="a>b<img data-src=x>"`.repeat(20_000)
+    const html = `<img data-src="https://example.test/big"${values}><img data-src="https://example.test/next">`
+    const parts = Array.from({ length: 10 }, (_, at) => (at + 1) * 60_000)
+    expect(readInParts(html, parts)).toEqual(['https://example.test/next'])
+})
+
 test('a reader of parts keeps a bounded start of a long value', () => {
     const long = 'x'.repeat(100_000)
     const html = `<img alt="${long}" data-src="https://example.test/a"><img data-src="https://example.test/${long}">`

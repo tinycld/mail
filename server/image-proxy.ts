@@ -122,25 +122,32 @@ async function claimFrom(token: string) {
 
 const extraPort = () => Number(config.get('imageProxyExtraPort'))
 
-/** One of the `count` places of `name`, or null when all are taken. */
-async function takeOne(name: string, count: number): Promise<string | null> {
+/** One of the `count` places of `name` for the call `call`, or null when all are taken. */
+async function takeOne(name: string, count: number, call: string): Promise<string | null> {
     for (let place = 0; place < count; place += 1) {
         const key = `image:${name}:${place}`
-        if (await kv.set(key, true, { ifAbsent: true, ttl: PLACE_MS })) return key
+        if (await kv.set(key, call, { ifAbsent: true, ttl: PLACE_MS })) return key
     }
     return null
+}
+
+// A call that outlives its place must not free the one that another call has now. `kv` has no delete of one value, so the
+// place can end between the read and the delete: only in the moment of that one step, at the end of its time
+async function free(key: string, call: string) {
+    if ((await kv.get(key)) === call) await kv.delete(key)
 }
 
 /**
  * A place of the user and one of all users, or null when one of them has none. No wait: a request that waits holds a route
  * call, so a few users could stop the routes of all users.
  */
-async function takePlaces(user: string): Promise<string[] | null> {
-    const own = await takeOne(`user:${user}`, USER_PLACES)
+async function takePlaces(user: string): Promise<(() => Promise<unknown>) | null> {
+    const call = crypto.randomUUID()
+    const own = await takeOne(`user:${user}`, USER_PLACES, call)
     if (!own) return null
-    const shared = await takeOne('all', ALL_PLACES)
-    if (shared) return [own, shared]
-    await kv.delete(own)
+    const shared = await takeOne('all', ALL_PLACES, call)
+    if (shared) return () => Promise.all([free(own, call), free(shared, call)])
+    await free(own, call)
     return null
 }
 
@@ -256,10 +263,11 @@ async function fetched(target: string): Promise<Response | null> {
 }
 
 // Call it only after the checks of the route: else the time of an answer would tell which addresses other people asked for
-async function picture(url: string): Promise<Response> {
+async function picture(user: string, url: string): Promise<Response> {
     const target = permitted(url, extraPort())
     if (target === null) return failed()
-    const mark = `image:dead:${await hashOf(url)}`
+    // A mark of each user: else the time of an answer would tell that another person asked for the same address
+    const mark = `image:dead:${user}:${await hashOf(url)}`
     if (await kv.get(mark)) return failed()
     const found = await fetched(target)
     if (found) return found
@@ -276,9 +284,9 @@ routes.get(
         const claim = await claimFrom(query.get('t') ?? '')
         if (!claim) return refusal(403, 'bad_token')
         const url = query.get('u') ?? ''
-        const places = await takePlaces(claim.user)
+        const freePlaces = await takePlaces(claim.user)
         // Before this line, only the check of the token: a request with no place costs the server nearly nothing
-        if (!places) return busy()
+        if (!freePlaces) return busy()
         try {
             // At each picture: a person who left the mailbox gets nothing with a token that is still valid
             if (!(await readable(ctx.admin.db, claim.user, claim.message))) {
@@ -288,9 +296,9 @@ routes.get(
             // A token with no set is no better than an old token
             if (!hashes) return refusal(403, 'bad_token')
             if (!hashes.includes(await hashOf(url))) return refusal(404, 'not_found')
-            return await picture(url)
+            return await picture(claim.user, url)
         } finally {
-            await Promise.all(places.map(place => kv.delete(place)))
+            await freePlaces()
         }
     },
     { public: true }

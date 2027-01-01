@@ -1,9 +1,10 @@
 // `GET /api/mail/image`: a remote image of a mail through our server. The far servers of this test listen on the loopback
 // address only. The test server gets `fetch.allowCidr` for 127.0.0.1 only, so each other address is refused as on a
 // real server.
-import { execFileSync } from 'node:child_process'
+import { globSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import {
@@ -179,14 +180,16 @@ const deliverHtml = (subject: string, html: string) =>
 const imagesFor = (urls: readonly string[]) =>
     urls.map(url => `<img src="${attribute(url)}">`).join('\r\n')
 
-/** A database statement of this test on the server that it started, for a state that no request can make. */
-function forgetSets() {
-    const files = execFileSync('lsof', ['-p', String(mail.server.pid), '-Fn'], { encoding: 'utf8' })
-    const path = files.split('\n').find(line => /^n.*\.(db|sqlite)$/.test(line))
-    const db = new DatabaseSync(String(path).slice(1))
-    const { changes } = db.prepare("DELETE FROM _kv WHERE key LIKE 'image:set:%'").run()
-    db.close()
-    return Number(changes)
+/** A statement on the database of the server of this test, for a state that no request can make. */
+function inDatabase(sql: string, ...values: string[]) {
+    const [path = ''] = globSync(join(log.directory, '*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    try {
+        database.exec('PRAGMA busy_timeout = 20000')
+        return Number(database.prepare(sql).run(...values).changes)
+    } finally {
+        database.close()
+    }
 }
 
 /** A request with no session, as an `img` element sends it. */
@@ -458,16 +461,38 @@ test('a far address that gave no picture is not asked again for 30 seconds', asy
     expect(await statusOf(token, url)).toBe(502)
     expect(await statusOf(token, url)).toBe(502)
     expect(far.seen).toHaveLength(before + 1)
-    // The mark is of the address, so it is there for each user who has the message
+    // Each user has a mark of their own: else the time of the answer tells that another person asked for the address
     const other = await tokenOf((await newPerson()).client, message)
     expect(await statusOf(other, url)).toBe(502)
-    expect(far.seen).toHaveLength(before + 1)
+    expect(far.seen).toHaveLength(before + 2)
+    expect(await statusOf(other, url)).toBe(502)
+    expect(far.seen).toHaveLength(before + 2)
     // A message that does not hold the URL learns nothing from the mark
     const without = await tokenOf(person, await messageOf(person, 'another'))
     expect(await statusOf(without, url)).toBe(404)
     await mail.server.clock.advance(31_000)
     expect(await statusOf(token, url)).toBe(502)
-    expect(far.seen).toHaveLength(before + 2)
+    expect(far.seen).toHaveLength(before + 3)
+})
+
+// A call can outlive its place, and then another call has it. A call that the server ends frees no place at all. Both
+// leave a place that no call here frees: this test gives the six places of the user to other calls in the database
+test('a call frees only its own place, and a place that nobody frees ends after its time', async () => {
+    const urls = urlsOfTheMail() as Record<string, string>
+    const { client } = await newPerson()
+    const token = await tokenOf(client, message)
+    const answers = Array.from({ length: 6 }, (_, at) => statusOf(token, urls[`hold${at}`] ?? ''))
+    await untilPasses(() => expect(held.length).toBe(6))
+    const sql = `UPDATE _kv SET value = '"another"' WHERE key LIKE ?`
+    expect(inDatabase(sql, `image:user:${client.id}:%`)).toBe(6)
+    for (const response of held.splice(0)) {
+        response.writeHead(200, { 'Content-Type': 'image/png' })
+        response.end(PNG)
+    }
+    expect(await Promise.all(answers)).toEqual(Array(6).fill(200))
+    expect(await statusOf(token, urls.ok ?? '')).toBe(429)
+    await mail.server.clock.advance(13_000)
+    expect(await statusOf(token, urls.ok ?? '')).toBe(200)
 })
 
 test('a person who left the mailbox gets no picture with a token that is still valid', async () => {
@@ -494,13 +519,10 @@ test('a disabled person gets no picture', async () => {
     expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
 })
 
-async function setMailAccess(client: SignedInClient, access: 'readonly' | 'none') {
-    await insert(admin, 'core/org_pkg_access', {
-        id: newId(),
-        user: client.id,
-        pkg: 'mail',
-        access,
-    })
+async function setMailAccess(client: SignedInClient, access: 'full' | 'readonly' | 'none') {
+    const row = { id: newId(), user: client.id, pkg: 'mail', access }
+    await insert(admin, 'core/org_pkg_access', row)
+    return row.id
 }
 
 test('a person with no access to Mail gets no token and no picture', async () => {
@@ -518,6 +540,82 @@ test('a person who can only read Mail sees a picture', async () => {
     await setMailAccess(client, 'readonly')
     const token = await tokenOf(client, message)
     expect(await statusOf(token, urlsOfTheMail().ok)).toBe(200)
+})
+
+const askToken = (client: SignedInClient, id: string) =>
+    client.connection.call('mail.imageToken', { message: id })
+
+// The delete keeps the row of `users` and the row of the member
+test('a deleted user gets no picture', async () => {
+    const { client } = await newPerson()
+    const token = await tokenOf(client, message)
+    client.connection.close()
+    const answer = await admin.fetch(`/api/auth/admin/users/${client.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+    })
+    expect(answer.ok).toBe(true)
+    const before = far.seen.length
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
+    expect(far.seen).toHaveLength(before)
+    expect((await client.fetch('/api/auth/me')).status).toBe(401)
+})
+
+// A guest has no access to Mail with no row of the level. With a row, `mailproto` still gives a guest no message
+test('a guest with a member row of the mailbox gets no picture', async () => {
+    const { client } = await newPerson()
+    const token = await tokenOf(client, message)
+    const answer = await admin.fetch(`/api/auth/admin/users/${client.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'guest' }),
+    })
+    expect(answer.ok, await answer.text()).toBe(true)
+    const before = far.seen.length
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
+
+    const guest = await clients.signIn('guest')
+    const row = { id: newId(), mailbox, user: guest.id, role: 'reader' }
+    await insert(admin, 'mailproto/members', row)
+    const refused = { reason: 'package_no_access' }
+    await expect(askToken(guest, message)).rejects.toMatchObject(refused)
+    await setMailAccess(guest, 'full')
+    await expect(askToken(guest, message)).rejects.toMatchObject({ reason: 'not_found' })
+    expect(far.seen).toHaveLength(before)
+})
+
+test('a message with a virus gets no picture and no token', async () => {
+    const url = `${farUrl('ok')}&of=virus`
+    await deliverHtml('virus', imagesFor([url]))
+    const id = await messageOf(person, 'virus')
+    const token = await tokenOf(person, id)
+    expect(await statusOf(token, url)).toBe(200)
+    // The verdict of a filter, which this server has none of
+    const sql = "UPDATE mailproto_messages SET verdict = 'virus' WHERE id = ?"
+    expect(inDatabase(sql, id)).toBe(1)
+    const before = far.seen.length
+    expect(await statusOf(token, url)).toBe(404)
+    expect(far.seen).toHaveLength(before)
+    await expect(askToken(person, id)).rejects.toMatchObject({ reason: 'not_found' })
+})
+
+// The scan of the route and the screen read each `<` of a tag as the start of a tag
+test('the HTML of the server has each `<` of a text and of a value as `&lt;`', async () => {
+    const inValue = '&lt;img data-src=x&gt; a&lt;b'
+    const source =
+        `<p title="${inValue}">a &lt; b &lt;img data-src="x"&gt; c<d</p>` +
+        `<a href="https://example.test/?q=<b>" title='<c>'>link</a>` +
+        `<img alt="${inValue}" title="<e>" src="https://example.test/<f>.png?a=<g>">`
+    await deliverHtml('angles', source)
+    const id = await messageOf(person, 'angles')
+    const html = await (await person.fetch(`/api/mailproto/messages/${id}/html`)).text()
+    // Each `<` that stays starts a tag of the mail
+    const value = '&lt;img data-src=x&gt; a&lt;b'
+    expect(html).toBe(
+        `<p title="${value}">a &lt; b &lt;img data-src="x"&gt; c` +
+            '<a href="https://example.test/?q=&lt;b&gt;" title="&lt;c&gt;" rel="noopener noreferrer">link</a>' +
+            `<img alt="${value}" title="&lt;e&gt;" data-src="https://example.test/&lt;f&gt;.png?a=&lt;g&gt;"></p>`
+    )
 })
 
 test('a token of one message gets no picture of another message', async () => {
@@ -539,7 +637,7 @@ test('a message whose HTML is not stored yet gets no token', async () => {
 
 test('a token with no stored set of addresses is refused', async () => {
     const token = await tokenOf(person, message)
-    expect(forgetSets()).toBeGreaterThan(0)
+    expect(inDatabase("DELETE FROM _kv WHERE key LIKE 'image:set:%'")).toBeGreaterThan(0)
     const before = far.seen.length
     expect(await statusOf(token, urlsOfTheMail().ok)).toBe(403)
     expect(far.seen).toHaveLength(before)
@@ -569,6 +667,19 @@ test.each([
     await deliverHtml(name, `${long}${imagesFor([url])}`)
     const token = await tokenOf(person, await messageOf(person, name))
     expect(await statusOf(token, url)).toBe(200)
+})
+
+// The parts of the file end somewhere in these long runs, and then a part starts with a U+FEFF
+test('an address with U+FEFF has its picture, also at the start of a part of the file', async () => {
+    const urls = Array.from(
+        { length: 100 },
+        (_, at) => `${farUrl('ok')}&bom=${at}&x=${'\uFEFF'.repeat(1_000)}`
+    )
+    await deliverHtml('bom', imagesFor(urls))
+    const token = await tokenOf(person, await messageOf(person, 'bom'))
+    const statuses: number[] = []
+    for (const url of urls) statuses.push(await statusOf(token, url))
+    expect(statuses).toEqual(Array(100).fill(200))
 })
 
 test('the first 900 addresses of a mail have a picture, and no later one', async () => {

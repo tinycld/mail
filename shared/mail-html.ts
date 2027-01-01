@@ -60,6 +60,8 @@ export const remoteImageUrls = (html: string) =>
 // The most characters of one value that the reader of parts keeps. A value can have some MiB (a `data:` picture), and a
 // URL that is longer than this cannot be in the address of a request
 const MOST_VALUE = 16 * 1024
+// A tag of more characters than this is dropped: each value is bounded, and this bounds their number
+const MOST_TAG = 256 * 1024
 // The end of a tag, or the quote that starts a value, which can hold a `>`
 const STOP = /[">]/g
 
@@ -72,14 +74,19 @@ function imageTagScanner() {
     // The characters of the open value so far, or -1 outside a value
     let value = -1
 
+    // One character above `MOST_TAG` stays, which marks the tag as too long
+    const keep = (piece: string) => {
+        tag += piece.slice(0, MOST_TAG + 1 - tag.length)
+    }
+
     /** Reads the open value from `at`, and gives the index after what it read. */
     const readValue = (text: string, at: number) => {
         const close = text.indexOf('"', at)
         const end = close === -1 ? text.length : close
-        tag += text.slice(at, Math.min(end, at + Math.max(0, MOST_VALUE - value)))
+        keep(text.slice(at, Math.min(end, at + Math.max(0, MOST_VALUE - value))))
         value += end - at
         if (close === -1) return text.length
-        tag += '"'
+        keep('"')
         value = -1
         return close + 1
     }
@@ -99,11 +106,11 @@ function imageTagScanner() {
                 STOP.lastIndex = at
                 const stop = STOP.exec(text)?.[0]
                 const end = stop ? STOP.lastIndex : text.length
-                tag += text.slice(at, end)
+                keep(text.slice(at, end))
                 at = end
                 if (stop === '"') value = 0
                 if (stop === '>') {
-                    if (IMAGE.test(tag)) images += tag
+                    if (tag.length <= MOST_TAG && IMAGE.test(tag)) images += tag
                     tag = ''
                 }
             }
@@ -136,7 +143,8 @@ function wholeCharacters(bytes: Uint8Array) {
  */
 export function remoteImageReader() {
     // The `TextDecoder` of server code has no `stream` option, so each call gets whole characters
-    const decoder = new TextDecoder()
+    // Else each call drops a U+FEFF at the start of its bytes, which is a character of the text
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
     const imageTags = imageTagScanner()
     let cut = new Uint8Array(0)
     const urlsOf = (bytes: Uint8Array) => remoteImageUrls(imageTags(decoder.decode(bytes)))

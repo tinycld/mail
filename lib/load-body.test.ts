@@ -31,10 +31,17 @@ test('one more read of the HTML gets the token that the first one did not get', 
     expect(from.reads).toHaveLength(2)
 })
 
+test('with no token after the second read, the HTML shows with no remote picture', async () => {
+    const from = source(['body_not_ready', 'body_not_ready'])
+    const body = await loadBody(from)
+    expect(body.html).toBe('<img>')
+    expect(from.reads).toHaveLength(2)
+})
+
 test.each([
-    [['body_not_ready', 'body_not_ready'], 2],
     [['not_found'], 1],
-])('another refusal, or a second one, is an error: %j', async (refusals, reads) => {
+    [['body_not_ready', 'not_found'], 2],
+])('another refusal of the token is an error: %j', async (refusals, reads) => {
     const from = source([...refusals])
     await expect(loadBody(from)).rejects.toThrow('No.')
     expect(from.reads).toHaveLength(reads)
