@@ -27,7 +27,8 @@ test('a mail to support@ is in the messages, and the route of it answers', async
         from: 'customer@example.test',
         to: 'support@example.test',
         subject: 'A question from outside',
-        text: 'The first line.\n.A line with a dot.',
+        // A dot after a line separator is not at the start of a line, so the helper must not double it
+        text: 'The first line.\n.A line with a dot.\u2028.After a separator.',
     })
 
     const client = { id: member.id, connection }
@@ -40,7 +41,12 @@ test('a mail to support@ is in the messages, and the route of it answers', async
         envelope_from: 'customer@example.test',
     })
 
+    // The checks of the sender asked the DNS server of the test, and thus no DNS server outside of this machine
+    expect(mail.dnsQueries()).toBeGreaterThan(0)
+
     const raw = await member.fetch(`/api/mailproto/messages/${message?.id}/raw`)
     expect(raw.status).toBe(200)
-    expect(await raw.text()).toContain('The first line.\r\n.A line with a dot.')
+    expect(await raw.text()).toContain(
+        'The first line.\r\n.A line with a dot.\u2028.After a separator.'
+    )
 })

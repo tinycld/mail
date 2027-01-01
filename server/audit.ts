@@ -1,0 +1,71 @@
+// The audit log of what a person changes in the setup of mail: `mailproto` has its own log of the state of a message
+// only. A write of the server, as a delivery, has no user and gives no entry.
+//
+// G217: there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but
+// mailboxes. No hook of this package can be on `mailproto/mailboxes`: each delivery writes the counters of the mailbox, so
+// a hook of it runs in the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the
+// rule.
+//
+// The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms
+// (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the
+// hook when G217 is done.
+import { hooks } from 'ferrobase:server'
+import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
+
+auditCollection({ hooks }, 'mailproto/domains', { label: 'name', typeName: 'Mail domain' })
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
+
+// The server takes at most 100 values in one list of a filter
+const MOST_IN_LIST = 100
+
+interface Mailbox {
+    kind: string
+    name: string | null
+    owner: string | null
+}
+
+/** These mailboxes by their ids. One that is gone is not in it. */
+async function findMailboxes(db: AuditHookDb, ids: readonly string[]) {
+    const all = [...new Set(ids)]
+    const found = new Map<string, Mailbox>()
+    for (let at = 0; at < all.length; at += MOST_IN_LIST) {
+        const part = await db.find('mailproto/mailboxes', {
+            where: { id: { _in: all.slice(at, at + MOST_IN_LIST) } },
+            fields: ['kind', 'name', 'owner'],
+            limit: MOST_IN_LIST,
+        })
+        for (const { id, kind, name, owner } of part) found.set(id, { kind, name, owner })
+    }
+    return found
+}
+
+// A row of two ids says nothing to a person. The label is who got the right, and on which mailbox
+auditCollection({ hooks }, 'mailproto/members', {
+    typeName: 'Member of a mailbox',
+    async labelRecords(records, db) {
+        const ids = (field: string) =>
+            records.map(record => textOf(record[field])).filter(id => id !== '')
+        // The delete of a mailbox takes its rows, and then the mailbox is not there to read
+        const mailboxes = await findMailboxes(db, ids('mailbox'))
+        const owners = [...mailboxes.values()].map(({ owner }) => textOf(owner)).filter(Boolean)
+        const people = await findNamed(db, 'users', [...ids('user'), ...owners])
+        const groups = await findNamed(db, 'user_groups', ids('group_id'))
+        // A personal mailbox has the name of its owner: a person can change the name of the mailbox, and the log must still
+        // say whose mail it is
+        const mailboxName = (id: string) => {
+            const mailbox = mailboxes.get(id)
+            return mailbox?.kind === 'personal' ? people.get(textOf(mailbox.owner)) : mailbox?.name
+        }
+        return records.map(({ user, group_id, mailbox }) => {
+            const who = people.get(textOf(user)) ?? groups.get(textOf(group_id))
+            if (!who) return null
+            return [who, mailboxName(textOf(mailbox))].filter(Boolean).join(': ')
+        })
+    },
+})
+
+auditCollection({ hooks }, 'mailproto/addresses', {
+    label: 'local_part',
+    typeName: 'Mail address',
+})

@@ -1,0 +1,116 @@
+// No hook of this package runs in the transaction of a delivery: a hook that fails there makes the server refuse the mail
+// with `451`. At the pin, that transaction (`store_copies` of `ferrobase-pkg-mailproto`) writes these collections:
+// `mailboxes` (the counters), `folders` (the first mail of a new mailbox), `threads`, `messages`, `states` and
+// `thread_states`. It also writes rows of `files` of core. So no `before` and no `beforeCommit` hook of this package can
+// be on one of them. A server test cannot make a hook of ours fail, so this test reads in the log which hooks of ours ran.
+import { newId } from '@ferrobase/client'
+import {
+    insert,
+    rows,
+    type SignedInClient,
+    settleJobs,
+    startCoreServer,
+    startWithJobs,
+    type TestServer,
+    testClients,
+    untilPasses,
+} from '@tinycld/core/server-test-helpers'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
+import { deliver } from '../tests/smtp'
+
+const log = serverLog()
+let mail: MailServer<TestServer>
+let clients: ReturnType<typeof testClients>
+let owner: SignedInClient
+
+beforeAll(async () => {
+    mail = await startMailServer(settings =>
+        log.capture(() => startWithJobs(() => startCoreServer('test', settings)), 'debug')
+    )
+    clients = testClients(mail.server)
+    owner = await clients.signIn('owner')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await mail?.stop()
+    log.remove()
+})
+
+/** Each `before` and `beforeCommit` hook of this package that ran, as its kind and collection. */
+const hooksIn = (text: string) =>
+    [...text.matchAll(/package="mail" kind="(before(?:_commit)?)" collection="([^"]+)"/g)].map(
+        ([, kind, collection]) => `${kind} ${collection}`
+    )
+
+const WRITTEN = ['folders', 'threads', 'messages', 'states', 'thread_states']
+
+test('a delivery runs no hook of this package in its transaction', async () => {
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const group = newId()
+    const mailbox = newId()
+    await insert(owner, 'user_groups', { id: group, name: 'crew' })
+    await insert(owner, 'group_members', { id: newId(), group_id: group, user: owner.id })
+    await insert(owner, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: 'new' })
+    await insert(owner, 'mailproto/members', {
+        id: newId(),
+        mailbox,
+        user: owner.id,
+        role: 'owner',
+    })
+    const address = (local_part: string, to: Record<string, string>) =>
+        insert(owner, 'mailproto/addresses', {
+            id: newId(),
+            local_part,
+            domain: String(domain?.id),
+            ...to,
+        })
+    await address('new', { mailbox })
+    const answer = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
+    expect(answer.status).toBe(200)
+    await address('crew', { group_id: group })
+    await settleJobs(mail.server)
+
+    // The log shows a hook of ours: the setup above ran the audit of a domain, a member or an address
+    expect(hooksIn(log.read())).toContain('before_commit mailproto/members')
+    const mark = log.read().length
+
+    const first = '<first@example.test>'
+    const from = 'ann@example.test'
+    // The second mail joins the thread of the first, and a junk mail goes to another folder
+    await deliver(mail.smtpPort, {
+        from,
+        to: 'new@example.test',
+        subject: 'One',
+        text: 'A text.',
+        headers: { 'Message-ID': first },
+    })
+    await deliver(mail.smtpPort, {
+        from,
+        to: 'new@example.test',
+        subject: 'Re: One',
+        text: 'A text.',
+        headers: { 'In-Reply-To': first, References: first },
+    })
+    await deliver(mail.smtpPort, { from, to: 'crew@example.test', subject: 'Two', text: 'A text.' })
+    await deliver(mail.smtpPort, {
+        from,
+        to: 'support@example.test',
+        subject: 'Three',
+        text: 'http://192.0.2.1/x',
+        headers: { From: `"boss@other.test" <${from}>`, Date: null, 'Message-ID': null },
+    })
+    await untilPasses(async () => {
+        const arrivals = await rows(owner, 'mail/arrivals')
+        expect(arrivals.filter(row => row.mailbox === mailbox)).toHaveLength(2)
+    })
+    await settleJobs(mail.server)
+
+    for (const collection of WRITTEN) {
+        const found = await rows(owner, `mailproto/${collection}`)
+        expect(found.length, collection).toBeGreaterThan(0)
+    }
+    expect(hooksIn(log.read().slice(mark))).toEqual([])
+})
