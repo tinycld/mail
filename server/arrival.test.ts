@@ -38,6 +38,8 @@ const message = {
     subject: 'Lunch',
     has_attachments: false,
     reasons: 'app_automatic',
+    direction: 'in',
+    verdict: 'junk',
     received_at: 1000,
     delivered_to: 'a1',
 }
@@ -65,6 +67,7 @@ test('the job writes one row, and a second run writes nothing', async () => {
             subject: 'Lunch',
             has_attachments: false,
             is_automatic: true,
+            verdict: 'junk',
             received_at: 1000,
             delivered_to: 'a1',
             delivered_address: 'support@example.test',
@@ -95,11 +98,30 @@ test('a message that is gone ends the job with no row and no error', async () =>
     expect(created).toEqual([])
 })
 
-test('a read that fails makes the job fail, and no row says "not automatic"', async () => {
-    const db = {
-        transaction: () => Promise.reject(new Error('storage')),
-    } as unknown as Parameters<typeof writeArrival>[0]
+test('a message that did not come in gives no row', async () => {
+    for (const direction of ['out', 'draft']) {
+        const { db, created } = fakeDb({ 'mailproto/messages': [{ ...message, direction }] })
+        await writeArrival(db, 'm1')
+        expect(created).toEqual([])
+    }
+})
+
+test('a read that fails makes the job fail, and the run after it writes the mark', async () => {
+    const all = tables()
+    let reads = 0
+    const { db, created } = fakeDb({
+        ...all,
+        get 'mailproto/messages'() {
+            reads += 1
+            if (reads === 1) throw new Error('storage')
+            return all['mailproto/messages']
+        },
+    })
+
     await expect(writeArrival(db, 'm1')).rejects.toThrow('storage')
+    expect(created).toEqual([])
+    await writeArrival(db, 'm1')
+    expect(created).toMatchObject([{ id: 'm1', is_automatic: true }])
 })
 
 test('the payload of the job has the id of the message and nothing else', async () => {
@@ -176,10 +198,17 @@ test('a run that is out of time says that rows are left', async () => {
 
 test('the rows of a deleted mailbox go in bounded parts, and a second run does no harm', async () => {
     const { db, batches, left } = fakeRows(250)
-    expect(await deleteMailboxArrivals(db, 'even', never)).toBe(false)
-    expect(await deleteMailboxArrivals(db, 'even', never)).toBe(false)
+    expect(await deleteMailboxArrivals(db, 'even', '', never)).toBeNull()
+    expect(await deleteMailboxArrivals(db, 'even', '', never)).toBeNull()
     expect(batches).toEqual([100, 25])
     expect(left()).toHaveLength(125)
+})
+
+// A new mailbox can get the id of the deleted one before the job runs
+test('the job of a mailbox keeps each row whose message is there', async () => {
+    const { db, left } = fakeRows(6, ['r0002'])
+    await deleteMailboxArrivals(db, 'even', '', never)
+    expect(left()).toEqual(['r0001', 'r0002', 'r0003', 'r0005'])
 })
 
 test('the rows whose message is gone go, also behind the first part', async () => {

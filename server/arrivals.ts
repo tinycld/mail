@@ -18,7 +18,8 @@ const arrivalSchema = z.object({ message: z.string() })
 jobs.define<{ message: string }>(
     ARRIVAL_JOB,
     ({ payload, db }) => writeArrival(db, arrivalSchema.parse(payload).message),
-    { attempts: 10 }
+    // A burst of mail cannot then take all places of the jobs of all packages
+    { attempts: 10, concurrency: 4 }
 )
 
 // A row has no relation to its mailbox or message (G212, see `schema.ts`), so jobs delete the rows that a delete
@@ -34,16 +35,22 @@ function budget() {
     return () => Date.now() >= end
 }
 
-const mailboxSchema = z.object({ mailbox: z.string().min(1) })
+// `after` is there when the job goes on where an earlier run stopped
+const mailboxSchema = z.object({ mailbox: z.string().min(1), after: z.string().optional() })
 
 hooks.after('mailproto/mailboxes', 'delete', async ({ record }) => {
     await jobs.enqueue(MAILBOX_JOB, { mailbox: record.id }, { key: `${MAILBOX_JOB}:${record.id}` })
 })
 
-jobs.define<{ mailbox: string }>(MAILBOX_JOB, async ({ payload, db }) => {
-    const { mailbox } = mailboxSchema.parse(payload)
-    if (await deleteMailboxArrivals(db, mailbox, budget())) {
-        await jobs.enqueue(MAILBOX_JOB, { mailbox }, { key: `${MAILBOX_JOB}.next:${mailbox}` })
+jobs.define<{ mailbox: string; after?: string }>(MAILBOX_JOB, async ({ payload, db }) => {
+    const { mailbox, after = '' } = mailboxSchema.parse(payload)
+    const next = await deleteMailboxArrivals(db, mailbox, after, budget())
+    if (next !== null) {
+        await jobs.enqueue(
+            MAILBOX_JOB,
+            { mailbox, after: next },
+            { key: `${MAILBOX_JOB}.next:${mailbox}` }
+        )
     }
 })
 

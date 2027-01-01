@@ -46,6 +46,8 @@ const arrivals = collection({
         received_at: date({ required: true }),
         delivered_to: text(),
         delivered_address: text(),
+        // Of the spam check: a later rule or notification must skip junk
+        verdict: text(),
     },
     indexes: [
         { fields: ['message'], unique: true },
@@ -56,12 +58,14 @@ const arrivals = collection({
         { fields: ['received_at'] },
     ],
     rules: {
-        // The message must be there: a row that a delete left behind is for no person, also not in a new mailbox that
-        // got the same id
+        // The message must be there, in the mailbox of the row: a row that a delete left behind is for no person, also not
+        // in a new mailbox that got the same id
         read: row =>
             and(
                 isMember(row.mailbox),
-                exists(messages, message => eq(message.id, row.message))
+                exists(messages, message =>
+                    and(eq(message.id, row.message), eq(message.mailbox, row.mailbox))
+                )
             ),
     },
 })

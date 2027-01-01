@@ -46,10 +46,13 @@ export async function writeArrival(db: Pick<AdminDb, 'transaction'>, id: string)
                 'reasons',
                 'received_at',
                 'delivered_to',
+                'direction',
+                'verdict',
             ],
         })
-        // A mail that came in has a thread: only a draft has none
-        if (message?.thread == null) return
+        // A mail that came in has a thread. An entry of `mailproto.delivered` for a message of another direction is no
+        // arrival
+        if (message?.direction !== 'in' || message.thread == null) return
         await tx.create(
             'mail/arrivals',
             {
@@ -62,6 +65,7 @@ export async function writeArrival(db: Pick<AdminDb, 'transaction'>, id: string)
                 subject: message.subject,
                 has_attachments: message.has_attachments,
                 is_automatic: wasMarked(message.reasons),
+                verdict: message.verdict,
                 received_at: message.received_at,
                 delivered_to: message.delivered_to,
                 delivered_address: await addressOf(tx, message.delivered_to),
@@ -79,14 +83,18 @@ type Rows = Pick<AdminDb, 'find' | 'batch'>
 const remove = (db: Rows, rows: readonly { id: string }[]) =>
     db.batch(rows.map(({ id }) => ({ delete: 'mail/arrivals', id })))
 
-/** Deletes the rows of `where` in parts. True when `isOver` stopped it and rows can be left. */
-async function deleteInParts(
+/** Deletes the rows that came before `before`, in parts. True when `isOver` stopped it and rows can be left. */
+export async function deleteOldArrivals(
     db: Rows,
-    where: { received_at: { _lt: number } } | { mailbox: { _eq: string } },
+    before: number,
     isOver: () => boolean
 ): Promise<boolean> {
     for (;;) {
-        const found = await db.find('mail/arrivals', { where, fields: [], limit: DELETE_PART })
+        const found = await db.find('mail/arrivals', {
+            where: { received_at: { _lt: before } },
+            fields: [],
+            limit: DELETE_PART,
+        })
         if (found.length === 0) return false
         await remove(db, found)
         if (found.length < DELETE_PART) return false
@@ -94,27 +102,21 @@ async function deleteInParts(
     }
 }
 
-/** Deletes the rows that came before `before`. True when rows can be left. */
-export const deleteOldArrivals = (db: Rows, before: number, isOver: () => boolean) =>
-    deleteInParts(db, { received_at: { _lt: before } }, isOver)
-
-/** Deletes the rows of a mailbox that is gone. True when rows can be left. */
-export const deleteMailboxArrivals = (db: Rows, mailbox: string, isOver: () => boolean) =>
-    deleteInParts(db, { mailbox: { _eq: mailbox } }, isOver)
-
 /**
- * Deletes the rows whose message is gone. It reads all rows in the order of their ids, which are the ids of their
- * messages. Gives null at the end, and the id to go on after when `isOver` stopped it.
+ * Deletes the rows whose message is gone, of one mailbox or of all. It reads the rows in the order of their ids, which are
+ * the ids of their messages. Gives null at the end, and the id to go on after when `isOver` stopped it.
  */
 export async function deleteOrphanArrivals(
     db: Rows,
     after: string,
-    isOver: () => boolean
+    isOver: () => boolean,
+    mailbox?: string
 ): Promise<string | null> {
+    const ofMailbox = mailbox === undefined ? {} : { mailbox: { _eq: mailbox } }
     let last = after
     for (;;) {
         const part = await db.find('mail/arrivals', {
-            where: { id: { _gt: last } },
+            where: { ...ofMailbox, id: { _gt: last } },
             orderBy: [{ field: 'id', direction: 'asc' }],
             fields: [],
             limit: DELETE_PART,
@@ -134,3 +136,14 @@ export async function deleteOrphanArrivals(
         if (isOver()) return last
     }
 }
+
+/**
+ * The same, for the rows of a mailbox that was deleted. Its delete took its messages. A new mailbox can have the id of it
+ * before this runs, so a row whose message is there stays.
+ */
+export const deleteMailboxArrivals = (
+    db: Rows,
+    mailbox: string,
+    after: string,
+    isOver: () => boolean
+) => deleteOrphanArrivals(db, after, isOver, mailbox)

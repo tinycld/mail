@@ -13,6 +13,7 @@ CREATE TABLE "mail_arrivals" (
     "received_at" INTEGER NOT NULL CONSTRAINT "ck_mail_arrivals_received_at" CHECK ("received_at" BETWEEN -8640000000000000 AND 8640000000000000),
     "subject" TEXT,
     "thread" TEXT NOT NULL,
+    "verdict" TEXT,
     "_version" INTEGER NOT NULL DEFAULT 1,
     "_seq" INTEGER NOT NULL DEFAULT 0
 ) STRICT;

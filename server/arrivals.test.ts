@@ -1,7 +1,6 @@
 // A mail comes in by SMTP and gets its row of `mail/arrivals`, with the mark of automatic mail.
-import { chmodSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { globSync } from 'node:fs'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type Connection, connect, newId, type Row } from '@ferrobase/client'
 import {
@@ -20,14 +19,14 @@ import {
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
 import { deliver, type Mail } from '../tests/smtp'
 
 // Every test mail has these marks, so that a search of the log finds any subject or sender
 const SUBJECT = 'SECRETSUBJECT'
 const SENDER = 'secret.sender@example.test'
 
-const directory = mkdtempSync(join(tmpdir(), 'tinycld-mail-arrivals-'))
-const log = join(directory, 'server.log')
+const log = serverLog()
 
 let mail: MailServer<TestServer>
 let clients: ReturnType<typeof testClients>
@@ -35,30 +34,6 @@ const connections: Connection[] = []
 /** A seeded member of the shared mailbox `support`. */
 let member: { id: string; connection: Connection }
 let owner: SignedInClient
-
-// The harness gives no log of a server, so the server is a script that writes it to a file
-async function startWithLogFile(settings: Record<string, string>) {
-    const before = process.env.FERROBASE_BIN
-    const temporary = process.env.TMPDIR
-    const real = before ?? resolve(import.meta.dirname, '../../../../ferrobase/ferrobase')
-    const program = join(directory, 'ferrobase')
-    writeFileSync(program, `#!/bin/sh\nexec "${real}" "$@" 2>>"${log}"\n`)
-    chmodSync(program, 0o755)
-    process.env.FERROBASE_BIN = program
-    try {
-        // The database of the server is then below `directory`, for the count of rows that no person reads
-        process.env.TMPDIR = directory
-        return await startWithJobs(() => startCoreServer('test', settings))
-    } catch (error) {
-        // The reason of a failed start is in the log only
-        throw new Error(`${String(error)}\n${readFileSync(log, 'utf8').slice(-4000)}`)
-    } finally {
-        if (temporary === undefined) delete process.env.TMPDIR
-        else process.env.TMPDIR = temporary
-        if (before === undefined) delete process.env.FERROBASE_BIN
-        else process.env.FERROBASE_BIN = before
-    }
-}
 
 async function signInSeeded() {
     const user = await mail.server.signInAs('user@tinycld.org')
@@ -69,7 +44,9 @@ async function signInSeeded() {
 }
 
 beforeAll(async () => {
-    mail = await startMailServer(startWithLogFile)
+    mail = await startMailServer(settings =>
+        log.capture(() => startWithJobs(() => startCoreServer('test', settings)))
+    )
     clients = testClients(mail.server)
     member = await signInSeeded()
     owner = await clients.signIn('owner')
@@ -79,7 +56,7 @@ afterAll(async () => {
     clients?.close()
     for (const connection of connections) connection.close()
     await mail?.stop()
-    rmSync(directory, { recursive: true, force: true })
+    log.remove()
 })
 
 let sent = 0
@@ -200,6 +177,7 @@ test('a junk mail gets a row, and stays junk', async () => {
     })
     const [arrival] = await arrived(subject)
     expect(arrival.is_automatic).toBe(false)
+    expect(arrival.verdict).toBe('junk')
     expect(await storedMessage(arrival)).toMatchObject({ verdict: 'junk', folder: 'junk' })
 })
 
@@ -264,13 +242,24 @@ describe('who reads and writes an arrival', () => {
             people[name] = await clients.signIn('member')
         }
         people.guest = await clients.signIn('guest')
+        people.guestInGroup = await clients.signIn('guest')
+        people.deleted = await clients.signIn('member')
         await insert(owner, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: 'rules' })
         for (const role of roles) {
             memberRows[role] = await addMember({ user: people[role].id }, role)
         }
         memberRows.left = await addMember({ user: people.left.id }, 'member')
         memberRows.guest = await addMember({ user: people.guest.id }, 'member')
-        await addMember({ group_id: await group(people.grouped.id) }, 'member')
+        memberRows.deleted = await addMember({ user: people.deleted.id }, 'member')
+        const crew = await group(people.grouped.id)
+        await addMember({ group_id: crew }, 'member')
+        // No client can put a guest in a group. A row of a person who became a guest can still be there for a time, so
+        // the test writes it into the database
+        inDatabase(database =>
+            database
+                .prepare('INSERT INTO group_members (id, group_id, user) VALUES (?, ?, ?)')
+                .run(newId(), crew, people.guestInGroup.id)
+        )
         await insert(owner, 'mailproto/addresses', {
             id: newId(),
             local_part: 'rules',
@@ -294,9 +283,85 @@ describe('who reads and writes an arrival', () => {
         expect(await seen(name)).toEqual([expect.objectContaining({ id })])
     })
 
-    test.each(['outside', 'guest'])('%s does not read it', async name => {
+    test.each(['outside', 'guest', 'guestInGroup'])('%s does not read it', async name => {
         await theArrival()
         expect(await seen(name)).toEqual([])
+    })
+
+    // The queries of a list that is not the plain one: a filter, an order and a count
+    const byMailbox = { eq: [{ field: 'mailbox' }, { value: mailbox }] } as const
+    const listed = ({ connection }: SignedInClient) =>
+        new Promise<Row[]>((resolve, reject) => {
+            const end = connection.subscribe(
+                'mail/arrivals',
+                {
+                    where: byMailbox,
+                    orderBy: [{ field: 'received_at', direction: 'desc', nulls: 'last' }],
+                    limit: 50,
+                },
+                {
+                    onSnapshot(found) {
+                        resolve(found)
+                        queueMicrotask(() => end())
+                    },
+                    onDelta() {},
+                    onInsert() {},
+                    onUpdate() {},
+                    onDelete() {},
+                    onError: reject,
+                }
+            )
+        })
+    const counted = ({ connection }: SignedInClient) =>
+        new Promise<number>((resolve, reject) => {
+            const end = connection.aggregate(
+                'mail/arrivals',
+                { where: byMailbox, groupBy: [], measures: [{ fn: 'count', as: 'count' }] },
+                {
+                    onSnapshot(groups) {
+                        resolve(groups.reduce((sum, { values }) => sum + Number(values.count), 0))
+                        queueMicrotask(() => end())
+                    },
+                    onChange() {},
+                    onError: reject,
+                }
+            )
+        })
+
+    test('a filter, an order and a count give a member the row, and another person nothing', async () => {
+        const { id } = await theArrival()
+        expect(await listed(people.member)).toEqual([expect.objectContaining({ id })])
+        expect(await counted(people.member)).toBe(1)
+        expect(await listed(people.outside)).toEqual([])
+        expect(await counted(people.outside)).toBe(0)
+    })
+
+    // The row of the member stays after the delete, so the user must have no session with which to read
+    test('a deleted user reads nothing', async () => {
+        const { id } = await theArrival()
+        expect(await seen('deleted')).toEqual([expect.objectContaining({ id })])
+        const deleted = people.deleted
+        // The end of the session is an error of an open connection
+        deleted.connection.close()
+
+        const answer = await owner.fetch(`/api/auth/admin/users/${deleted.id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+        })
+
+        expect(answer.ok, await answer.text()).toBe(true)
+        expect((await deleted.fetch('/api/auth/me')).status).toBe(401)
+    })
+
+    // A row that says another mailbox than its message does: only the members of the mailbox of the message can be right
+    test('a row is not read when its message is in another mailbox', async () => {
+        const [other] = await arrived(await send())
+        inDatabase(database =>
+            database
+                .prepare('UPDATE mail_arrivals SET mailbox = ? WHERE id = ?')
+                .run(mailbox, String(other.id))
+        )
+        expect((await seen('member')).map(row => row.id)).not.toContain(other.id)
     })
 
     test('an owner of the organization who is no member does not read it', async () => {
@@ -328,6 +393,54 @@ describe('who reads and writes an arrival', () => {
     })
 })
 
+// The design: an owner or admin of the organization manages each mailbox, also a personal one
+test('an admin can add themself to a personal mailbox, and the audit log names the person and the mailbox', async () => {
+    const holder = await clients.signIn('member')
+    const admin = await clients.signIn('admin')
+    for (const [{ id }, name] of [
+        [holder, 'Holly'],
+        [admin, 'Ada'],
+    ] as const) {
+        const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name }),
+        })
+        expect(answer.status).toBe(200)
+    }
+    await reconcile()
+    const mailboxes = await rows(holder, 'mailproto/mailboxes')
+    const personal = mailboxes.find(row => row.owner === holder.id)
+    const mailbox = String(personal?.id)
+    await insert(owner, 'mailproto/addresses', {
+        id: newId(),
+        local_part: 'holly',
+        domain: await domainId(),
+        mailbox,
+    })
+    const subject = await send({ to: 'holly@example.test' })
+    const [arrival] = await arrived(subject, holder)
+    expect(await arrivalsOf(admin, subject)).toEqual([])
+
+    const row = newId()
+    await insert(admin, 'mailproto/members', {
+        id: row,
+        mailbox,
+        user: admin.id,
+        role: 'reader',
+    })
+
+    await untilPasses(async () => {
+        expect(await arrivalsOf(admin, subject)).toMatchObject([{ id: arrival.id }])
+    })
+    const entries = (await rows(owner, 'core/audit_logs')).filter(
+        entry => entry.resource_id === row
+    )
+    expect(entries).toMatchObject([
+        { actor: admin.id, verb: 'created', resource_label: `Ada: ${personal?.name || 'Holly'}` },
+    ])
+})
+
 // Last: they move the clock, and read the whole log
 test('a row older than 30 days goes', async () => {
     const day = 24 * 60 * 60 * 1000
@@ -351,7 +464,7 @@ test('a row older than 30 days goes', async () => {
 
 /** Opens the database file of the server. It passes each rule, so it sees the rows that no person reads. */
 function inDatabase<T>(run: (database: DatabaseSync) => T): T {
-    const [path] = globSync(join(directory, 'tinycld-jobs-*/*/db/data.sqlite'))
+    const [path] = globSync(join(log.directory, 'tinycld-jobs-*/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
     try {
         database.exec('PRAGMA busy_timeout = 20000')
@@ -441,7 +554,7 @@ describe('the rows of a deleted mailbox', () => {
 })
 
 test('the log of the server has no subject and no sender of a mail', () => {
-    const text = readFileSync(log, 'utf8')
+    const text = log.read()
     // The log is there
     expect(text).toContain('INFO')
     expect(text).not.toContain(SUBJECT)
