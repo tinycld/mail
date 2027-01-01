@@ -1,0 +1,48 @@
+import { openList } from '../lib/mail-href'
+import { type MailParams, type MailView, type ViewFolder, viewFromParams } from '../lib/thread-view'
+import { useMailboxes } from './use-mailboxes'
+
+const TITLES: Record<ViewFolder, string> = {
+    inbox: 'Inbox',
+    starred: 'Starred',
+    sent: 'Sent',
+    drafts: 'Drafts',
+    all: 'All Mail',
+    junk: 'Spam',
+    trash: 'Trash',
+    archive: 'Archive',
+}
+
+const titleOf = (view: MailView | null) => {
+    if (!view) return 'Mail'
+    return view.isAllInboxes ? 'All Inboxes' : TITLES[view.folder]
+}
+
+/** What the list page shows for its address. */
+export function useMailPage(params: MailParams) {
+    const mailboxes = useMailboxes()
+    const { own, list, isReady, isError, retry } = mailboxes
+    const view = isReady ? viewFromParams(params, { own, all: list.map(box => box.id) }) : null
+    const title = titleOf(view)
+    const labels = new Map(list.map(box => [box.id, box.label]))
+    const shown = view && !view.isAllInboxes ? view.mailboxes[0] : undefined
+    return {
+        view,
+        isReady,
+        isError,
+        retry,
+        title,
+        leaf: view ? title : undefined,
+        mailboxName: list.length > 1 && shown ? (labels.get(shown) ?? null) : null,
+        mailboxOf: (id: string) => (view?.isAllInboxes ? (labels.get(id) ?? null) : null),
+        emptyText: view?.isUnreadOnly ? 'No unread mail' : `No mail in ${title}`,
+        unread:
+            view && view.folder !== 'drafts'
+                ? {
+                      isOn: view.isUnreadOnly,
+                      toggle: () =>
+                          openList({ ...params, unread: view.isUnreadOnly ? undefined : '1' }),
+                  }
+                : null,
+    }
+}

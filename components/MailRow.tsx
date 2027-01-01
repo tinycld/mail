@@ -1,0 +1,76 @@
+import { useTouchTarget } from '@tinycld/core/client/lib/use-touch-target'
+import { formatRelativeDate } from '@tinycld/core/shared/lib/format-utils'
+import { Pressable, Text, View } from 'react-native'
+import { AttachmentMark, StarMark, UnreadMark } from './RowMarks'
+
+export interface MailRowProps {
+    who: string
+    subject: string
+    snippet: string
+    receivedAt: number
+    isUnread: boolean
+    isStarred: boolean
+    hasAttachments: boolean
+    /** The number of messages of the thread, shown when it is more than one. */
+    messages: number
+    /** The mailbox, in a list of more than one. */
+    mailbox: string | null
+    onPress: () => void
+}
+
+export function MailRow(row: MailRowProps) {
+    const touchTarget = useTouchTarget()
+    const weight = row.isUnread ? 'font-bold' : ''
+    return (
+        <Pressable
+            testID="mail-row"
+            accessibilityRole="button"
+            onPress={row.onPress}
+            className={`flex-row items-center gap-2 border-b border-border px-3 py-2 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring ${row.isUnread ? 'bg-unread-background' : ''} ${touchTarget}`}
+        >
+            <UnreadMark isVisible={row.isUnread} />
+            <View className="min-w-0 flex-1 md:flex-row md:items-center md:gap-3">
+                <View className="min-w-0 flex-row items-center gap-1 md:w-48">
+                    <Text numberOfLines={1} className={`shrink text-sm text-foreground ${weight}`}>
+                        {row.who}
+                    </Text>
+                    <Count messages={row.messages} />
+                </View>
+                <View className="min-w-0 flex-1 md:flex-row md:items-center md:gap-2">
+                    <Text numberOfLines={1} className={`shrink text-sm text-foreground ${weight}`}>
+                        {row.subject || '(no subject)'}
+                    </Text>
+                    <Text
+                        numberOfLines={1}
+                        className="min-w-0 flex-1 text-sm text-muted-foreground"
+                    >
+                        {row.snippet}
+                    </Text>
+                </View>
+            </View>
+            <MailboxChip name={row.mailbox} />
+            <StarMark isVisible={row.isStarred} />
+            <AttachmentMark isVisible={row.hasAttachments} />
+            <Text className="text-xs text-muted-foreground">
+                {formatRelativeDate(row.receivedAt)}
+            </Text>
+        </Pressable>
+    )
+}
+
+function Count({ messages }: { messages: number }) {
+    if (messages < 2) return null
+    return <Text className="text-xs text-muted-foreground">{messages}</Text>
+}
+
+function MailboxChip({ name }: { name: string | null }) {
+    if (name === null) return null
+    return (
+        <Text
+            numberOfLines={1}
+            className="max-w-24 rounded border border-border px-1.5 text-xs text-muted-foreground"
+        >
+            {name}
+        </Text>
+    )
+}
