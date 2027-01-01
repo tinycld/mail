@@ -83,3 +83,11 @@ export async function change(
         ops: [{ op: 'update', collection: 'mailproto/states', id: state.id, set }],
     })
 }
+
+/** True when the one message of the thread with this subject is read. */
+export async function isRead(server: TestServer, person: NewMember, subject: string) {
+    const auth = await signInOnDevice(server, person)
+    const thread = await firstRow(auth, 'mailproto/threads', { subject: subject.toLowerCase() })
+    const state = await firstRow(auth, 'mailproto/states', { thread: thread.id })
+    return state.seen === true
+}

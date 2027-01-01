@@ -6,18 +6,26 @@
 // loses the mailbox loses the notification.
 // MAIL IS PRIVATE: no log line and no error here has a text, a subject or an address, and the payload of a job of this
 // package has ids only. The job of core that delivers a notification of one mail has its sender and subject.
-import { can, type Db, hooks, jobs, log, newId, push, type Tx } from 'ferrobase:server'
+import { can, cron, type Db, hooks, jobs, log, newId, push, type Tx } from 'ferrobase:server'
 import { isKnownAddress } from '@tinycld/core/server/addressbook'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
-import { LOST_JOB, type LostJob, lostJob, mayLose, withdrawLost } from './notify-lost'
+import {
+    LOST_JOB,
+    type LostJob,
+    lostJob,
+    mayLose,
+    removeOrphans,
+    withdrawLost,
+} from './notify-lost'
 import { isBadMail, isNewMail, messagesFor, type NewMessage, noticeOf } from './notify-select'
 
 const TYPE = 'mail_new_message'
 const WINDOW_JOB = 'mail-notify-window'
 const IMPORTANT_JOB = 'mail-notify-known-senders'
+const ORPHAN_JOB = 'mail-notify-orphans'
 const WINDOW_MS = 2 * 60 * 1000
 // The most values of one list of a filter
 const PAGE = 100
@@ -376,6 +384,9 @@ jobs.define<LostJob>(LOST_JOB, async ({ payload, db }) => {
                         setUsers: async (id, users) => {
                             await tx.update('mail/notices', id, { users }, { record: false })
                         },
+                        remove: async id => {
+                            await tx.delete('mail/notices', id)
+                        },
                         enqueue: (next, key) => jobs.enqueue(LOST_JOB, next, { key }),
                     })
                 ),
@@ -397,15 +408,6 @@ hooks.after('mailproto/members', 'update', async ({ old, record }) => {
     if (mayLose(old, record)) await checkAccess(old.mailbox)
 })
 
-hooks.after('mailproto/mailboxes', 'delete', async ({ record, db }) => {
-    const row = await db.get('mail/notices', record.id, { fields: [] })
-    if (row === null) return
-    await db.transaction(async tx => {
-        await withdrawNotifications({ collection: 'mailproto/mailboxes', id: record.id })
-        await tx.delete('mail/notices', record.id)
-    })
-})
-
 hooks.after('group_members', 'delete', async ({ record, db }) => {
     const members = await allRows(after =>
         db.find('mailproto/members', {
@@ -418,14 +420,46 @@ hooks.after('group_members', 'delete', async ({ record, db }) => {
     for (const { mailbox } of members) await checkAccess(mailbox)
 })
 
-// Also each message of a deleted mailbox
-hooks.after('mailproto/messages', 'delete', async ({ record, db }) => {
-    const row = await db.get('mail/notices', record.id, { fields: ['sent'] })
-    if (row === null) return
-    await db.transaction(async tx => {
-        if (row.sent) {
-            await withdrawNotifications({ collection: 'mailproto/messages', id: record.id })
-        }
-        await tx.delete('mail/notices', record.id)
-    })
+// A deleted mailbox loses its members first, so the job of a lost mailbox takes its notifications. This daily pass takes
+// those of a message that is gone
+const orphanSchema = z.object({ after: z.string().optional() }).nullable()
+
+jobs.define<{ after?: string } | null>(ORPHAN_JOB, async ({ payload, db }) => {
+    await removeOrphans(
+        {
+            rows: async (after, most) =>
+                await db.find('mail/notices', {
+                    where: { sent: { _eq: true }, id: { _gt: after } },
+                    orderBy: byId,
+                    fields: ['mailbox'],
+                    limit: most,
+                }),
+            found: async (collection, ids) => {
+                const name =
+                    collection === 'mailproto/mailboxes'
+                        ? 'mailproto/mailboxes'
+                        : 'mailproto/messages'
+                const rows = await db.find(name, {
+                    where: { id: { _in: ids } },
+                    fields: [],
+                    limit: ids.length,
+                })
+                return new Set(rows.map(({ id }) => id))
+            },
+            transaction: run =>
+                db.transaction(tx =>
+                    run({
+                        withdraw: withdrawNotifications,
+                        remove: async id => {
+                            await tx.delete('mail/notices', id)
+                        },
+                        goOn: after =>
+                            jobs.enqueue(ORPHAN_JOB, { after }, { key: `${ORPHAN_JOB}.next` }),
+                    })
+                ),
+        },
+        orphanSchema.parse(payload)?.after ?? ''
+    )
 })
+
+cron.schedule(ORPHAN_JOB, '50 3 * * *', ORPHAN_JOB)

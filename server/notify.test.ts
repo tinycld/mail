@@ -400,9 +400,21 @@ test('a message that goes for good takes its notification and its row', async ()
     await owner.connection.call('mail.deleteMailbox', { mailbox: team.mailbox, name })
 
     await mail.server.jobs.drain({ withinMs: 60_000 })
-    // The row goes only in the hook of the delete of the message
+    // The delete takes the members first, and the job of a lost mailbox takes the row
     await untilPasses(() => expect(noticeRows(message)).toBe(0))
     expect(await subjectsTo(reader)).toEqual([])
+})
+
+test('the daily pass keeps the notification of a mail that is there', async () => {
+    const reader = await person()
+    const subject = await send(reader)
+    await arrived(reader, subject)
+    await endWindows()
+    const { message } = await stateOf(reader, subject)
+    await mail.server.cron.run('mail', 'mail-notify-orphans')
+    await mail.server.jobs.idle()
+    expect(await subjectsTo(reader)).toEqual([subject])
+    expect(noticeRows(message)).toBe(1)
 })
 
 test('known senders only: with no address book, each sender is known', async () => {

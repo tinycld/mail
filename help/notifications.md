@@ -12,11 +12,13 @@ New mail gives a notification in the notification list, and a push to your phone
 The app waits 2 minutes after the first new mail of a mailbox. Then it sends one notification for that mailbox:
 
 - One mail shows its sender and its subject. Open the notification to read the mail.
-- More mails show their number and the newest sender. Open the notification to see the inbox.
+- More mails show their number and the name of the mailbox. Open the notification to see the inbox.
 
 A mail gives no notification when, in those 2 minutes, a person reads it or moves it out of the inbox. It also gives none when it is junk, or when you sent it.
 
 The sender and the subject can show on a locked phone. The settings of your phone control this.
+
+When the delivery of a notification fails, the server keeps its sender and subject for 7 days, also after the message is deleted.
 
 ## Switch notifications of new mail off
 

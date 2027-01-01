@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { isBadMail, isNewMail, messagesFor, type NewMessage, noticeOf, type Person } from './notify-select'
+import {
+    isBadMail,
+    isNewMail,
+    messagesFor,
+    type NewMessage,
+    noticeOf,
+    type Person,
+} from './notify-select'
 
 const message = (id: string, from: string, receivedAt: number): NewMessage => ({
     id,

@@ -1,7 +1,14 @@
 // The chain of jobs that takes the notifications of a mailbox from the people who lost it. 401 rows need 401 windows on a
 // server, so the rows and the queue of jobs are in memory here. The queue drops a job whose key waits, as Ferrobase does.
 import { describe, expect, test } from 'vitest'
-import { type LostJob, type LostStore, lostJob, mayLose, withdrawLost } from './notify-lost'
+import {
+    type LostJob,
+    type LostStore,
+    lostJob,
+    mayLose,
+    removeOrphans,
+    withdrawLost,
+} from './notify-lost'
 
 const MAILBOX = 'box'
 const ids = Array.from({ length: 401 }, (_, at) => `m${String(at).padStart(4, '0')}`)
@@ -17,7 +24,7 @@ function world() {
     const store: LostStore = {
         rows: async (after, most) =>
             ids
-                .filter(id => id > after)
+                .filter(id => id > after && users.has(id))
                 .slice(0, most)
                 .map(id => ({ id, users: users.get(id) ?? [] })),
         readers: async () => new Set(readers),
@@ -28,6 +35,9 @@ function world() {
                 },
                 setUsers: async (id, kept) => {
                     users.set(id, kept)
+                },
+                remove: async id => {
+                    users.delete(id)
                 },
                 enqueue,
             }),
@@ -79,6 +89,7 @@ test('the row of a notification of many mails is of the mailbox', async () => {
                         found.push(`${record.collection}:${record.id}`)
                     },
                     setUsers: async () => {},
+                    remove: async () => {},
                     enqueue: async () => {},
                 }),
         }
@@ -86,4 +97,45 @@ test('the row of a notification of many mails is of the mailbox', async () => {
         return { withdrawn: found }
     })()
     expect(withdrawn).toEqual([`mailproto/mailboxes:${MAILBOX}`])
+})
+
+test('a row that nobody is left in goes', async () => {
+    const { users, remove, waiting, runAt } = world()
+    for (const user of ['stays', 'first', 'second']) await remove(user)
+    while (waiting.length > 0) await runAt(0)
+    expect(users.size).toBe(0)
+})
+
+// No function deletes one message for good while its mailbox stays, so the daily pass is tested here
+test('the daily pass takes the notification and the row of a record that is gone', async () => {
+    const rows = [
+        { id: 'gone', mailbox: MAILBOX },
+        { id: 'here', mailbox: MAILBOX },
+        { id: 'oldbox', mailbox: 'oldbox' },
+    ]
+    const taken: string[] = []
+    await removeOrphans(
+        {
+            rows: async after => rows.filter(row => row.id > after),
+            found: async (collection, ids) =>
+                new Set(ids.filter(id => collection === 'mailproto/messages' && id === 'here')),
+            transaction: run =>
+                run({
+                    withdraw: async record => {
+                        taken.push(`${record.collection}:${record.id}`)
+                    },
+                    remove: async id => {
+                        taken.push(`row:${id}`)
+                    },
+                    goOn: async () => {},
+                }),
+        },
+        ''
+    )
+    expect(taken).toEqual([
+        'mailproto/messages:gone',
+        'row:gone',
+        'mailproto/mailboxes:oldbox',
+        'row:oldbox',
+    ])
 })

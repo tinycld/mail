@@ -10,9 +10,12 @@ export interface LostJob {
     after?: string
 }
 
+type RecordRef = { collection: string; id: string }
+
 interface LostTx {
-    withdraw(record: { collection: string; id: string }, users: string[]): Promise<void>
+    withdraw(record: RecordRef, users: string[]): Promise<void>
     setUsers(id: string, users: string[]): Promise<void>
+    remove(id: string): Promise<void>
     enqueue(job: LostJob, key: string): Promise<unknown>
 }
 
@@ -50,15 +53,54 @@ export async function withdrawLost(store: LostStore, { mailbox, after = '' }: Lo
             const lost = users.filter(user => !readers.has(user))
             if (lost.length === 0) continue
             await tx.withdraw(recordOf(id, mailbox), lost)
-            await tx.setUsers(
-                id,
-                users.filter(user => readers.has(user))
-            )
+            const kept = users.filter(user => readers.has(user))
+            if (kept.length === 0) await tx.remove(id)
+            else await tx.setUsers(id, kept)
         }
         if (rows.length === MOST_LOST) {
             const next = rows[rows.length - 1].id
             // With the place: the part of one person must not take the place of the part of another one
             await tx.enqueue({ mailbox, after: next }, `${LOST_JOB}.next:${mailbox}:${next}`)
         }
+    })
+}
+
+/** The most rows of one part of the daily pass. */
+const MOST_CHECKED = 100
+
+export interface OrphanStore {
+    /** The rows of the notifications that were sent, after this id, in the order of the ids. */
+    rows(after: string, most: number): Promise<{ id: string; mailbox: string }[]>
+    /** The ids of these records that are there. */
+    found(collection: string, ids: string[]): Promise<ReadonlySet<string>>
+    transaction(
+        run: (tx: {
+            withdraw(record: RecordRef): Promise<void>
+            remove(id: string): Promise<void>
+            goOn(after: string): Promise<unknown>
+        }) => Promise<void>
+    ): Promise<void>
+}
+
+/**
+ * Takes the notification and the row of a record that is gone. Once a day, and not in a hook of each delete: such a hook
+ * made the delete of a mailbox 3 times as long.
+ */
+export async function removeOrphans(store: OrphanStore, after: string) {
+    const rows = await store.rows(after, MOST_CHECKED)
+    if (rows.length === 0) return
+    const records = rows.map(({ id, mailbox }) => recordOf(id, mailbox))
+    const there = new Set<string>()
+    for (const collection of new Set(records.map(record => record.collection))) {
+        const ids = records.flatMap(each => (each.collection === collection ? [each.id] : []))
+        for (const id of await store.found(collection, ids)) there.add(id)
+    }
+    await store.transaction(async tx => {
+        for (const record of records) {
+            if (there.has(record.id)) continue
+            await tx.withdraw(record)
+            await tx.remove(record.id)
+        }
+        if (rows.length === MOST_CHECKED) await tx.goOn(rows[rows.length - 1].id)
     })
 }

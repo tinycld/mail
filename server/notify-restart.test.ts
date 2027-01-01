@@ -1,6 +1,6 @@
 // A stop of the server inside the window: the job that ends it stays, with its time. A test server keeps no data over a
-// stop, so this one is `ferrobase serve` on a data directory of the test. Its clock is the real one, so no run of the job
-// is waited for: Ferrobase runs a waiting job at its time.
+// stop, so this one is `ferrobase serve` on a data directory of the test. Its clock is the real one, so the test waits the
+// 2 minutes of the window.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -164,5 +164,15 @@ test('the window of a notification stays over a stop of the server', async () =>
     const second = await serve()
     expect(windows()).toEqual([before])
     expect(read('SELECT id FROM mail_notices WHERE sent = 0')).toHaveLength(1)
+    const notices = () =>
+        read(`SELECT title FROM core_notifications WHERE type = 'mail_new_message'`)
+    await untilPasses(() => expect(notices()).toHaveLength(1))
     await second.stop()
-}, 60_000)
+
+    // One time: a further start has no job of it left, and makes no second one
+    const third = await serve()
+    await untilPasses(() => expect(windows()).toEqual([]))
+    expect(notices()).toEqual([{ title: 'New mail from sender@example.test' }])
+    await third.stop()
+    // The window of 2 minutes passes in real time: no clock of `serve` moves
+}, 180_000)

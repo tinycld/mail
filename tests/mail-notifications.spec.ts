@@ -9,9 +9,10 @@ import {
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, withMailbox } from './mail-box'
+import { isRead, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { heading } from './mail-page'
+import { button, heading } from './mail-page'
+import { deliver } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
@@ -41,25 +42,57 @@ async function opensTheMail(
 ) {
     const person = await withMailbox(server, await newMember())
     await signIn(page, person)
-    await mail(server, person.address, 'Lunch on Friday')
+    const first = `<lunch-${person.id}@example.test>`
+    await deliverToPerson(server, person.address, 'Lunch on Friday', { 'Message-ID': first })
     await endWindow(server)
 
-    const bell = page.getByTestId('notification-bell')
+    const notices = page.getByTestId('notification-row')
+    await expectUnread(page, isPhone)
+    await expect(notices).toContainText('New mail from writer@example.test')
+    await expect(notices).toContainText('Lunch on Friday')
+    await notices.click()
+    await expect(heading(page, 'Lunch on Friday')).toBeVisible()
+    // The card of the message is open
+    await expect(page.getByText('Download original message')).toHaveCount(1)
+    // The page marks it after a short time on the screen, and not when the person leaves before
+    await expect.poll(() => isRead(server, person, 'Lunch on Friday')).toBe(true)
+    await button(page, 'Back').click()
+
+    await deliverToPerson(server, person.address, 'Re: Lunch on Friday', {
+        'In-Reply-To': first,
+        References: first,
+    })
+    await endWindow(server)
+
+    // The first message is read and not the newest of its thread, so only the link of its notification opens it
+    await expectUnread(page, isPhone)
+    await notices.filter({ has: page.getByText('Lunch on Friday', { exact: true }) }).click()
+    await expect(heading(page, 'Lunch on Friday')).toBeVisible()
+    await expect(page.getByText('Download original message')).toHaveCount(2)
+}
+
+async function deliverToPerson(
+    server: Server,
+    to: string,
+    subject: string,
+    headers: Record<string, string>
+) {
+    const port = server.listeners['mailproto.smtp']?.port
+    if (port === undefined) throw new Error('the server has no SMTP listener')
+    await deliver(port, { from: 'writer@example.test', to, subject, text: 'Hello.', headers })
+}
+
+/** Opens the list of notifications, which has one unread. */
+async function expectUnread(page: Page, isPhone: boolean) {
     if (isPhone) {
         await expect(page.getByTestId('nav-more')).toHaveAccessibleName(
             'More (1 unread notification)'
         )
         await openUserMenu(page)
     }
+    const bell = page.getByTestId('notification-bell')
     await expect(bell).toHaveAccessibleName('Notifications (1 unread)')
     await bell.click()
-    const notice = page.getByTestId('notification-row')
-    await expect(notice).toContainText('New mail from writer@example.test')
-    await expect(notice).toContainText('Lunch on Friday')
-    await notice.click()
-    await expect(heading(page, 'Lunch on Friday')).toBeVisible()
-    // The card of the message is open
-    await expect(page.getByRole('article')).toContainText('Download original message')
 }
 
 test('new mail gives a notification that opens the mail', async ({ page, server, newMember }) => {
