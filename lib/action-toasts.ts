@@ -56,8 +56,9 @@ function offer(toast: Omit<Toast, 'id' | 'action'>, label: string, press: () => 
     return take
 }
 
-export const offerUndo = (title: string, undo: () => boolean) =>
-    offer({ title, variant: 'success', duration: UNDO_MS }, 'Undo', undo)
+/** `besideRetry`: the Undo of a stopped action stays as long as its "Try again". */
+export const offerUndo = (title: string, undo: () => boolean, besideRetry = false) =>
+    offer({ title, variant: 'success', duration: besideRetry ? RETRY_MS : UNDO_MS }, 'Undo', undo)
 
 export const offerRetry = (title: string, retry: () => boolean) =>
     offer({ title, variant: 'error', duration: RETRY_MS }, 'Try again', retry)

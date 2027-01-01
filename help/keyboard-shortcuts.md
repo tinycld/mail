@@ -7,7 +7,7 @@ order: 140
 
 ## Jumping to Mail
 
-From anywhere in the app, press **t** then **m** to jump to Mail. (The single-key shortcut **m** also works once you're inside the package.)
+From anywhere in the app, press **t** then **m** to jump to Mail.
 
 ## In the list
 

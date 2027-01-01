@@ -39,6 +39,8 @@ Press **Undo** in the message at the bottom. Each message goes back to the folde
 
 An action on more than 900 messages runs in steps, and a message shows the count. You can go on while it runs. If a step fails, the message says how many changed, and **Try again** does the rest. A single conversation with more than 900 messages cannot be changed here.
 
+If the connection is lost while a change is sent, the app cannot know if it was stored. The message then says that those conversations may have changed. **Undo** puts back each one that did change.
+
 If you close the app or lose the connection during such an action, the steps that are done stay, and the app does not do the rest later.
 
 ## Who can act

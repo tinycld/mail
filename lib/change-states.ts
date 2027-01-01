@@ -4,7 +4,6 @@
 
 import type { Connection, FerrobaseCollection } from '@ferrobase/client'
 import { createLiveQueryCollection, inArray } from '@tanstack/db'
-import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import type mailproto from '../shared/mailproto'
 import { MOST_STATES_IN_A_WRITE } from '../shared/write-limits'
 import { MOST_IN_LIST } from './list-scope'
@@ -27,18 +26,31 @@ export class Refused extends Error {}
 /** A large action is on its way. */
 export class Busy extends Error {}
 
-/** A part of a large action failed, or the connection was lost between two parts. */
+/**
+ * A part of a large action failed, or the connection was lost between two parts. Also a small action whose write got no
+ * answer.
+ */
 export class Stopped extends Error {
     constructor(
         readonly written: RowChange[],
         readonly total: number,
-        /** The threads of the parts that were not written. */
+        /** The threads of the parts that did not end. */
         readonly rest: string[],
-        cause?: unknown
+        cause?: unknown,
+        /** Sent with no answer: the server can have stored them. */
+        readonly maybe: RowChange[] = [],
+        /** The ids of the rows that did not change. */
+        readonly notRun: string[] = []
     ) {
         super('the action stopped', { cause })
     }
 }
+
+// `closed`: the connection closed before the answer. `offline` is not here: such a write was never sent
+const NO_ANSWER = ['unknown_outcome', 'closed']
+
+const hasNoAnswer = (error: unknown) =>
+    NO_ANSWER.includes((error as { code?: string } | undefined)?.code ?? '')
 
 export interface Runs {
     mustWait: (threads: readonly string[], isLarge: boolean) => boolean
@@ -52,6 +64,7 @@ export interface Writer {
     runs: Runs
     /** Called for a large action only: before its first part and after each part. */
     progress: (done: number, total: number) => void
+    write: (states: States, changes: RowChange[]) => Promise<void>
 }
 
 interface Held {
@@ -145,31 +158,6 @@ async function planned(states: States, { threads, plan }: Change) {
     return { changes, release }
 }
 
-/** One update for the rows that get the same values: one for each row is slow for many rows. */
-async function write(states: States, changes: RowChange[]) {
-    if (changes.length === 0) return
-    const alike = new Map<string, RowChange[]>()
-    for (const change of changes) {
-        const key = JSON.stringify(change.set)
-        const group = alike.get(key)
-        if (group) group.push(change)
-        else alike.set(key, [change])
-    }
-    await performMutations(function* () {
-        yield atomic(() => {
-            for (const group of alike.values()) {
-                const set = group[0].set
-                states.update(
-                    group.map(change => change.id),
-                    drafts => {
-                        for (const draft of drafts) Object.assign(draft, set)
-                    }
-                )
-            }
-        })
-    })
-}
-
 /**
  * Each part is planned again from the rows of that moment, for the rows of the start only: a row that a person changed
  * since then is left, and mail that came in since then is not in the action.
@@ -186,19 +174,31 @@ async function writeInParts(writer: Writer, { plan }: Change, changes: RowChange
     try {
         progress(0, changes.length)
         for (const [index, part] of parts.entries()) {
+            let sent: RowChange[] = []
             try {
                 if (wasLost || connection.status() !== 'open') throw new Error('no connection')
                 const held = await together(states, listsOf(part.threads), part.threads.length)
                 try {
                     const now = plan(held.rows).filter(change => part.ids.has(change.id))
-                    await write(states, now)
+                    sent = now
+                    await writeSome(writer, now)
                     for (const change of now) written.push(change)
+                    sent = []
                 } finally {
                     await held.release()
                 }
             } catch (error) {
-                const rest = parts.slice(index).flatMap(later => later.threads)
-                throw new Stopped(written, changes.length, rest, error)
+                const later = parts.slice(index)
+                const maybe = hasNoAnswer(error) ? sent : []
+                const done = new Set([...written, ...maybe].map(change => change.id))
+                throw new Stopped(
+                    written,
+                    changes.length,
+                    later.flatMap(one => one.threads),
+                    error,
+                    maybe,
+                    later.flatMap(one => [...one.ids]).filter(id => !done.has(id))
+                )
             }
             progress(written.length, changes.length)
         }
@@ -206,6 +206,10 @@ async function writeInParts(writer: Writer, { plan }: Change, changes: RowChange
         stopListening?.()
     }
     return written
+}
+
+const writeSome = async ({ states, write }: Writer, changes: RowChange[]) => {
+    if (changes.length > 0) await write(states, changes)
 }
 
 /** Gives the rows that it changed, with their old values. */
@@ -221,7 +225,10 @@ export async function changeStates(writer: Writer, change: Change): Promise<RowC
     }
     if (!isLarge) {
         try {
-            await write(states, changes)
+            await writeSome(writer, changes)
+        } catch (error) {
+            if (!hasNoAnswer(error)) throw error
+            throw new Stopped([], changes.length, change.threads, error, changes)
         } finally {
             await release()
         }

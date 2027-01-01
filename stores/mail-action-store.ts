@@ -2,8 +2,18 @@
 
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
+import type { Job } from '../lib/action-failure'
+import type { Stopped } from '../lib/change-states'
+
+/** A stopped action whose connection is closed: the next one of the same person shows it. */
+export interface Kept {
+    userId: string
+    job: Job
+    stopped: Stopped
+}
 
 interface MailActionState {
+    kept: Kept | null
     /** The threads of the large action; null when none runs. */
     running: ReadonlySet<string> | null
     /**
@@ -16,6 +26,7 @@ interface MailActionState {
 
 export const useMailActionStore = create<MailActionState>()((set, get) => ({
     running: null,
+    kept: null,
     mustWait: (threads, isLarge) => {
         const { running } = get()
         return running !== null && (isLarge || threads.some(thread => running.has(thread)))
@@ -25,3 +36,5 @@ export const useMailActionStore = create<MailActionState>()((set, get) => ({
 }))
 
 resetOnUserChange(useMailActionStore)
+
+export const keptStopped = (kept: Kept) => useMailActionStore.setState({ kept })

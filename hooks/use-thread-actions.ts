@@ -1,36 +1,16 @@
+import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDb } from '@tinycld/core/client/lib/data-context'
-import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { type ActionVerb, partialText } from '../lib/action-texts'
-import {
-    offerRetry,
-    offerUndo,
-    progressToast,
-    showError,
-    showNotice,
-    showWait,
-} from '../lib/action-toasts'
-import { Busy, type Change, changeStates, Refused, Stopped } from '../lib/change-states'
-import {
-    moveChanges,
-    type RowChange,
-    seenChanges,
-    starChanges,
-    undoChanges,
-} from '../lib/rows-to-change'
+import { useEffect } from 'react'
+import { canRun, type Job, oneOfEach, showFailure, showUndo, takeKept } from '../lib/action-failure'
+import { progressToast, showNotice } from '../lib/action-toasts'
+import { changeStates, Stopped } from '../lib/change-states'
+import { moveChanges, type RowChange, seenChanges, starChanges } from '../lib/rows-to-change'
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
-import { MOST_STATES_IN_A_WRITE } from '../shared/write-limits'
-import { useMailActionStore } from '../stores/mail-action-store'
+import { writeStates } from '../lib/write-states'
+import { keptStopped, useMailActionStore } from '../stores/mail-action-store'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
-
-interface Job extends Change {
-    verb: ActionVerb
-    /** The title of the message with Undo, for a move. */
-    done?: string
-    /** What the parts before a "Try again" changed. */
-    earlier?: RowChange[]
-}
 
 const DONE: Record<SpecialFolder, string> = {
     inbox: 'Moved to inbox',
@@ -41,77 +21,34 @@ const DONE: Record<SpecialFolder, string> = {
     drafts: 'Moved',
 }
 
-/** False, with a message, when the action must wait for the large one that runs. */
-function canRun(threads: string[], isLarge: boolean) {
-    const mustWait = useMailActionStore.getState().mustWait(threads, isLarge)
-    if (mustWait) showWait()
-    return !mustWait
-}
-
-const threadsOf = (changes: RowChange[]) => [...new Set(changes.map(change => change.thread))]
-
-const undoJob = (changes: RowChange[]): Job => ({
-    threads: threadsOf(changes),
-    plan: rows => undoChanges(rows, changes),
-    verb: 'Undoing',
-})
-
-/** The message with Undo for a move that changed something. */
-function showUndo(job: Job, changes: RowChange[], run: (job: Job) => void, also?: () => void) {
-    if (!job.done || changes.length === 0) return null
-    return offerUndo(job.done, () => {
-        const undo = undoJob(changes)
-        if (!canRun(undo.threads, changes.length > MOST_STATES_IN_A_WRITE)) return false
-        also?.()
-        run(undo)
-        return true
-    })
-}
-
-/** What changed and what did not, with "Try again" for the rest only. The finished parts can be undone. */
-function showStopped(stopped: Stopped, job: Job, run: (job: Job) => void) {
-    logFailure('mail.actions', stopped.cause)
-    const earlier = job.earlier ?? []
-    const changed = [...earlier, ...stopped.written]
-    const title = partialText(changed.length, earlier.length + stopped.total)
-    let takeUndo: (() => void) | null = null
-    const takeRetry = offerRetry(title, () => {
-        const rest = { ...job, threads: stopped.rest, earlier: changed }
-        if (!canRun(rest.threads, true)) return false
-        takeUndo?.()
-        run(rest)
-        return true
-    })
-    takeUndo = showUndo(job, changed, run, takeRetry)
-}
-
-function showFailure(error: unknown, job: Job, run: (job: Job) => void) {
-    if (error instanceof Busy) return showWait()
-    if (error instanceof Refused) return showError(error.message)
-    if (error instanceof Stopped) return showStopped(error, job, run)
-    logFailure('mail.actions', error)
-    showError('Your mail did not change. Try again.')
-}
-
 /** The actions on the state rows that threads have in the view `view`. */
 export function useThreadActions(view: ViewFolder) {
     const { states } = useMailCollections()
     const { list: boxes } = useMailboxes()
-    const connection = useDb()?.connection
+    const { user } = useAuth()
+    const db = useDb()
 
     const { mutate } = useMutation({
         mutationFn: async (job: Job) => {
-            if (!connection) throw new Error('no connection')
+            if (!db) throw new Error('no connection')
             const progress = progressToast(job.verb)
             const { mustWait, start, end } = useMailActionStore.getState()
             const writer = {
                 states,
-                connection,
+                connection: db.connection,
                 runs: { mustWait, start, end },
                 progress: progress.show,
+                write: writeStates,
             }
             try {
-                return [...(job.earlier ?? []), ...(await changeStates(writer, job))]
+                const changed = await changeStates(writer, job)
+                return oneOfEach([...(job.earlier ?? []), ...(job.maybe ?? []), ...changed])
+            } catch (error) {
+                // Core replaces each error of a closed `Db` with "the session ended". What changed is kept first
+                if (db.isClosed && error instanceof Stopped) {
+                    keptStopped({ userId: user.id, job, stopped: error })
+                }
+                throw error
             } finally {
                 progress.end()
             }
@@ -124,6 +61,12 @@ export function useThreadActions(view: ViewFolder) {
         },
         onError: (error: Error, job: Job) => showFailure(error, job, mutate),
     })
+
+    // The connection of a stopped action closed and a new one came, for the same person
+    const kept = useMailActionStore(s => s.kept)
+    useEffect(() => {
+        if (kept && db && !db.isClosed) takeKept(user.id, mutate)
+    }, [kept, db, user.id, mutate])
 
     // `onDone` runs only while the screen of the press is there
     const run = (job: Job, onDone?: () => void) => {
