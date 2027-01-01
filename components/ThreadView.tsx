@@ -98,7 +98,6 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
             onContentSizeChange={show}
             onScrollBeginDrag={stop}
             onTouchStart={stop}
-            {...{ onWheel: stop }}
         >
             <View ref={content}>
                 <ListNotice

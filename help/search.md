@@ -46,6 +46,10 @@ The search shows the newest 10 results. Press **Show more hits** for more, up to
 
 A folder filter with a word, two filled text filters, or a folder with **Has attachment**, look only at the newest results. The line above the list then says how many the search read. Older mail can match.
 
+## Act on a result
+
+You cannot select results, and the keys of the list do nothing on them. Press a result to open it, and act on it there.
+
 ## Trash, Spam and drafts
 
 Trash, Spam and drafts are in the results. The row of a result shows its folder when it is not in the Inbox.

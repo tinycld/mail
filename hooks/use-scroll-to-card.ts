@@ -1,5 +1,6 @@
 import { type ComponentRef, useRef } from 'react'
 import type { ScrollView, View } from 'react-native'
+import { useStopOnWheel } from './use-stop-on-wheel'
 
 /**
  * Keeps one card of a scroll view at its top while the cards above it get their height. It stops when the person scrolls
@@ -19,5 +20,6 @@ export function useScrollToCard(isWanted: boolean) {
     const stop = () => {
         isFollowing.current = false
     }
+    useStopOnWheel(content, stop)
     return { scroll, content, card, show, stop }
 }

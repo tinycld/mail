@@ -225,6 +225,16 @@ test('a hit far down a thread of read messages reads the text of the open cards 
     const texts = received.join('\n')
     expect(texts).toContain('Answer 29.')
     expect([...texts.matchAll(/Answer (\d+)\./g)].filter(found => found[1] !== '29')).toEqual([])
+
+    // The wheel ends the hold on the linked card: a card that opens after it does not move the view back
+    await linked.hover()
+    await page.mouse.wheel(0, -10_000)
+    await expect(linked).not.toBeInViewport()
+    const second = page.getByRole('article').nth(1)
+    await second.getByRole('button', { name: /^Show message of/ }).click()
+    await expect(second).toContainText('Answer 28.')
+    await expect(second).toBeInViewport()
+    await expect(linked).not.toBeInViewport()
 })
 
 test('the next person does not get the search of the one before', async ({

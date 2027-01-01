@@ -10,7 +10,7 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { change, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, heading, row, rows } from './mail-page'
+import { button, heading, row, rows, toolbar } from './mail-page'
 import { deliver, type Mail } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
@@ -302,4 +302,35 @@ test('on a phone, the filters are a sheet and a hit has a way back', async ({
     await expectRows(page, 'Small screen')
     await clear(page)
     await expectRows(page, 'Small screen', 'Other')
+})
+
+// The list is not there while results show, so its keys and its selection must do nothing
+test('the keys and the selection of the list do not act on a search', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, person, { subject: 'Kept', text: 'A lemur.' })
+    await send(server, person, { subject: 'Other', text: 'A heron.' })
+    await openMail(page, person)
+    const selected = page.getByRole('checkbox', { name: /^Select kept$/i })
+    await selected.click()
+    await expect(toolbar(page)).toBeVisible()
+
+    await box(page).fill('heron')
+    await expectRows(page, 'Other')
+    await expect(toolbar(page)).toHaveCount(0)
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
+    // A key in a text box types a letter, so the focus leaves it first
+    await box(page).blur()
+    // Archive, move to trash and select: none of them has a row to act on
+    await page.keyboard.press('j')
+    await page.keyboard.press('e')
+    await page.keyboard.press('Shift+#')
+    await clear(page)
+
+    // The list is back with the selection that it had, and with both threads
+    await expectRows(page, 'Kept', 'Other')
+    await expect(selected).toBeChecked()
 })
