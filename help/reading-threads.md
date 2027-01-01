@@ -50,7 +50,7 @@ The bottom of an open thread has **Reply**, **Reply all**, **Forward**. Each ope
 
 Attachments appear as cards below the message body — name, size, and a download button. PDFs, images, Office documents, and HEIC photos get **thumbnails** generated server-side; other attachments show a category icon.
 
-Click an attachment to download. There's no in-app preview yet; consider [saving to Drive](help://drive:files) first if you want to preview before downloading.
+Click an attachment to download. There's no in-app preview yet; consider saving to Drive first if you want to preview before downloading.
 
 ## Moving through a long list
 

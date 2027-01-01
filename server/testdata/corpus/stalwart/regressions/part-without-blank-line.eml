@@ -1,9 +1,0 @@
-Content-Type: multipart/mixed; boundary="b"
-
---b
-Content-Type: text/plain
---b
-Content-Type: text/plain
-
-ok
---b--

@@ -7,7 +7,7 @@ order: 150
 
 The `tinycld` command line tool includes a `mail` command group when the Mail
 package is installed. To download the tool and log in, see
-[Command line tool](help://core:command-line). Everything below assumes you
+the command line help of your server. Everything below assumes you
 are logged in.
 
 ## Finding and reading mail

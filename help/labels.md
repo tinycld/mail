@@ -11,7 +11,7 @@ Labels are colored, named tags you can attach to threads. Unlike folders (where 
 
 A label is either **yours** or **shared**. Only you can see your own labels. A shared label is for the whole organization: every member can see it and apply it, but only an owner or admin can rename or delete it.
 
-Labels you apply are **per user** — what you label as "Urgent" doesn't appear that way for other members of a shared inbox. They use the same label system as [Contacts](help://contacts:labels), so a label called "Clients" works consistently across packages.
+Labels you apply are **per user** — what you label as "Urgent" doesn't appear that way for other members of a shared inbox. They use the same label system as Contacts, so a label called "Clients" works consistently across packages.
 
 ## Managing labels
 
@@ -49,4 +49,3 @@ If you have Contacts installed and create a "VIP" label, it shows up in both con
 
 - [Folders](help://mail:folders)
 - [Search](help://mail:search)
-- [Contacts labels](help://contacts:labels)

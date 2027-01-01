@@ -1,0 +1,133 @@
+// One real SMTP transaction with a server on 127.0.0.1, for the tests that need a mail to come in. It knows only what the
+// listener of a test needs: no TLS and no sign-in. Only tests load this file, in Vitest and in Playwright.
+import { randomUUID } from 'node:crypto'
+import { connect, type Socket } from 'node:net'
+import { createInterface } from 'node:readline'
+
+export interface Attachment {
+    name: string
+    type: string
+    content: string | Uint8Array
+}
+
+export interface Mail {
+    from: string
+    to: string
+    subject: string
+    text: string
+    html?: string
+    attachments?: Attachment[]
+    /** Extra header fields, such as `In-Reply-To`. */
+    headers?: Record<string, string>
+}
+
+/** Delivers one mail. It rejects with the reply line of the server when the server refuses a step. */
+export async function deliver(port: number, mail: Mail): Promise<void> {
+    const socket = connect({ host: '127.0.0.1', port })
+    try {
+        await transaction(socket, mail)
+    } finally {
+        socket.destroy()
+    }
+}
+
+async function transaction(socket: Socket, mail: Mail): Promise<void> {
+    const replies = repliesOf(socket)
+    const expect = async (step: string) => {
+        const reply = await replies()
+        if (!/^[23]/.test(reply)) throw new Error(`SMTP ${step}: ${reply}`)
+    }
+    const send = (step: string, line: string) => {
+        socket.write(`${line}\r\n`)
+        return expect(step)
+    }
+
+    await expect('greeting')
+    await send('EHLO', 'EHLO client.example.test')
+    await send('MAIL', `MAIL FROM:<${mail.from}> BODY=8BITMIME`)
+    await send('RCPT', `RCPT TO:<${mail.to}>`)
+    await send('DATA', 'DATA')
+    // A line that starts with a dot gets a second one, so that no line of the mail ends the data
+    await send('message', `${messageOf(mail).replace(/^\./gm, '..')}\r\n.`)
+    await send('QUIT', 'QUIT')
+}
+
+/** A function that gives the next reply of the server: its last line, after the lines with `-`. */
+function repliesOf(socket: Socket): () => Promise<string> {
+    let failure: Error | undefined
+    socket.on('error', error => {
+        failure = error
+    })
+    const lines = createInterface({ input: socket })[Symbol.asyncIterator]()
+    return async () => {
+        for (;;) {
+            const { value, done } = await lines.next()
+            if (done) throw failure ?? new Error('SMTP: the server closed the connection')
+            if (/^\d{3}(?: |$)/.test(value)) return value
+        }
+    }
+}
+
+const withCrlf = (text: string) => text.replace(/\r?\n/g, '\r\n')
+
+/** A header value with other characters than ASCII, as RFC 2047 writes it. */
+const encodedWord = (value: string) =>
+    /^[\x20-\x7e]*$/.test(value) ? value : `=?utf-8?B?${Buffer.from(value).toString('base64')}?=`
+
+interface Part {
+    headers: string[]
+    body: string
+}
+
+const textPart = (type: string, text: string): Part => ({
+    headers: [`Content-Type: ${type}; charset=utf-8`, 'Content-Transfer-Encoding: 8bit'],
+    body: withCrlf(text),
+})
+
+const filePart = ({ name, type, content }: Attachment): Part => ({
+    headers: [
+        `Content-Type: ${type}; name="${encodedWord(name)}"`,
+        `Content-Disposition: attachment; filename="${encodedWord(name)}"`,
+        'Content-Transfer-Encoding: base64',
+    ],
+    body: (
+        Buffer.from(content)
+            .toString('base64')
+            .match(/.{1,76}/g) ?? []
+    ).join('\r\n'),
+})
+
+const entity = ({ headers, body }: Part) => `${headers.join('\r\n')}\r\n\r\n${body}`
+
+function multipart(subtype: string, parts: Part[]): Part {
+    const boundary = randomUUID()
+    const body = parts.map(part => `--${boundary}\r\n${entity(part)}\r\n`).join('')
+    return {
+        headers: [`Content-Type: multipart/${subtype}; boundary="${boundary}"`],
+        body: `${body}--${boundary}--`,
+    }
+}
+
+function bodyOf({ text, html, attachments = [] }: Mail): Part {
+    const plain = textPart('text/plain', text)
+    const main =
+        html === undefined ? plain : multipart('alternative', [plain, textPart('text/html', html)])
+    if (attachments.length === 0) return main
+    return multipart('mixed', [main, ...attachments.map(filePart)])
+}
+
+function messageOf(mail: Mail): string {
+    const body = bodyOf(mail)
+    const extra = Object.entries(mail.headers ?? {}).map(([name, value]) => `${name}: ${value}`)
+    const headers = [
+        `From: <${mail.from}>`,
+        `To: <${mail.to}>`,
+        `Subject: ${encodedWord(mail.subject)}`,
+        `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+        `Message-ID: <${randomUUID()}@example.test>`,
+        'MIME-Version: 1.0',
+        ...extra,
+        ...body.headers,
+    ]
+    return entity({ headers, body: body.body })
+}

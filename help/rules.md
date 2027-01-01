@@ -64,12 +64,12 @@ touches your inbox, but it's still searchable.
 contains `invoice`, forward it to your accounting address.
 
 **Auto-reply while away.** When a message arrives, send a message to
-`{{sender_email}}` with the subject `Re: {{subject}}`. The `{{ }}` button in
+`{{ sender_email }}` with the subject `Re: {{ subject }}`. The `{{ }}` button in
 the builder inserts these placeholders; they're replaced with the real values
 when the rule runs.
 
 **Add senders to your contacts.** When a message arrives, add a contact using
-`{{sender_name}}` and `{{sender_email}}`. This needs the contacts package
+`{{ sender_name }}` and `{{ sender_email }}`. This needs the contacts package
 installed, and it does not check for duplicates — a sender who mails you twice
 can be added twice.
 
@@ -111,7 +111,7 @@ A rule also can't send to the inbox it's sending from. Both the inbox's own
 address and any of its extra addresses are refused, so a forward rule pointed at itself
 can't feed itself. A group address that delivers to the inbox is also refused,
 for example the address of a group that you are a member of. Forwarding or
-replying to any other address, including `{{sender_email}}`, works normally.
+replying to any other address, including `{{ sender_email }}`, works normally.
 
 ## Testing before you rely on it
 
