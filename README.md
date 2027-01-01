@@ -583,7 +583,7 @@ Made on 2027-01-01 on one machine (Mac16,7, 14 cores, 48 GiB) that did other wor
 | 5,000 | 250 (used) | 28-47 | 5 ms | 10 s | 100 / 130 / 150 ms | 2 / 110 / 160 ms | 53 / 150 ms |
 | 49,000 | 250 (used) | 43-78 | 15 ms | 134 s | 260 / 630 / 930 ms | 9 / 640 / 860 ms | 95 / 840 ms |
 
-One more run with 49,000 and parts of 250 (load 29-61, the script read the database each 20 ms and not each 200 ms) had other writes that waited up to 16 s, with no part above 1.9 s. The cause is not known.
+The probe sends a write each 25 ms on one socket and does not wait for the answer, so its times also count the wait behind its own writes. One run had waits of 16 s while the parts went on. With a write each 5 ms the server refused writes with `rate_limited` and the probe waited 60 s. A probe that sends one write at a time on a second socket shows only the wait for the writer: in three runs with 49,000 and parts of 250 (load 22-35) it waited at most 0.4 to 0.65 s. The longest part was 0.74 s, the call 18 ms and the last step 2 ms (0.2 s when the database holds 49,000 messages of another mailbox).
 
 A delete of 1,000 messages adds 1,000 rows of the native audit log (one for each state).
 

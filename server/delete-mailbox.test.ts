@@ -284,6 +284,30 @@ test('the address of a deleted mailbox is free at once', async () => {
     expect(rowsOf(next.id)).toMatchObject({ mailproto_messages: 1, mailproto_addresses: 1 })
 })
 
+// A manager can move an address to another mailbox: the old mailbox keeps the messages that the address took. The delete
+// of the address row clears `delivered_to` of each, which is past the bytes of one transaction here
+test('a mailbox is deleted with an address that took much mail of another mailbox', async () => {
+    const from = await shared('before')
+    const box = await shared('after')
+    withDatabase(database => {
+        fillMailbox(database, from.id, 160, box.address)
+        database
+            .prepare('UPDATE mailproto_messages SET body_text = ?, size = ? WHERE mailbox = ?')
+            .run('x'.repeat(1_000_000), 1_000_000, from.id)
+    })
+
+    await call(admin, box.id, box.name)
+
+    await untilPasses(() => expect(rowsOf(box.id)).toEqual(nothingOfMailbox))
+    expect(rowsOf(from.id)).toMatchObject({ mailproto_messages: 160 })
+    const marked = withDatabase(database =>
+        database
+            .prepare('SELECT count(*) AS n FROM mailproto_messages WHERE delivered_to = ?')
+            .get(box.address)
+    )
+    expect(marked?.n).toBe(0)
+}, 120_000)
+
 test('two calls give one delete and one entry', async () => {
     const box = await shared('twice')
     withDatabase(database => fillMailbox(database, box.id, 1200))

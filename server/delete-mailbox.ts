@@ -141,6 +141,31 @@ async function deletePart(db: AdminDb, mailbox: string, attempt: number) {
         await db.batch(threads.map(({ id }) => ({ delete: 'mailproto/threads', id })))
         return true
     }
+    // A manager can move an address to another mailbox, which keeps the messages that the address took. The delete of the
+    // address row below clears `delivered_to` of each in the same transaction, which then is long, or refused with
+    // `write_too_large` from about 22,000 messages of 2 kB. So that is done here in parts
+    const addresses = await db.find('mailproto/addresses', {
+        where,
+        fields: [],
+        limit: MOST_ROWS,
+    })
+    if (addresses.length > 0) {
+        const marked = await db.find('mailproto/messages', {
+            where: { delivered_to: { _in: addresses.map(({ id }) => id) } },
+            fields: ['size'],
+            limit,
+        })
+        if (marked.length > 0) {
+            await db.batch(
+                withinBytes(marked).map(({ id }) => ({
+                    update: 'mailproto/messages',
+                    id,
+                    set: { delivered_to: null },
+                }))
+            )
+            return true
+        }
+    }
     return db.transaction(async tx => {
         // A mail that the server took before step 1 can come in at any time: the row goes only with no mail
         const late = await tx.find('mailproto/messages', { where, fields: [], limit: 1 })
