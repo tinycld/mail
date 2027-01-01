@@ -224,6 +224,33 @@ test('only a manager renames and deletes a mailbox', async () => {
     await remove(admin, MAILBOXES, box.id)
 })
 
+// "Set as default" of "My email" makes the identity and names it in the profile in one write
+test('a person names a new identity as the default in one write', async () => {
+    const other = await clients.signIn('member')
+    expect((await admin.fetch('/api/mailproto/reconcile', { method: 'POST' })).status).toBe(200)
+    const own = (await rows(other, 'mailproto/profiles')).find(found => found.user === other.id)
+    const inbox = String(own?.inbox)
+    const first = (await rows(other, ADDRESSES)).find(found => found.mailbox === inbox)
+    const id = newId()
+    await other.connection.write(
+        [
+            insertOp('mailproto/identities', {
+                id,
+                user: other.id,
+                address: String(first?.id),
+                mailbox: inbox,
+            }),
+            {
+                op: 'update',
+                collection: 'mailproto/profiles',
+                id: String(own?.id),
+                set: { default_identity: id },
+            },
+        ],
+        { jsonFields: new Set<string>() }
+    )
+})
+
 // Core limits the writes of its own collections and of the collections that a package names. The collections of
 // `mailproto` are of no package, so the level `readonly` of `mail` does not stop these
 test('a person with the level readonly still writes in mailproto', async () => {
