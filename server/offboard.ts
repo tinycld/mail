@@ -1,6 +1,7 @@
 // At the removal of a person, the one who takes over the data becomes an owner of the personal mailbox, and of each
-// personal mailbox that the removed person got in this way. With no new owner they stay as they are. Nothing here deletes mail. `mailproto` does its own step after this one: the addresses, the
-// identities and the shared mailboxes with no other owner.
+// personal mailbox that the removed person got in this way. With no new owner they stay as they are. Nothing here
+// deletes mail. `mailproto` does its own step after this one: the addresses, the identities and the shared mailboxes
+// with no other owner.
 //
 // `owner`, and not `member`: the row of the removed person counts as no owner, and only an owner or a manager writes the
 // members of a mailbox.
@@ -31,8 +32,9 @@ interface Personal {
 const PAGE = 100
 
 /**
- * The personal mailboxes of removed people that the leaver has an own member row of, such as one that the leaver got at an
- * earlier removal. They go on to the next owner.
+ * The personal mailboxes of removed people that the leaver has an own `owner` row of, such as one that the leaver got at
+ * an earlier removal. They go on to the next owner. A `member` or a `reader` row passes no access on: the new owner
+ * would get more rights than the leaver had.
  *
  * SECURITY: the owner of the mailbox must be a deleted user. An admin or a helper can have a row in the personal mailbox
  * of a LIVE person, and that access is not theirs to pass on: never take out this condition.
@@ -42,7 +44,7 @@ async function inheritedMailboxesOf(db: Tx, leaver: string): Promise<Personal[]>
     let last = ''
     while (true) {
         const rows = await db.find(MEMBERS, {
-            where: { user: { _eq: leaver }, id: { _gt: last } },
+            where: { user: { _eq: leaver }, role: { _eq: 'owner' }, id: { _gt: last } },
             orderBy: [{ field: 'id', direction: 'asc' }],
             fields: ['mailbox'],
             limit: PAGE,
@@ -118,8 +120,10 @@ async function logHandOver(
 }
 
 hooks.offboard(async context => {
-    const { user, to, db } = context
-    if (to === null) return
+    const { user, to, db, self, dryRun } = context
+    // A person who deletes the own account names no new owner: the server gives `to` as null then. `self` says it also
+    // if that changes
+    if (self || to === null) return
     const own = await personalMailboxesOf(db, user.id)
     const mailboxes: Personal[] = [
         ...own.map(id => ({ id, person: user.name })),
@@ -127,7 +131,8 @@ hooks.offboard(async context => {
     ]
     // A guest reads no mailbox, also with a member row
     if (to.role === 'guest') {
-        for (const { id: mailbox } of mailboxes) {
+        // A dry run changes nothing, and the dialog of the removal makes one each time
+        for (const { id: mailbox } of dryRun ? [] : mailboxes) {
             log.warn('mail.offboard', 'a guest does not get the personal mailbox', { mailbox })
         }
         return

@@ -342,6 +342,36 @@ test('access to the mailbox of a live person does not go on to the next owner', 
     expect(seen.map(row => row.id)).not.toContain(live.mailbox)
 })
 
+test.each([
+    'reader',
+    'member',
+] as const)('a %s of the mailbox of a removed person passes no access on', async role => {
+    const gone = await person(`Gone with a ${role}`)
+    expect((await remove(gone)).status).toBe(200)
+    const helper = await person(`Only a ${role}`)
+    const heir = await person(`Heir of a ${role}`)
+    await insert(owner, MEMBERS, { id: newId(), mailbox: gone.mailbox, user: helper.id, role })
+    const before = membersOf(gone.mailbox)
+
+    const done = await remove(helper, heir)
+
+    // The own mailbox of the helper only
+    expect(done.body.packages.mail).toEqual({ personalMailboxesHandedOver: 1 })
+    expect(membersOf(gone.mailbox)).toEqual(before)
+})
+
+test('a dry run with a guest as the new owner writes no warning', async () => {
+    const leaver = await person('Only Looked At')
+    const guest = await clients.signIn('guest')
+    expect((await remove(leaver, guest, '&dryRun=true')).status).toBe(200)
+    // The line of a later real removal shows that the log has come this far
+    const later = await person('Removed Later')
+    expect((await remove(later, guest)).status).toBe(200)
+    await untilPasses(async () => expect(guestLines(later.mailbox)).toHaveLength(1))
+
+    expect(guestLines(leaver.mailbox)).toEqual([])
+})
+
 test('an inherited mailbox goes to no guest, and stays with no new owner', async () => {
     const toGuest = await person('Holder before a guest')
     const first = await inherited('Gone before a guest', toGuest)
