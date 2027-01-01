@@ -114,13 +114,14 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     const admin = newId()
     const person = ['--id', admin, '--email', 'admin@example.test', '--role', 'admin']
     auth(['create-user', ...person, '--password-stdin'])
-    const [box, cancelled] = [newId(), newId()]
+    const [box, cancelled, emptied] = [newId(), newId(), newId()]
     withDatabase(database => {
         const mailbox = database.prepare(
             "INSERT INTO mailproto_mailboxes (id, kind, name, _version, _seq) VALUES (?, 'shared', ?, 1, 0)"
         )
         mailbox.run(box, 'Big')
         mailbox.run(cancelled, 'Cancelled')
+        mailbox.run(emptied, 'Emptied')
         // Only a member reads a mailbox, and so deletes it
         const member = database.prepare(
             "INSERT INTO mailproto_members (id, mailbox, user, role, _version, _seq) VALUES (?, ?, ?, 'owner', 1, 0)"
@@ -129,6 +130,8 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
         member.run(newId(), cancelled, admin)
         fillMailbox(database, box, 4000)
         fillMailbox(database, cancelled, 4000)
+        member.run(newId(), emptied, admin)
+        fillMailbox(database, emptied, 100)
     })
 
     const first = await serve()
@@ -148,12 +151,25 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     await untilPasses(() => expect(connection.status()).toBe('open'))
     await connection.call('mail.deleteMailbox', { mailbox: box, name: 'Big' })
     await connection.call('mail.deleteMailbox', { mailbox: cancelled, name: 'Cancelled' })
+    await connection.call('mail.deleteMailbox', { mailbox: emptied, name: 'Emptied' })
     connection.close()
     await first.stop()
 
+    // A stop in the middle of the parts
     const left = rowsOf(box)
     expect(left.mailproto_mailboxes).toBe(1)
     expect(left.mailproto_messages).toBeGreaterThan(0)
+    // A stop just before the last step: nothing is left but the mailbox and its mark. The jobs run one at a time, so this
+    // one did not start. A stop between the last part and the last step cannot be timed, so the test makes the state
+    withDatabase(database => {
+        database.prepare('DELETE FROM mailproto_messages WHERE mailbox = ?').run(emptied)
+        database.prepare('DELETE FROM mailproto_threads WHERE mailbox = ?').run(emptied)
+    })
+    expect(rowsOf(emptied)).toMatchObject({
+        mailproto_mailboxes: 1,
+        mailproto_messages: 0,
+        mailproto_threads: 0,
+    })
     withDatabase(database =>
         database
             .prepare("DELETE FROM _kv WHERE package = 'mail' AND key = ?")
@@ -164,6 +180,7 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     await serve()
     await untilPasses(() => {
         expect(rowsOf(box)).toEqual(nothingOfMailbox)
+        expect(rowsOf(emptied)).toEqual(nothingOfMailbox)
         expect(jobsOf(cancelled)).toEqual([])
     })
     expect(rowsOf(cancelled)).toEqual(cancelledRows)

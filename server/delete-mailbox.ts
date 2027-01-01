@@ -11,6 +11,7 @@ import {
     type Caller,
     can,
     cron,
+    hooks,
     jobs,
     kv,
     log,
@@ -24,15 +25,16 @@ import { deleteRefusal, MOST_MEMBER_ROWS } from '@tinycld/mail/shared/delete-lim
 import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
 import { logMailboxDeleted } from './audit'
+import { isBeingDeleted, MARK, mailboxesInDelete } from './delete-mark'
 
 const JOB = 'mail-mailbox-delete'
 const RETRY_JOB = 'mail-mailbox-delete-retry'
-const MARK = 'delete:'
 /**
- * The most rows of one part. In a database of 49,000 messages on a busy machine, a part of 250 messages holds the only
- * writer for 0.22 s in the median and 0.87 s at the 95th percentile; 500 hold it for twice that (`README.md`, "Measures").
+ * The most rows of one part. In a database of 49,000 messages on a busy machine, a part of 100 messages holds the only
+ * writer for 0.16 s in the median and 0.35 s at the 95th percentile, and the whole delete takes 5 minutes. Parts of 250
+ * hold it for 1.3 s at the 95th percentile (`README.md`, "Measures").
  */
-const PART = 250
+const PART = 100
 /** A part of large messages is smaller: the database takes at most 256 MiB of changed rows in one transaction. */
 const PART_BYTES = 16 * 1024 * 1024
 /** The time between two parts, in which deliveries and other writes pass. */
@@ -64,17 +66,35 @@ async function hide(tx: Tx, mailbox: string) {
     await tx.batch(identities.map(({ id }) => ({ delete: 'mailproto/identities', id })))
 
     // The row of an address stays until the end: its delete clears `delivered_to` of each message that it took, which is
-    // 0.7 s for 5,000 messages and refused for 49,000. The new local part frees the old name at once, and a mail to the
-    // old address is refused
+    // 0.7 s for 5,000 messages and refused for 49,000. The new local part frees the old name at once.
+    //
+    // SECURITY: no mail reaches the new local part, which each mail user can read. It has capital letters, and
+    // `mailproto` makes the local part of a recipient lower case before it compares it with the stored one. So never make
+    // it lower case. `server/delete-mailbox.test.ts` sends to it in both cases
     const addresses = await tx.find('mailproto/addresses', { where, fields: [], limit: MOST_ROWS })
     await tx.batch(
         addresses.map(({ id }) => ({
             update: 'mailproto/addresses',
             id,
-            set: { local_part: `deleted-${id.toLowerCase()}` },
+            set: { local_part: `DELETED-${id}` },
         }))
     )
 }
+
+// Nothing opens a mailbox in delete again: a member row would give its mail to a reader, and an address would take new
+// mail, which the job then deletes. A new row, a changed row and a row that moves to the mailbox are refused. An identity
+// needs a member row. The job only deletes these rows, and no delivery writes the two collections
+// (`server/delivery-hooks.test.ts`)
+async function refuseInDelete({ record }: { record: { mailbox?: string | null } }) {
+    if (record.mailbox && (await isBeingDeleted(record.mailbox))) {
+        throw reject('mailbox_deleting', 'This mailbox is being deleted.')
+    }
+}
+
+hooks.before('mailproto/members', 'create', refuseInDelete)
+hooks.before('mailproto/members', 'update', refuseInDelete)
+hooks.before('mailproto/addresses', 'create', refuseInDelete)
+hooks.before('mailproto/addresses', 'update', refuseInDelete)
 
 const argsSchema = z.object({ mailbox: z.string().min(1), name: z.string() })
 
@@ -99,7 +119,7 @@ export const deleteMailbox = rpc.define(
         // Full authority: no rule of `mailproto` lets a user remove an owner row or write the address of another mailbox
         await ctx.admin.db.transaction(async tx => {
             // A second call starts the job again if it is gone, and does no other thing
-            if ((await kv.get(MARK + mailbox)) === null) {
+            if (!(await isBeingDeleted(mailbox))) {
                 await hide(tx, mailbox)
                 await kv.set(MARK + mailbox, true)
                 await logMailboxDeleted(tx, { id: mailbox, name: shown }, ctx as ActingCall)
@@ -129,6 +149,12 @@ function withinBytes<T extends { size: number }>(part: readonly T[]) {
 async function deletePart(db: AdminDb, mailbox: string, attempt: number) {
     const where = { mailbox: { _eq: mailbox } }
     const limit = Math.max(1, PART >> (attempt - 1))
+    // First: they have the subject and the sender of the mail that came in
+    const arrivals = await db.find('mail/arrivals', { where, fields: [], limit })
+    if (arrivals.length > 0) {
+        await db.batch(arrivals.map(({ id }) => ({ delete: 'mail/arrivals', id })))
+        return true
+    }
     const messages = await db.find('mailproto/messages', { where, fields: ['size'], limit })
     if (messages.length > 0) {
         // Their states, deliveries, files and search rows go with them
@@ -185,7 +211,7 @@ jobs.define<{ mailbox: string }>(
     JOB,
     async ({ payload, job, db }) => {
         const { mailbox } = payloadSchema.parse(payload)
-        if ((await kv.get(MARK + mailbox)) === null) return
+        if (!(await isBeingDeleted(mailbox))) return
         try {
             if (await deletePart(db, mailbox, job.attempt)) await startNext(mailbox, PAUSE_MS)
         } catch (error) {
@@ -201,15 +227,7 @@ jobs.define<{ mailbox: string }>(
 
 // Starts again each delete that did not end
 jobs.define(RETRY_JOB, async () => {
-    let after: string | null = null
-    do {
-        const page: Awaited<ReturnType<typeof kv.list>> = await kv.list({
-            prefix: MARK,
-            ...(after !== null && { after }),
-        })
-        for (const { key } of page) await startNext(key.slice(MARK.length))
-        after = page.more ? page.cursor : null
-    } while (after !== null)
+    for (const mailbox of await mailboxesInDelete()) await startNext(mailbox)
 })
 
 cron.schedule(RETRY_JOB, '10 4 * * *', RETRY_JOB)

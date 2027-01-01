@@ -14,6 +14,7 @@ import {
     type TestServer,
     testClients,
     untilPasses,
+    update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import {
@@ -131,6 +132,11 @@ async function isUnchanged(box: { id: string; address: string; name: string }, b
 }
 
 const refused = { code: 'rejected', reason: 'mailbox_not_allowed' }
+const beingDeleted = {
+    code: 'rejected',
+    reason: 'mailbox_deleting',
+    message: 'This mailbox is being deleted.',
+}
 
 test('only a manager starts the delete', async () => {
     const box = await shared('keep')
@@ -220,11 +226,27 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     const mailboxes = await live(person, MAILBOXES)
     const states = await live(person, 'mailproto/states')
     expect(mailboxes.ids).toContain(box.id)
+    const boxStates = withDatabase(database =>
+        database
+            .prepare('SELECT id FROM mailproto_states WHERE mailbox = ?')
+            .all(box.id)
+            .map(row => String(row.id))
+    )
+    const stillOpen = () => boxStates.filter(id => states.ids.has(id))
+    await untilPasses(() => expect(stillOpen()).toHaveLength(boxStates.length))
     const deletedAt = Date.now()
     await call(admin, box.id, box.name)
 
+    // The states leave the open screen because the member row is gone, while the job has most of the rows to delete
+    await untilPasses(() => expect(stillOpen()).toEqual([]))
+    // The arrivals, which have a subject and a sender, go in the first parts
+    await untilPasses(() => expect(rowsOf(box.id).mail_arrivals).toBe(0))
     // The job is at work: the mailbox is still there, and no member reads it
     expect(rowsOf(box.id).mailproto_messages).toBeGreaterThan(0)
+    // The mailbox cannot be opened again while its mail goes
+    await expect(
+        insert(admin, MEMBERS, { id: newId(), mailbox: box.id, user: admin.id, role: 'owner' })
+    ).rejects.toMatchObject(beingDeleted)
     await untilPasses(() => expect(mailboxes.ids).not.toContain(box.id))
     expect(rowsOf(box.id)).toMatchObject({ mailproto_members: 0 })
     const left = await rows(person, 'mailproto/messages')
@@ -254,6 +276,17 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     mailboxes.end()
     states.end()
 
+    // One entry for the whole delete: none for the member rows and the address that it changes
+    const logged = withDatabase(database =>
+        database
+            .prepare(
+                `SELECT resource_type, verb, resource_label FROM core_audit_logs
+                WHERE resource_type LIKE 'mailproto/%' AND created >= ?`
+            )
+            .all(deletedAt)
+            .map(row => ({ ...row }))
+    )
+    expect(logged).toEqual([{ resource_type: MAILBOXES, verb: 'deleted', resource_label: 'gone' }])
     expect(entriesOf(box.id)).toEqual([
         { actor: admin.id, verb: 'deleted', resource_label: 'gone' },
     ])
@@ -271,6 +304,84 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
         fileRefs: empty.fileRefs + 2,
         searchRows: empty.searchRows + 2,
     })
+})
+
+// A mail user reads the renamed address. A later pin that reaches a stored name with capital letters fails here
+test('no mail reaches a mailbox in delete by the name of its renamed address', async () => {
+    const box = await shared('closed')
+    withDatabase(database => fillMailbox(database, box.id, 1200))
+    await call(admin, box.id, box.name)
+    // With no mark the job ends, and the mailbox stays as it is
+    withDatabase(database =>
+        database.prepare('DELETE FROM _kv WHERE key = ?').run(`delete:${box.id}`)
+    )
+    await settleJobs(mail.server)
+    const name = String(
+        withDatabase(database =>
+            database
+                .prepare('SELECT local_part FROM mailproto_addresses WHERE id = ?')
+                .get(box.address)
+        )?.local_part
+    )
+    const before = rowsOf(box.id).mailproto_messages
+
+    for (const local of [name, name.toLowerCase(), name.toUpperCase()]) {
+        await send(`${local}@example.test`)
+    }
+
+    expect(rowsOf(box.id).mailproto_messages).toBe(before)
+})
+
+// The state of a delete whose job failed: the mark is there, and an admin can still write rows
+test('no member and no address goes to a mailbox in delete', async () => {
+    const box = await shared('shut')
+    const next = await shared('open')
+    const group = newId()
+    await insert(admin, 'user_groups', { id: group, name: 'helpers' })
+    const newcomer = await clients.signIn('member')
+    await settleJobs(mail.server)
+    withDatabase(database =>
+        database
+            .prepare(
+                "INSERT INTO _kv (package, key, value, updated_at) VALUES ('mail', ?, 'true', 0)"
+            )
+            .run(`delete:${box.id}`)
+    )
+    const memberRow = (await rows(admin, MEMBERS)).find(
+        row => row.mailbox === box.id && row.user === person.id
+    )
+    const catchAll = (await rows(admin, ADDRESSES)).find(row => row.local_part === '*')
+    const address = (local_part: string, mailbox: string) =>
+        insert(admin, ADDRESSES, { id: newId(), local_part, domain, mailbox })
+    const ways = [
+        () =>
+            insert(admin, MEMBERS, {
+                id: newId(),
+                mailbox: box.id,
+                user: newcomer.id,
+                role: 'member',
+            }),
+        () =>
+            insert(admin, MEMBERS, {
+                id: newId(),
+                mailbox: box.id,
+                group_id: group,
+                role: 'member',
+            }),
+        () => update(admin, MEMBERS, String(memberRow?.id), { role: 'owner' }),
+        () => address('shut-too', box.id),
+        // A move to the mailbox, also of the catch-all, and a new name for its own address
+        () => update(admin, ADDRESSES, next.address, { mailbox: box.id }),
+        () => update(admin, ADDRESSES, String(catchAll?.id), { mailbox: box.id }),
+        () => update(admin, ADDRESSES, box.address, { local_part: 'shut-again' }),
+    ]
+    for (const way of ways) await expect(way()).rejects.toMatchObject(beingDeleted)
+    // Another mailbox takes both
+    await address('open-too', next.id)
+
+    await mail.server.cron.run('mail', 'mail-mailbox-delete-retry')
+    await untilPasses(() => expect(rowsOf(box.id)).toEqual(nothingOfMailbox))
+    await settleJobs(mail.server)
 })
 
 test('the address of a deleted mailbox is free at once', async () => {

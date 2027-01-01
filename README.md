@@ -14,10 +14,13 @@ The delete of a mailbox takes no more than 500 member rows, because the hooks of
 
 ## Delete of a mailbox
 
-One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `deleted-<id>` and puts a mark in `kv`. A job then deletes the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again.
+One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
+
+No mail reaches a mailbox in delete: a recipient is made lower case before it is compared, and the renamed address has capital letters. While the mark is there, no member row and no address can be made for the mailbox, changed or moved to it ("This mailbox is being deleted.").
 
 - The address rows stay to the end: the delete of an address clears `delivered_to` of each message that it took (0.7 s for 5,000 messages; for 49,000 the database refuses the write with `write_too_large`).
 - Until the job ends, a user of mail can read the renamed address rows.
+- The files of the deleted messages stay on disk until the hourly sweep of the server.
 - The native audit of `mailproto` adds one row for each message state that the job deletes. The server keeps them for `audit.keepDays`, and only a superuser reads them.
 
 ## What it does
@@ -565,25 +568,27 @@ Made on 2027-01-01 on one machine (Mac16,7, 14 cores, 48 GiB) that did other wor
 
 | Measure | Data | Load | State | Result |
 | --- | --- | --- | --- | --- |
-| Open a list of messages (Chromium, press to first rows, CPU x1) | 67,250 messages, inbox of 20,000 | 8-20 | B | 25-55 ms. Next page 25-35 ms. |
+| Open a list of messages (Chromium, press to first rows, CPU x1) | 67,250 messages, inbox of 20,000 | 8-20 | B | first rows 30-55 ms. Next page 23-51 ms. |
+| Threads on page 1 of that list (bar: 20 or more), **FAILED** | the same, with a thread of 300 as the newest | 8-20 | B | 12 threads in a page of 100 states |
 | The same, CPU x4 | the same | 23-145 | B | 90-220 ms |
 | Mark read or archive, 1,000 messages | the same | 25-75 | A | commit 110-305 ms |
 | The same | the same | 18-210 | B | commit 110-1,490 ms; median of each case below 1 s |
-| Search, a word in 33,728 messages, 20 hits | the same | 9-17 | B | 77-85 ms, 69 KB. Bodies of 1 MiB give 21.6 MB: each row has its whole text. |
+| Search, a word in 33,728 messages, 20 hits | the same | 9-17 | B | 77-85 ms, 69 KB |
+| The answer of a search (bar: 2 MiB at most), **FAILED** | 20 hits with bodies of 1 MiB | 9-17 | B | 21.6 MB: each row has its whole text |
 | 10 live unread counts while 20 mails arrive | the same | 11-16 | B | first answer 0-19 ms; last push 97-110 ms after the last mail; other writes 48 ms at most |
-| Drafts, page of 25 | 201 drafts, 5 of 1 MiB | 11-15 | young | 8-14 ms, 3.3 MB |
-| One delete of a mailbox row (before `mail.deleteMailbox`) | 49,000 messages | 27-50 | B | 18.4 s, and each other write waits that long |
+| Drafts, page of 25 | 201 drafts, 5 of 1 MiB | 11-15 | young | 8-14 ms |
+| The answer of that page (bar: 2 MiB at most), **FAILED** | the same | 11-15 | young | 3.3 MB |
+| One delete of a mailbox row, with no hook (before `mail.deleteMailbox`) | 49,000 messages | 27-50 | B | 18.4 s, and each other write waits that long |
+| The same, with the hooks of core | 20,000 and 49,000 messages | 11-54 | B | refused (`server_error`), and nothing is deleted |
 
-`mail.deleteMailbox`, the same day, on data with one address on the mailbox (`tests/measure/fill.ts` gives the rows; the measure script is not in the repository). A small write ran each 25 ms and a mail came in by SMTP each second. State B.
+`mail.deleteMailbox` at the Ferrobase pin `3569d9f67`, on 49,000 messages with one address that took all of them (`tests/measure/fill.ts` gives the rows; the measure script is not in the repository). A probe sent one small write at a time, and a mail came in by SMTP each second. State B. The bar is a part below 0.5 s at the 95th percentile and the whole delete below 10 minutes.
 
-| Messages | Part | Load | Call | To the end | One part, median / p95 / max | Other write, median / p99 / max | Mail, median / max |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 5,000 | 500 | 32-36 | 9 ms | 6 s | 190 / 250 / 350 ms | 2 / 250 / 330 ms | 42 / 260 ms |
-| 49,000 | 500 | 34-80 | 7 ms | 95 s | 440 / 1,200 / 2,400 ms | 117 / 4,300 / 4,800 ms | 225 / 1,600 ms |
-| 5,000 | 250 (used) | 28-47 | 5 ms | 10 s | 100 / 130 / 150 ms | 2 / 110 / 160 ms | 53 / 150 ms |
-| 49,000 | 250 (used) | 43-78 | 15 ms | 134 s | 260 / 630 / 930 ms | 9 / 640 / 860 ms | 95 / 840 ms |
+| Part | Load | Call | To the end | One part, median / p95 / max | Other write, median / p95 / p99 / max | Mail, median / p95 / max |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 (used) | 36-124 | 6 ms | 295 s | 160 / 350 / 640 ms | 3 / 110 / 210 / 2,700 ms | 100 / 390 / 2,300 ms |
+| 250, **FAILED** | 36-117 | 5 ms | 171 s | 210 / 1,300 / 1,900 ms | 2 / 140 / 700 / 1,500 ms | 130 / 900 / 1,400 ms |
 
-The probe sends a write each 25 ms on one socket and does not wait for the answer, so its times also count the wait behind its own writes. One run had waits of 16 s while the parts went on. With a write each 5 ms the server refused writes with `rate_limited` and the probe waited 60 s. A probe that sends one write at a time on a second socket shows only the wait for the writer: in three runs with 49,000 and parts of 250 (load 22-35) it waited at most 0.4 to 0.65 s. The longest part was 0.74 s, the call 18 ms and the last step 2 ms (0.2 s when the database holds 49,000 messages of another mailbox).
+A client that sends many writes and does not wait for the answers waits behind its own writes, up to 60 s in these runs. With a write each 5 ms the server refuses writes with `rate_limited`.
 
 A delete of 1,000 messages adds 1,000 rows of the native audit log (one for each state).
 
