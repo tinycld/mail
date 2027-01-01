@@ -17,8 +17,13 @@ export interface Mail {
     text: string
     html?: string
     attachments?: Attachment[]
-    /** Extra header fields, such as `In-Reply-To`. */
-    headers?: Record<string, string>
+    /**
+     * Header fields, such as `In-Reply-To`. A name that the helper writes itself (`From`, `Date`, `Message-ID`) takes the
+     * place of that field. A list writes the field one time for each value, and `null` leaves the field out.
+     */
+    headers?: Record<string, string | string[] | null>
+    /** The sender of the envelope, when it is not `from`. Empty for a bounce or a receipt. */
+    envelopeFrom?: string
 }
 
 /** Delivers one mail. It rejects with the reply line of the server when the server refuses a step. */
@@ -44,7 +49,7 @@ async function transaction(socket: Socket, mail: Mail): Promise<void> {
 
     await expect('greeting')
     await send('EHLO', 'EHLO client.example.test')
-    await send('MAIL', `MAIL FROM:<${mail.from}> BODY=8BITMIME`)
+    await send('MAIL', `MAIL FROM:<${mail.envelopeFrom ?? mail.from}> BODY=8BITMIME`)
     await send('RCPT', `RCPT TO:<${mail.to}>`)
     await send('DATA', 'DATA')
     // A line that starts with a dot gets a second one, so that no line of the mail ends the data. Only CRLF ends a line: a
@@ -119,16 +124,17 @@ function bodyOf({ text, html, attachments = [] }: Mail): Part {
 
 function messageOf(mail: Mail): string {
     const body = bodyOf(mail)
-    const extra = Object.entries(mail.headers ?? {}).map(([name, value]) => `${name}: ${value}`)
-    const headers = [
-        `From: <${mail.from}>`,
-        `To: <${mail.to}>`,
-        `Subject: ${encodedWord(mail.subject)}`,
-        `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-        `Message-ID: <${randomUUID()}@example.test>`,
-        'MIME-Version: 1.0',
-        ...extra,
-        ...body.headers,
-    ]
-    return entity({ headers, body: body.body })
+    const fields: NonNullable<Mail['headers']> = {
+        From: `<${mail.from}>`,
+        To: `<${mail.to}>`,
+        Subject: encodedWord(mail.subject),
+        Date: new Date().toUTCString().replace('GMT', '+0000'),
+        'Message-ID': `<${randomUUID()}@example.test>`,
+        'MIME-Version': '1.0',
+        ...mail.headers,
+    }
+    const lines = Object.entries(fields).flatMap(([name, value]) =>
+        value === null ? [] : [value].flat().map(each => `${name}: ${each}`)
+    )
+    return entity({ headers: [...lines, ...body.headers], body: body.body })
 }
