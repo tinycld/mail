@@ -478,6 +478,32 @@ test('a disabled person gets no picture', async () => {
     expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
 })
 
+async function setMailAccess(client: SignedInClient, access: 'readonly' | 'none') {
+    await insert(admin, 'core/org_pkg_access', {
+        id: newId(),
+        user: client.id,
+        pkg: 'mail',
+        access,
+    })
+}
+
+test('a person with no access to Mail gets no token and no picture', async () => {
+    const { client } = await newPerson()
+    const token = await tokenOf(client, message)
+    await setMailAccess(client, 'none')
+    const before = far.seen.length
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(404)
+    expect(far.seen).toHaveLength(before)
+    await expect(tokenOf(client, message)).rejects.toMatchObject({ reason: 'package_no_access' })
+})
+
+test('a person who can only read Mail sees a picture', async () => {
+    const { client } = await newPerson()
+    await setMailAccess(client, 'readonly')
+    const token = await tokenOf(client, message)
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(200)
+})
+
 test('no line of the log has the URL of a picture', () => {
     expect(log.read()).toContain('package_state')
     expect(log.read()).not.toContain(MARK)

@@ -86,6 +86,34 @@ const body = (page: Page) => page.frameLocator('iframe[title="Message text"]')
 const widthOf = (image: ReturnType<ReturnType<typeof body>['getByRole']>) =>
     image.evaluate((node: HTMLImageElement) => node.naturalWidth)
 
+/** How far the frame of the body can scroll sideways. */
+const sidewaysInFrame = (page: Page) =>
+    body(page)
+        .locator('#surface')
+        .evaluate(node => node.scrollWidth - node.clientWidth)
+const sidewaysOfPage = (page: Page) =>
+    page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )
+
+// As a newsletter is made: tables in tables, each with the width of the sender, and no `style`
+const NEWSLETTER = `
+<table width="600"><tr><td width="600">
+<table width="600">
+<tr><td width="600"><img src="${FAR}/picture.png" width="600" height="80" alt="Banner"></td></tr>
+<tr><td nowrap>This line of the news is long, and its sender said that it must not wrap on any screen.</td></tr>
+<tr><td>${'Averylongword'.repeat(8)}</td></tr>
+<tr><td>End of the news</td></tr>
+</table>
+</td></tr></table>`
+
+const DATA = `
+<table border="1">
+<tr>${Array.from({ length: 24 }, (_, n) => `<th nowrap>Column ${n + 1}</th>`).join('')}</tr>
+<tr>${Array.from({ length: 24 }, (_, n) => `<td>${n}00</td>`).join('')}</tr>
+</table>
+<p>End of the data</p>`
+
 const HOSTILE = `
 <p>Hostile text</p>
 <script>alert('script'); fetch('${FAR}/outside-script')</script>
@@ -563,5 +591,44 @@ test.describe('on a phone', () => {
         expect(overflow).toBe(0)
         await button(page, 'Back').click()
         await expect(row(page, 'Wide')).toBeVisible()
+    })
+
+    test('the fixed widths of a newsletter give way in a narrow frame, and stay in a wide one', async ({
+        page,
+        newMember,
+        server,
+    }) => {
+        const person = await withMailbox(server, await newMember())
+        await send(server, {
+            to: person.address,
+            subject: 'News',
+            text: 'News.',
+            html: NEWSLETTER,
+        })
+        await page.setViewportSize({ width: 1280, height: 720 })
+        await openMail(page, person)
+        await openThread(page, 'News')
+        const outer = body(page).locator('table').first()
+        await expect.poll(async () => (await outer.boundingBox())?.width).toBe(600)
+
+        await page.setViewportSize(PHONE)
+        await expect(body(page).getByText('End of the news')).toBeVisible()
+        await expect.poll(() => sidewaysInFrame(page)).toBe(0)
+        await expect.poll(() => sidewaysOfPage(page)).toBe(0)
+    })
+
+    test('a data table with many columns never scrolls the page sideways', async ({
+        page,
+        newMember,
+        server,
+    }) => {
+        const person = await withMailbox(server, await newMember())
+        await send(server, { to: person.address, subject: 'Data', text: 'Data.', html: DATA })
+        await page.setViewportSize({ width: 1280, height: 720 })
+        await openMail(page, person)
+        await page.setViewportSize(PHONE)
+        await openThread(page, 'Data')
+        await expect(body(page).getByText('End of the data')).toBeVisible()
+        await expect.poll(() => sidewaysOfPage(page)).toBe(0)
     })
 })
