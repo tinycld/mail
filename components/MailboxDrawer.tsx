@@ -15,6 +15,7 @@ import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { useCanWriteMail } from '../hooks/use-can-write-mail'
 import { useDomains } from '../hooks/use-domains'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { type MailboxMember, useMailboxMembers } from '../hooks/use-mailbox-members'
@@ -55,7 +56,7 @@ function OpenedMailbox({ mailbox }: { mailbox: SharedMailbox | undefined }) {
 
 function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
     const [opened, setOpened] = useState<Opened | null>(null)
-    const { rows, isAdmin, canRename, canManage, ownRow, accessGroup } = useMailboxMembers(
+    const { rows, isAdmin, canRename, canManage, ownRow, accessGroups } = useMailboxMembers(
         mailbox.id
     )
     const { changeRole, remove } = useMemberMutations()
@@ -93,7 +94,7 @@ function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
                             onPress={() => setOpened({ kind: 'member' })}
                         />
                         <LeaveNote isAdmin={isAdmin} isMember={ownRow !== undefined} />
-                        <GroupNote group={accessGroup} />
+                        <GroupNote groups={accessGroups} />
                     </View>
                     <View className="gap-3">
                         <SectionTitle text="Addresses" />
@@ -179,11 +180,14 @@ function LeaveNote({ isAdmin, isMember }: { isAdmin: boolean; isMember: boolean 
     return <Note text="To leave this mailbox, ask another owner to remove you." />
 }
 
-function GroupNote({ group }: { group: string | null }) {
-    if (!group) return null
-    return (
-        <Note text={`Your access comes from the group ${group}. An owner can remove the group.`} />
-    )
+function GroupNote({ groups }: { groups: string[] }) {
+    const [first, ...more] = groups
+    if (!first) return null
+    const text =
+        more.length === 0
+            ? `Your access comes from the group ${first}. An owner can remove the group.`
+            : 'Your access comes from your groups. An owner can remove them.'
+    return <Note text={text} />
 }
 
 interface OpenedDialogProps {
@@ -199,7 +203,9 @@ interface OpenedDialogProps {
 function OpenedDialog(props: OpenedDialogProps) {
     const { opened, mailbox, members, ownRow, onRemove, onClose, isRemoving } = props
     const { active } = useDomains()
-    if (!opened) return null
+    const canWrite = useCanWriteMail()
+    // Each dialog writes, and one that is open goes when the level becomes `readonly`
+    if (!opened || !canWrite) return null
     if (opened.kind === 'member') {
         const taken = new Set(
             members.map(m => (m.group_id ? `group:${m.group_id}` : `user:${m.user}`))

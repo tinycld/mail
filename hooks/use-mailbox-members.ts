@@ -77,10 +77,10 @@ export function useMailboxMembers(mailboxId: string) {
         canRename: canWrite && isAdmin,
         canManage: canWrite && (isAdmin || role === 'owner'),
         ownRow: sorted.find(row => row.id === ownRow?.id),
-        /** The name of the group that gives the access, for a person with no row of their own. */
-        accessGroup: ownRow
-            ? null
-            : (rows.find(row => row.group_id && groupIds.has(row.group_id))?.name ?? null),
+        /** The names of the groups that give the access, for a person with no row of their own. */
+        accessGroups: ownRow
+            ? []
+            : rows.filter(row => row.group_id && groupIds.has(row.group_id)).map(row => row.name),
     }
 }
 

@@ -243,6 +243,65 @@ test('an owner through a group sees where the access comes from', async ({
     await expect(button(page, `Remove ${name}`)).toHaveCount(0)
 })
 
+test('an owner through two groups is not told of one', async ({ page, newMember, server }) => {
+    const lead = await newMember()
+    const groups = await insertRows(server, 'user_groups', [
+        { name: 'Day crew' },
+        { name: 'Late crew' },
+    ])
+    await insertRows(
+        server,
+        'group_members',
+        groups.map(group_id => ({ group_id, user: lead.id }))
+    )
+    await makeSharedMailbox(
+        server,
+        'Dock',
+        groups.map(group_id => ({ group_id }))
+    )
+
+    await loginAs(page, lead.email, lead.password)
+    await openMailboxes(page)
+    await row(page, 'Dock').click()
+    await expect(
+        text(page, 'Your access comes from your groups. An owner can remove them.')
+    ).toBeVisible()
+})
+
+test('an open dialog of a mailbox goes when the level becomes readonly', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    await makeSharedMailbox(server, 'Shut', [{ user: person.id }])
+    await loginAs(page, person.email, person.password)
+    await openMailboxes(page)
+    await row(page, 'Shut').click()
+    await button(page, 'Add address').click()
+    await expect(dialog(page, 'Add address')).toBeVisible()
+
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await expect(dialog(page, 'Add address')).toHaveCount(0)
+    await expect(dialog(page, 'Shut')).toBeVisible()
+})
+
+test('the dialog of "My email" goes when the level becomes readonly', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    await reconcile(server)
+    await loginAs(page, person.email, person.password)
+    await openSettingsItem(page, 'My email', 'mail')
+    await page.getByRole('button', { name: /^Change the name for / }).click()
+    await expect(dialog(page, 'Name for this address')).toBeVisible()
+
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await expect(dialog(page, 'Name for this address')).toHaveCount(0)
+})
+
 test('a mailbox with too many members is not deleted', async ({ page, newMember, server }) => {
     const admin = await newMember('admin')
     // Rows of one person, which the database takes: 501 persons would cost an account each

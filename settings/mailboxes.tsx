@@ -68,7 +68,7 @@ function MailboxScreen() {
             />
             <NewMailbox
                 key={screen.creations}
-                isOpen={screen.isCreating}
+                isOpen={screen.isCreating && screen.canCreate}
                 domains={screen.domains.active}
                 onClose={screen.endCreate}
             />

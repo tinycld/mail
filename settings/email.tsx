@@ -39,7 +39,7 @@ function OwnAddresses() {
             </View>
             <NoAddress isVisible={isReady && rows.length === 0} />
             {items}
-            <NameDialog address={named} onClose={() => setNamed(null)} />
+            <NameDialog address={canWrite ? named : null} onClose={() => setNamed(null)} />
         </View>
     )
 }
