@@ -43,8 +43,23 @@ describe('the rows of an action', () => {
         expect(changes[0]?.set).toEqual({ folder: 'ar' })
     })
 
-    test('All Mail takes each row that is not a draft, and skips a row that is there', () => {
+    test('All Mail takes the rows of its list: no draft, no junk and no trash', () => {
         expect(ids(moveChanges(rows, 'all', 'trash', boxes))).toEqual(['first', 'last', 'reply'])
+        expect(ids(seenChanges(rows, 'all', true, boxes))).toEqual(['first', 'last', 'reply'])
+    })
+
+    test('a sent message stays in Sent when its thread is filed from All Mail or Starred', () => {
+        for (const view of ['all', 'starred'] as const) {
+            for (const special of ['archive', 'junk', 'inbox'] as const) {
+                expect(ids(moveChanges(rows, view, special, boxes))).not.toContain('reply')
+            }
+        }
+        expect(ids(moveChanges(rows, 'all', 'archive', boxes))).toEqual(['first', 'last'])
+    })
+
+    test('a thread that is wholly in the trash comes back from All Mail', () => {
+        const binned = [state('a', 'tr', 1), state('b', 'tr', 2)]
+        expect(ids(moveChanges(binned, 'all', 'inbox', boxes))).toEqual(['a', 'b'])
     })
 
     test('Starred takes the rows of its list: no junk and no trash', () => {
@@ -69,12 +84,12 @@ describe('the rows of an action', () => {
     })
 
     test('undo puts each message back into the folder that it came from', () => {
-        const moved = moveChanges(rows, 'all', 'archive', boxes)
-        const now = rows.map(row => (row.folder === 'dr' ? row : { ...row, folder: 'ar' }))
+        const moved = moveChanges(rows, 'all', 'trash', boxes)
+        const now = rows.map(row => (row.folder === 'dr' ? row : { ...row, folder: 'tr' }))
         const back = Object.fromEntries(
             undoChanges(now, moved).map(change => [change.id, change.set.folder])
         )
-        expect(back).toEqual({ first: 'in', reply: 'out', last: 'in', binned: 'tr' })
+        expect(back).toEqual({ first: 'in', reply: 'out', last: 'in' })
     })
 
     test('undo leaves a message that another person moved since', () => {

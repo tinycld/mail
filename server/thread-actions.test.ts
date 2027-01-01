@@ -78,8 +78,7 @@ async function deliverThread() {
             to: address,
             subject: n === 0 ? 'A subject' : 'Re: A subject',
             text: 'A text.',
-            headers:
-                n === 0 ? { 'Message-ID': root } : { 'In-Reply-To': root, References: root },
+            headers: n === 0 ? { 'Message-ID': root } : { 'In-Reply-To': root, References: root },
         })
     }
     await untilPasses(async () => expect(await stateRows()).toHaveLength(MESSAGES))
@@ -87,13 +86,12 @@ async function deliverThread() {
     folders = await rows(owner, 'mailproto/folders')
 }
 
-const stateRows = async () =>
-    (await rows(owner, STATES)).filter(row => row.mailbox === mailbox)
+const stateRows = async () => (await rows(owner, STATES)).filter(row => row.mailbox === mailbox)
 
 const folderId = (special: string) =>
     String(folders.find(row => row.mailbox === mailbox && row.special === special)?.id)
 
-const opsOf = async (set: () => Record<string, unknown>): Promise<WriteOp[]> =>
+const opsOf = async (set: () => Row): Promise<WriteOp[]> =>
     (await stateRows()).map(row => ({
         op: 'update',
         collection: STATES,
@@ -107,7 +105,8 @@ const values = async () =>
 test('a reader of the mailbox writes no state', async () => {
     await longThread()
     const before = await values()
-    for (const set of [{ seen: true }, { flagged: true }, { folder: folderId('trash') }]) {
+    const writes: Row[] = [{ seen: true }, { flagged: true }, { folder: folderId('trash') }]
+    for (const set of writes) {
         await expect(reader.connection.write(await opsOf(() => set))).rejects.toMatchObject(denied)
     }
     expect(await values()).toEqual(before)

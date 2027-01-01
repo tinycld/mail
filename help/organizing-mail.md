@@ -29,7 +29,7 @@ On a phone app, swipe a row to the left to archive it or to move it to the trash
 
 ## Which messages change
 
-An action changes the messages of the conversation that are in the folder that you opened. In **All Mail**, it changes each message that is not a draft. A message that arrives during a move stays in the inbox.
+An action changes the messages of the conversation that are in the folder that you opened. In **All Mail** and **Starred**, it does not change messages in **Spam** or **Trash**, and your sent messages stay in **Sent** unless you move the conversation to the trash. A message that arrives during a move stays in the inbox.
 
 ## To undo a move
 

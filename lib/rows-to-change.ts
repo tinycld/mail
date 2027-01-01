@@ -41,14 +41,21 @@ const ofThreads = (rows: readonly StateRow[], boxes: readonly ActionBox[]) =>
         (row): row is ThreadRow => !!row.thread && row.folder !== foldersOf(row, boxes).drafts
     )
 
-/** The rows of the open folder. All Mail has each row. Starred leaves out junk and trash, as its list does. */
+/**
+ * The rows of the open folder. All Mail and Starred leave out junk and trash, as their lists do: a move there must not
+ * bring a binned message back. A thread with no other row is open by a link, and then the action is for all of it.
+ */
 function inView(rows: readonly StateRow[], view: ViewFolder, boxes: readonly ActionBox[]) {
-    return ofThreads(rows, boxes).filter(row => {
-        if (view === 'all') return true
-        const folders = foldersOf(row, boxes)
-        if (view === 'starred') return row.folder !== folders.junk && row.folder !== folders.trash
-        return row.folder === folders[view]
+    const all = ofThreads(rows, boxes)
+    if (view !== 'all' && view !== 'starred') {
+        return all.filter(row => row.folder === foldersOf(row, boxes)[view])
+    }
+    const listed = all.filter(row => {
+        const { junk, trash } = foldersOf(row, boxes)
+        return row.folder !== junk && row.folder !== trash
     })
+    const threads = new Set(listed.map(row => row.thread))
+    return [...listed, ...all.filter(row => !threads.has(row.thread))]
 }
 
 function changesOf(rows: ThreadRow[], setOf: (row: ThreadRow) => RowValues | null) {
@@ -67,8 +74,12 @@ export function moveChanges(
     special: SpecialFolder,
     boxes: readonly ActionBox[]
 ) {
+    // From a list of all folders, a sent message stays in Sent, except in the trash: a binned thread leaves Sent
+    const keepsSent = (view === 'all' || view === 'starred') && special !== 'trash'
     return changesOf(inView(rows, view, boxes), row => {
-        const folder = foldersOf(row, boxes)[special]
+        const folders = foldersOf(row, boxes)
+        const folder = folders[special]
+        if (keepsSent && row.folder === folders.sent) return null
         return folder && folder !== row.folder ? { folder } : null
     })
 }
@@ -105,10 +116,9 @@ export function starChanges(
     if (!on) return changesOf(ofThreads(rows, boxes), row => (row.flagged ? { flagged: on } : null))
     const shown = inView(rows, view, boxes)
     const marked = new Set(shown.filter(row => row.flagged).map(row => row.thread))
-    return changesOf(
-        lastOfEach(shown.filter(row => !marked.has(row.thread))),
-        () => ({ flagged: on })
-    )
+    return changesOf(lastOfEach(shown.filter(row => !marked.has(row.thread))), () => ({
+        flagged: on,
+    }))
 }
 
 /** Puts each row back, and leaves a row that no longer has the values of the action. */

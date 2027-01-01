@@ -24,7 +24,6 @@ const of = (state: MailSelectionState, list: string) =>
 export const useMailSelectionStore = create<MailSelectionState>()(set => ({
     ...empty,
     select: (list, selected) => set(state => ({ list, selected, focus: of(state, list).focus })),
-    focusRow: (list, focus) =>
-        set(state => ({ list, focus, selected: of(state, list).selected })),
+    focusRow: (list, focus) => set(state => ({ list, focus, selected: of(state, list).selected })),
 }))
 resetOnUserChange(useMailSelectionStore)

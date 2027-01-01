@@ -2,8 +2,8 @@ import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts'
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
 import { useMemo, useRef } from 'react'
-import { useMailSelectionStore } from '../stores/mail-selection-store'
 import type { ActionId } from '../lib/thread-action-list'
+import { useMailSelectionStore } from '../stores/mail-selection-store'
 
 /** A key of the mail screens. A key whose `run` is null does nothing, and the press stays with what has the focus. */
 interface Key {

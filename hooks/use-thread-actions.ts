@@ -7,15 +7,15 @@ import { MOST_IN_LIST } from '../lib/list-scope'
 import {
     moveChanges,
     type RowChange,
-    seenChanges,
     type StateRow,
+    seenChanges,
     starChanges,
     undoChanges,
 } from '../lib/rows-to-change'
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
 import type mailproto from '../shared/mailproto'
-import { useMailboxes } from './use-mailboxes'
 import { useMailCollections } from './use-mail-collections'
+import { useMailboxes } from './use-mailboxes'
 
 /**
  * The most rows of one action. One write is all or nothing, and the server stops a write of some thousand rows at its
@@ -127,6 +127,13 @@ function showFailure(error: unknown) {
     })
 }
 
+/** A thread with sent messages only has nothing to archive from All Mail, and the press must not be silent. */
+function showNothingMoved() {
+    useToastStore
+        .getState()
+        .addToast({ title: 'Nothing to move', variant: 'info', duration: FAILURE_MS })
+}
+
 function showUndo(title: string, undo: () => void) {
     const action = {
         label: 'Undo',
@@ -148,7 +155,8 @@ export function useThreadActions(view: ViewFolder) {
     const { mutate } = useMutation({
         mutationFn: (job: Job) => changeStates(states, job),
         onSuccess: (changes: RowChange[], { done }: Job) => {
-            if (!done || changes.length === 0) return
+            if (!done) return
+            if (changes.length === 0) return showNothingMoved()
             const threads = [...new Set(changes.map(change => change.thread))]
             showUndo(done, () => mutate({ threads, plan: rows => undoChanges(rows, changes) }))
         },

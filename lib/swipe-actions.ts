@@ -2,7 +2,12 @@ import type { SwipeAction } from '@tinycld/core/client/components/SwipeableRow'
 import { Archive, Trash2 } from 'lucide-react-native'
 import type { ActionId } from './thread-action-list'
 
-const SWIPES: { id: ActionId; icon: SwipeAction['icon']; label: string; tone: SwipeAction['tone'] }[] = [
+const SWIPES: {
+    id: ActionId
+    icon: SwipeAction['icon']
+    label: string
+    tone: SwipeAction['tone']
+}[] = [
     { id: 'archive', icon: Archive, label: 'Archive', tone: 'primary' },
     { id: 'trash', icon: Trash2, label: 'Trash', tone: 'danger' },
 ]

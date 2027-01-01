@@ -31,12 +31,12 @@ export function MailRow(row: MailRowProps) {
     const weight = row.isUnread ? 'font-bold' : ''
     return (
         <View
+            testID="mail-row"
             // In the dark theme, `border` has the color of an unread row, so such a row has the line of the page
             className={`flex-row items-center border-b ${row.isUnread ? 'border-background bg-unread-background' : 'border-border bg-background'}`}
         >
             <RowBox subject={row.subject} select={row.select} />
             <Pressable
-                testID="mail-row"
                 accessibilityRole="button"
                 aria-current={row.isFocused || undefined}
                 onPress={row.onPress}

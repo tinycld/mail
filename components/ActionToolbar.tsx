@@ -1,4 +1,7 @@
-import { ResponsiveToolbar, type ToolbarItem } from '@tinycld/core/client/components/ResponsiveToolbar'
+import {
+    ResponsiveToolbar,
+    type ToolbarItem,
+} from '@tinycld/core/client/components/ResponsiveToolbar'
 import {
     Archive,
     FolderInput,

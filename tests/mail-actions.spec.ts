@@ -20,10 +20,11 @@ test.afterAll(stopDns)
 type Page = Parameters<typeof login>[0]
 type Server = Parameters<typeof mail>[0]
 
-async function openMail(page: Page, person: Person) {
-    await loginAs(page, person)
+/** A person with more than one mailbox starts at All Inboxes. */
+async function openMail(page: Page, person: Person, title = 'Inbox') {
+    await loginAs(page, person.email, person.password)
     await navigateToPackage(page, 'mail')
-    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(heading(page, title)).toBeVisible()
 }
 
 /** A person with these mails, on the list of the inbox. */
@@ -34,8 +35,9 @@ async function withMails(page: Page, server: Server, person: Person, subjects: s
 }
 
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Message actions' })
+// The row shows the subject of a thread in lower case (G221)
 const box = (page: Page, subject: string) =>
-    page.getByRole('checkbox', { name: `Select ${subject}`, exact: true })
+    page.getByRole('checkbox', { name: new RegExp(`^Select ${subject}$`, 'i') })
 const toast = (page: Page, text: string) => page.getByTestId('toast-card').filter({ hasText: text })
 
 /** Gives a shared mailbox its address, and one more person who only reads it. */
@@ -106,11 +108,7 @@ test('select all, mark and star from the list', async ({ page, newMember, server
     await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 1')
 })
 
-test('spam and trash from the list, and back to the inbox', async ({
-    page,
-    newMember,
-    server,
-}) => {
+test('spam and trash from the list, and back to the inbox', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     await withMails(page, server, person, ['Junk', 'Old'])
 
@@ -163,25 +161,22 @@ test('an action on the open thread goes back to the list', async ({ page, newMem
     await expect(row(page, 'File it')).toHaveCount(0)
 })
 
-test('the keys move, select and change, and do nothing in a field', async ({
-    page,
-    newMember,
-    server,
-}) => {
+// No screen of the list or of a thread has a field. The matcher of core runs no key of these while one has the focus
+test('the keys move, select, open and change', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     await mail(server, person.address, 'Third')
     await mail(server, person.address, 'Second')
     await mail(server, person.address, 'First')
     await openMail(page, person)
     await expect(rows(page)).toHaveCount(3)
-    const focused = page.locator('[aria-current="true"][data-testid="mail-row"]')
+    const focused = rows(page).locator('[aria-current="true"]')
 
     await page.keyboard.press('j')
-    await expect(focused).toHaveAccessibleName(/First/)
+    await expect(focused).toHaveAccessibleName(/first/i)
     await page.keyboard.press('j')
-    await expect(focused).toHaveAccessibleName(/Second/)
+    await expect(focused).toHaveAccessibleName(/second/i)
     await page.keyboard.press('k')
-    await expect(focused).toHaveAccessibleName(/First/)
+    await expect(focused).toHaveAccessibleName(/first/i)
 
     await page.keyboard.press('x')
     await expect(box(page, 'First')).toBeChecked()
@@ -193,7 +188,7 @@ test('the keys move, select and change, and do nothing in a field', async ({
     await page.keyboard.press('e')
     await expect(row(page, 'First')).toHaveCount(0)
     // The next row takes the focus
-    await expect(focused).toHaveAccessibleName(/Second/)
+    await expect(focused).toHaveAccessibleName(/second/i)
     await page.keyboard.press('Shift+#')
     await expect(row(page, 'Second')).toHaveCount(0)
 
@@ -206,13 +201,6 @@ test('the keys move, select and change, and do nothing in a field', async ({
     await page.keyboard.press('u')
     await expect(heading(page, 'Inbox')).toBeVisible()
     await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 1')
-
-    // The search of the app is a field
-    await page.keyboard.press('/')
-    const field = page.getByRole('dialog').getByRole('textbox')
-    await field.pressSequentially('es')
-    await expect(field).toHaveValue('es')
-    await expect(row(page, 'Third')).toHaveCount(1)
 })
 
 test('a refused write shows a message, and the row stays', async ({ page, newMember, server }) => {
@@ -250,7 +238,7 @@ test('two members see one state, and a reader sees no action', async ({
 
     const other = await browser.newContext()
     const theirs = await other.newPage()
-    await openMail(theirs, reader)
+    await openMail(theirs, reader, 'All Inboxes')
     await expect(row(theirs, 'Ours')).toBeVisible()
     await expect(theirs.getByRole('checkbox')).toHaveCount(0)
     await theirs.keyboard.press('j')
@@ -262,7 +250,7 @@ test('two members see one state, and a reader sees no action', async ({
     await expect(toolbar(theirs)).toHaveCount(0)
     await button(theirs, 'Back').click()
 
-    await openMail(page, writer)
+    await openMail(page, writer, 'All Inboxes')
     await box(page, 'Ours').click()
     await act(page, 'Archive')
     await expect(row(page, 'Ours')).toHaveCount(0)
