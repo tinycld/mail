@@ -37,7 +37,11 @@ export function MailRow(row: MailRowProps) {
                     <Count messages={row.messages} />
                 </View>
                 <View className="min-w-0 flex-1 md:flex-row md:items-center md:gap-2">
-                    <Text numberOfLines={1} className={`shrink text-sm text-foreground ${weight}`}>
+                    <Text
+                        testID="mail-subject"
+                        numberOfLines={1}
+                        className={`shrink text-sm text-foreground ${weight}`}
+                    >
                         {row.subject || '(no subject)'}
                     </Text>
                     <Text
