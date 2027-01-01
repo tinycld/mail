@@ -5,6 +5,7 @@ import { useParams } from 'one'
 import { Text, View } from 'react-native'
 import { DraftList } from '../components/DraftList'
 import { ListHeader } from '../components/ListHeader'
+import { MailSearch } from '../components/MailSearch'
 import { ThreadList } from '../components/ThreadList'
 import { useMailPage } from '../hooks/use-mail-page'
 import type { MailParams } from '../lib/thread-view'
@@ -18,8 +19,10 @@ export default function MailPage() {
         <View className="flex-1 bg-background">
             <DocumentTitle pkg="Mail" title={page.leaf} />
             <ListHeader title={page.title} mailbox={page.mailboxName} unread={page.unread} />
-            <Notice text={page.notice} />
-            <List page={page} />
+            <MailSearch params={params as Record<string, string | undefined>}>
+                <Notice text={page.notice} />
+                <List page={page} />
+            </MailSearch>
         </View>
     )
 }

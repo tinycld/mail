@@ -1,0 +1,144 @@
+// The results of the search of the screen. A hit is a message of `mailproto`; the server gives only those that the
+// person reads. The folder of a hit is in its state rows, so a folder filter runs here, on the window of the search.
+import { inArray } from '@tanstack/db'
+import { useLiveQuery } from '@tanstack/react-db'
+import { useRef, useState } from 'react'
+import {
+    HITS_PAGE,
+    inFolder,
+    joinParts,
+    MOST_PAGES,
+    searchFailure,
+    searchNote,
+    snippetOf,
+} from '../lib/search-hits'
+import type { SpecialFolder } from '../lib/thread-view'
+import { type SearchForm, searchFormSchema, searchPlan } from '../shared/search-form'
+import { useMailSearchStore } from '../stores/mail-search-store'
+import { useMailCollections } from './use-mail-collections'
+import { useMailboxes } from './use-mailboxes'
+import { useSearchSources } from './use-search-sources'
+
+const FOLDER_NAMES: Record<SpecialFolder, string> = {
+    inbox: '',
+    sent: 'Sent',
+    drafts: 'Drafts',
+    archive: 'Archive',
+    junk: 'Spam',
+    trash: 'Trash',
+}
+
+/** Why a search sends nothing. */
+function hintOf(form: SearchForm) {
+    const issue = searchFormSchema.safeParse(form).error?.issues[0]
+    if (issue) return issue.message
+    if (searchPlan(form).some(part => part.letter)) return 'Type 2 or more letters or numbers.'
+    const typed = [form.q, form.from, form.to, form.subject, form.body]
+    return typed.some(text => text.trim()) ? 'Enter letters or numbers.' : 'Add a word to search.'
+}
+
+/** The state rows of the hits, by message. */
+function useHitStates(ids: string[]) {
+    const { states } = useMailCollections()
+    // A list of no id still names one, so that the query reads no row
+    const wanted = ids.length > 0 ? ids.toSorted() : ['']
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['mail-search-states', wanted.join(' ')],
+        query: q => q.from({ state: states }).where(({ state }) => inArray(state.message, wanted)),
+    })
+    return {
+        byMessage: new Map((data ?? []).map(state => [state.message, state])),
+        isReady,
+        isError: isLoadingError || isCrashed,
+    }
+}
+
+function useHits() {
+    const form = useMailSearchStore(s => s.form)
+    const pages = useMailSearchStore(s => s.pages)
+    const [attempt, setAttempt] = useState(0)
+    const limit = pages * HITS_PAGE
+    const parts = searchPlan(form)
+    const sent = parts.filter(part => part.text)
+    const found = useSearchSources(parts, limit, attempt)
+    const joined = joinParts(
+        parts.map(part => ({
+            part,
+            rows: part.text ? (found[sent.indexOf(part)]?.rows ?? []) : undefined,
+        })),
+        limit
+    )
+    const states = useHitStates(joined.hits.map(hit => hit.id))
+    const { list } = useMailboxes()
+    const specialOf = new Map(
+        list.flatMap(box =>
+            Object.entries(box.folders).map(([kind, id]) => [id, kind as SpecialFolder] as const)
+        )
+    )
+    const labels = new Map(list.map(box => [box.id, box.label]))
+    const rows = inFolder(joined.hits, form.folder, states.byMessage, specialOf).map(hit => {
+        const state = states.byMessage.get(hit.id)
+        const special = state ? specialOf.get(state.folder) : undefined
+        const isOwnText = hit.direction !== 'in'
+        return {
+            id: hit.id,
+            thread: hit.thread,
+            isDraft: hit.direction === 'draft',
+            who: isOwnText
+                ? `To: ${hit.to_text || 'No recipient'}`
+                : hit.from_name || hit.from_address || '',
+            subject: hit.subject ?? '',
+            snippet: snippetOf(hit),
+            receivedAt: hit.received_at,
+            isUnread: state ? !state.seen : false,
+            isStarred: state?.flagged ?? false,
+            hasAttachments: hit.has_attachments,
+            mailbox: list.length > 1 ? (labels.get(hit.mailbox) ?? null) : null,
+            folder: (special && FOLDER_NAMES[special]) || null,
+        }
+    })
+    const failure = found.find(each => each.failure)?.failure
+    return {
+        form,
+        rows,
+        sent,
+        limit,
+        pages,
+        isFull: joined.isFull,
+        isNarrowed: Boolean(form.folder) || sent.length > 1 || parts.some(part => part.letter),
+        isReady: found.every(each => each.isReady) && states.isReady,
+        failure: failure ?? (states.isError ? 'unknown' : null),
+        retry: () => setAttempt(now => now + 1),
+    }
+}
+
+export type SearchHit = ReturnType<typeof useHits>['rows'][number]
+
+export function useMailSearch() {
+    const more = useMailSearchStore(s => s.more)
+    const hits = useHits()
+    // The rows of before stay until the new ones are all in: for a new mail that matches, and for more hits
+    const shown = useRef<{ form: SearchForm; rows: SearchHit[]; note: string | null } | null>(null)
+    const note = searchNote({
+        count: hits.rows.length,
+        limit: hits.limit,
+        isFull: hits.isFull,
+        isNarrowed: hits.isNarrowed,
+        labels: hits.sent.map(part => part.label),
+    })
+    const isReady = hits.isReady && !hits.failure
+    if (isReady) shown.current = { form: hits.form, rows: hits.rows, note }
+    const held = shown.current?.form === hits.form ? shown.current : null
+    const canShowMore = hits.isFull && hits.pages < MOST_PAGES
+    return {
+        hint: hits.sent.length === 0 ? hintOf(hits.form) : null,
+        errorText: hits.failure ? searchFailure(hits.failure) : null,
+        retry: hits.retry,
+        rows: held?.rows ?? [],
+        note: held?.note && hits.isFull && !canShowMore ? `${held.note} Add a word.` : held?.note,
+        isLoading: !held && !hits.failure,
+        isFull: hits.isFull,
+        canShowMore,
+        more,
+    }
+}
