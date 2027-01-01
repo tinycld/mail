@@ -54,7 +54,7 @@ Click an attachment to download. There's no in-app preview yet; consider saving 
 
 ## Moving through a long list
 
-The list shows 100 conversations at a time, newest first. Use the **Newer** and **Older** arrows at the top right of the list to move between pages; the text beside them shows where you are, for example `101–200 of 342`. New mail lands on the first page. When you are on a later page, go back to the first page or watch the Inbox badge in the sidebar to see new arrivals.
+The list shows the newest conversations first. Scroll down, or press **Show older mail**, to see older ones. See [Folders and lists](help://mail:folders).
 
 ## See also
 
