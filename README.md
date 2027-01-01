@@ -6,9 +6,11 @@ A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a 
 
 ## Rule of the server code
 
-**No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
+**No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
 
 So the audit log has no entry for the create, rename or delete of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes (`server/audit.ts`).
+
+The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the hook when G217 is done.
 
 ## What it does
 

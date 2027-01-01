@@ -1,8 +1,8 @@
 // No hook of this package runs in the transaction of a delivery: a hook that fails there makes the server refuse the mail
 // with `451`. At the pin, that transaction (`store_copies` of `ferrobase-pkg-mailproto`) writes these collections:
 // `mailboxes` (the counters), `folders` (the first mail of a new mailbox), `threads`, `messages`, `states` and
-// `thread_states`. So no `before` and no `beforeCommit` hook of this package can be on one of them. A server test cannot
-// make a hook of ours fail, so this test reads in the log which hooks of ours ran.
+// `thread_states`. It also writes rows of `files` of core. So no `before` and no `beforeCommit` hook of this package can
+// be on one of them. A server test cannot make a hook of ours fail, so this test reads in the log which hooks of ours ran.
 import { newId } from '@ferrobase/client'
 import {
     insert,
