@@ -197,22 +197,6 @@ test('with no new owner the mailbox stays as it is', async () => {
     ).toEqual([])
 })
 
-test('a guest as the new owner gets no member row, and the log has no name and no address', async () => {
-    const leaver = await person('Gone Leaver')
-    const guest = await clients.signIn('guest')
-    const before = membersOf(leaver.mailbox)
-
-    const done = await remove(leaver, guest)
-
-    expect(done.status).toBe(200)
-    expect(done.body.packages.mail).toBeUndefined()
-    expect(membersOf(leaver.mailbox)).toEqual(before)
-    await untilPasses(async () => expect(guestLines(leaver.mailbox)).toHaveLength(1))
-    const lines = guestLines(leaver.mailbox)
-    expect(lines[0]).not.toContain('Gone Leaver')
-    expect(lines[0]).not.toContain('@')
-})
-
 test.each([
     'reader',
     'member',
@@ -264,20 +248,49 @@ test('a shared mailbox of the last owner goes to the new owner, and with none it
     expect(roles(left)).toEqual({ [kept.id]: 'owner' })
 })
 
-// Also of `mailproto`: it refuses the whole delete before the guest could get an address or a mailbox
-test('a guest cannot take over from the last owner of a shared mailbox', async () => {
-    const leaver = await person('Refused Leaver')
-    await onlyOwnerOf(leaver, 'refused')
-    const guest = await clients.signIn('guest')
+/** Each row of the tables of mail, of `mailproto` and of this package, and of the audit log about them. */
+function mailRows() {
+    const tables = inDatabase(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'mail*' AND sql NOT LIKE '%VIRTUAL%' AND name NOT LIKE '%fts%' ORDER BY name"
+    ).map(({ name }) => String(name))
+    const ofTables = tables.map(table => [table, inDatabase(`SELECT * FROM "${table}"`)])
+    const audit = inDatabase(
+        "SELECT * FROM core_audit_logs WHERE resource_type GLOB 'mail*' ORDER BY id"
+    )
+    return Object.fromEntries([...ofTables, ['audit', audit]])
+}
 
+// Core refuses a guest. Its hook can run after that of this package, so the refusal must take all writes back
+test('a removal with a guest as the new owner is refused and leaves all mail rows', async () => {
+    const leaver = await person('Refused Leaver')
+    // A mailbox of each kind that a removal hands over, and an arrival row of the leaver
+    await inherited('Gone before a refusal', leaver)
+    await onlyOwnerOf(leaver, 'refused')
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: leaver.address,
+        subject: 'mail before a refusal',
+        text: 'A text.',
+    })
+    await untilPasses(async () => {
+        const arrived = await rows(leaver, 'mail/arrivals')
+        expect(arrived.map(row => row.subject)).toContain('mail before a refusal')
+    })
+    const guest = await clients.signIn('guest')
+    await reconcile()
+    const before = mailRows()
+    expect(before.mail_arrivals?.length).toBeGreaterThan(0)
+    expect(before.mailproto_members?.length).toBeGreaterThan(0)
+
+    const dry = await remove(leaver, guest, '&dryRun=true')
     const done = await remove(leaver, guest)
 
-    expect(done.status).toBe(409)
+    expect([dry.status, done.status]).toEqual([409, 409])
     expect(done.body.error.detail).toMatchObject({
-        package: 'mailproto',
-        reason: 'mail_target_guest',
+        package: 'core',
+        reason: 'offboard_guest_heir',
     })
-    expect(roles(leaver.mailbox)).toEqual({ [leaver.id]: 'owner' })
+    expect(mailRows()).toEqual(before)
 })
 
 /** A mailbox of a removed person, which `holder` got at the removal. */
@@ -286,12 +299,6 @@ async function inherited(name: string, holder: SignedInClient) {
     expect((await remove(gone, holder)).status).toBe(200)
     return gone
 }
-
-const guestLines = (mailbox: string) =>
-    log
-        .read()
-        .split('\n')
-        .filter(line => line.includes('mail.offboard') && line.includes(mailbox))
 
 test('a mailbox that a person inherited goes on to the next owner, with its old mail', async () => {
     const first = await person('Ada First')
@@ -360,32 +367,14 @@ test.each([
     expect(membersOf(gone.mailbox)).toEqual(before)
 })
 
-test('a dry run with a guest as the new owner writes no warning', async () => {
-    const leaver = await person('Only Looked At')
-    const guest = await clients.signIn('guest')
-    expect((await remove(leaver, guest, '&dryRun=true')).status).toBe(200)
-    // The line of a later real removal shows that the log has come this far
-    const later = await person('Removed Later')
-    expect((await remove(later, guest)).status).toBe(200)
-    await untilPasses(async () => expect(guestLines(later.mailbox)).toHaveLength(1))
-
-    expect(guestLines(leaver.mailbox)).toEqual([])
-})
-
-test('an inherited mailbox goes to no guest, and stays with no new owner', async () => {
-    const toGuest = await person('Holder before a guest')
-    const first = await inherited('Gone before a guest', toGuest)
+test('an inherited mailbox stays with no new owner', async () => {
     const alone = await person('Holder with no heir')
-    const second = await inherited('Gone before nobody', alone)
-    const before = [membersOf(first.mailbox), membersOf(second.mailbox)]
-    const guest = await clients.signIn('guest')
+    const gone = await inherited('Gone before nobody', alone)
+    const before = membersOf(gone.mailbox)
 
-    expect((await remove(toGuest, guest)).status).toBe(200)
     expect((await remove(alone)).status).toBe(200)
 
-    expect([membersOf(first.mailbox), membersOf(second.mailbox)]).toEqual(before)
-    await untilPasses(async () => expect(guestLines(first.mailbox)).toHaveLength(1))
-    expect(guestLines(second.mailbox)).toHaveLength(0)
+    expect(membersOf(gone.mailbox)).toEqual(before)
 })
 
 test('a new owner who has a row of an inherited mailbox gets no second row', async () => {
