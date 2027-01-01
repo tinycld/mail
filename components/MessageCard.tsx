@@ -6,6 +6,7 @@ import { Pressable, Text, View } from 'react-native'
 import { useMarkRead } from '../hooks/use-mark-read'
 import type { Message, useMessages } from '../hooks/use-messages'
 import type { ThreadMessage } from '../hooks/use-thread'
+import { CARD_EDGE } from '../lib/card-edge'
 import { DeliveryBadge } from './DeliveryBadge'
 import { MessageBody } from './MessageBody'
 import { UnreadMark } from './RowMarks'
@@ -59,10 +60,10 @@ function ClosedCard({ isVisible, row, message, onPress }: ClosedProps) {
             accessibilityRole="button"
             accessibilityLabel={`Show message of ${date}${from}`}
             onPress={onPress}
-            className={`flex-row items-center gap-2 px-3 py-2 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget}`}
+            className={`justify-center py-2 web:focus-visible:ring-2 web:focus-visible:ring-ring ${CARD_EDGE} ${touchTarget}`}
         >
-            <UnreadMark isVisible={!row.seen} />
-            <View className="min-w-0 flex-1">
+            <GutterMark isVisible={!row.seen} />
+            <View>
                 <View className="flex-row justify-between gap-2">
                     <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
                         {sender}
@@ -117,9 +118,9 @@ function Shown({ row, messages, canMarkRead, onClose, message }: OpenProps & { m
                 accessibilityRole="button"
                 accessibilityLabel={`Hide message of ${formatDateTime(row.receivedAt)}`}
                 onPress={onClose}
-                className="flex-row items-start gap-2 px-3 pt-3 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring"
+                className={`flex-row items-start gap-2 pt-3 web:focus-visible:ring-2 web:focus-visible:ring-ring ${CARD_EDGE}`}
             >
-                <UnreadMark isVisible={!row.seen} />
+                <GutterMark isVisible={!row.seen} />
                 <View className="min-w-0 flex-1">
                     <Text className="text-sm font-semibold text-foreground">{from}</Text>
                     <Line label="To" value={message.to_text} />
@@ -129,7 +130,7 @@ function Shown({ row, messages, canMarkRead, onClose, message }: OpenProps & { m
                     {formatDateTime(row.receivedAt)}
                 </Text>
             </Pressable>
-            <View className="px-3 md:px-6">
+            <View className={CARD_EDGE}>
                 <DeliveryBadge rows={sent} />
             </View>
             <Content message={message} />
@@ -150,14 +151,18 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 function Content({ message }: { message: Message }) {
     if (message.verdict === 'virus') {
         return (
-            <Text className="p-3 text-sm text-danger md:px-6">
+            <Text className={`py-3 text-sm text-danger ${CARD_EDGE}`}>
                 This message has a virus. Its text and files are blocked.
             </Text>
         )
     }
+    return <MessageBody message={message} />
+}
+
+function GutterMark({ isVisible }: { isVisible: boolean }) {
     return (
-        <View className="md:px-3">
-            <MessageBody message={message} />
+        <View className="absolute top-4 left-1 md:left-2">
+            <UnreadMark isVisible={isVisible} />
         </View>
     )
 }

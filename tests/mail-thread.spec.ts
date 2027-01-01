@@ -477,6 +477,50 @@ test('a reader does not mark a message as read', async ({ page, newMember, serve
     expect(marks()).toEqual([])
 })
 
+test('the parts of a thread have one left edge, on a wide window and on a phone', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const first = `<edge-${Date.now()}@example.test>`
+    await send(server, {
+        to: person.address,
+        subject: 'Edge',
+        text: 'The old one.',
+        headers: { 'Message-ID': first },
+    })
+    await send(server, {
+        to: person.address,
+        subject: 'Re: Edge',
+        text: 'The new one.',
+        html: '<p>The new one.</p>',
+        headers: { 'In-Reply-To': first, References: first },
+    })
+    await openMail(page, person)
+    await openThread(page, 'Edge')
+    await expect(page.getByRole('img', { name: 'Unread' })).toHaveCount(0)
+    await button(page, 'Back').click()
+    await openThread(page, 'Edge')
+    const closed = cards(page).last()
+    const parts = [
+        cards(page).first().getByText('writer@example.test', { exact: true }),
+        body(page).getByText('The new one.'),
+        cards(page).first().getByText('Download original message'),
+        closed.getByText('writer@example.test', { exact: true }),
+        closed.getByText('The old one.'),
+    ]
+    for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
+        await page.setViewportSize(viewport)
+        await expect
+            .poll(async () => {
+                const boxes = await Promise.all(parts.map(part => part.boundingBox()))
+                return new Set(boxes.map(box => Math.round(box?.x ?? -1))).size
+            })
+            .toBe(1)
+    }
+})
+
 test('Back shows the list at the place that it had', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     // Enough rows for more than one page of the list

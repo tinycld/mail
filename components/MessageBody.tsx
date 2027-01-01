@@ -4,6 +4,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 import { useMessageBody } from '../hooks/use-message-body'
 import type { Message } from '../hooks/use-messages'
+import { CARD_EDGE } from '../lib/card-edge'
 import { AttachmentStrip } from './AttachmentStrip'
 
 const CSS = `
@@ -43,26 +44,29 @@ function BodyText({
 }) {
     if (html === null) {
         return (
-            <Text selectable className="p-3 text-sm text-foreground">
+            <Text selectable className={`py-3 text-sm text-foreground ${CARD_EDGE}`}>
                 {text}
             </Text>
         )
     }
+    // With the 12 points of the `body` of `CSS`, the text is at `CARD_EDGE`
     return (
-        <HtmlSurface
-            html={html}
-            css={CSS}
-            ariaLabel="Message text"
-            imagesAtOnce={PICTURES_AT_ONCE}
-            onLoadAgain={onLoadAgain}
-        />
+        <View className="px-1 md:px-3">
+            <HtmlSurface
+                html={html}
+                css={CSS}
+                ariaLabel="Message text"
+                imagesAtOnce={PICTURES_AT_ONCE}
+                onLoadAgain={onLoadAgain}
+            />
+        </View>
     )
 }
 
 function Failed({ retry, message }: { retry: () => void; message: Message }) {
     return (
         <>
-            <View className="flex-row flex-wrap items-center gap-2 p-3">
+            <View className={`flex-row flex-wrap items-center gap-2 py-3 ${CARD_EDGE}`}>
                 <Text className="text-sm text-muted-foreground">The text did not load.</Text>
                 <Button variant="outline" size="sm" onPress={retry}>
                     <ButtonText>Try again</ButtonText>

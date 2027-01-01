@@ -6,6 +6,7 @@ import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
 import { Platform, Text, View } from 'react-native'
 import { useMessageFiles } from '../hooks/use-message-files'
 import type { Message } from '../hooks/use-messages'
+import { CARD_EDGE } from '../lib/card-edge'
 import { type Attachment, attachmentsOf, previewKind } from '../shared/attachments'
 
 type Files = ReturnType<typeof useMessageFiles>
@@ -17,12 +18,12 @@ export function AttachmentStrip({ message, shown }: { message: Message; shown: s
         <FileRow key={file.id} file={file} files={files} />
     ))
     return (
-        <View className="gap-2 p-3">
+        <View className={`gap-2 py-3 ${CARD_EDGE}`}>
             {rows}
             <Button
                 variant="link"
                 size="sm"
-                className="self-start"
+                className="self-start px-0"
                 isDisabled={files.original.isPending}
                 onPress={() => files.original.mutate()}
             >
