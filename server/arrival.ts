@@ -31,7 +31,14 @@ async function addressOf(tx: Tx, id: string | null) {
  * Writes the row of the message, with the id of the message, so a second run writes nothing. A message that is gone gives
  * no row. A read that fails fails the job: a guess could say "not automatic" of an automatic mail.
  */
-export async function writeArrival(db: Pick<AdminDb, 'transaction'>, id: string): Promise<void> {
+export async function writeArrival(
+    db: Pick<AdminDb, 'transaction'>,
+    id: string,
+    afterCreate: (
+        tx: Tx,
+        arrival: { id: string; mailbox: string; received_at: number }
+    ) => Promise<void> = async () => {}
+): Promise<void> {
     await db.transaction(async tx => {
         if (await tx.get('mail/arrivals', id, { fields: ['message'] })) return
         // Never the texts or the parts: one message can have some MiB of them
@@ -72,6 +79,7 @@ export async function writeArrival(db: Pick<AdminDb, 'transaction'>, id: string)
             },
             { record: false }
         )
+        await afterCreate(tx, { id, mailbox: message.mailbox, received_at: message.received_at })
     })
 }
 

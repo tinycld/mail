@@ -5,8 +5,16 @@ import { folderFrom } from '../lib/thread-view'
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 export default function ThreadPage() {
-    const params = useParams<{ id: string; in?: string }>()
-    const id = params.id ?? ''
-    // Another thread starts with its own open cards
-    return <ThreadView key={id} id={id} folder={folderFrom(params.in)} />
+    // `message`: the message of a link, such as of a notification
+    const params = useParams<{ id: string; in?: string; message?: string }>()
+    const { id = '', message } = params
+    // Another thread, or a link to another message of it, starts with its own open cards
+    return (
+        <ThreadView
+            key={`${id}:${message ?? ''}`}
+            id={id}
+            folder={folderFrom(params.in)}
+            message={message}
+        />
+    )
 }
