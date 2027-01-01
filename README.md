@@ -621,6 +621,8 @@ A client that sends many writes and does not wait for the answers waits behind i
 
 A delete of 1,000 messages adds 1,000 rows of the native audit log (one for each state).
 
+The drafts list has no limit: a run proves 60 drafts of 1 MiB, and no more.
+
 ## Development
 
 ```sh

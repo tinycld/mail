@@ -4,63 +4,18 @@ import {
     expect,
     expectTouchSize,
     login,
-    loginAs,
     navigateToPackage,
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { change, mail, type Person, withMailbox } from './mail-box'
+import { mail, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, folder, heading, openBox, row, rows, scrollBack, scrollTo } from './mail-page'
-import { deliverAll } from './smtp'
+import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
+import { numbered, openMail, sendAll, talk } from './mail-send'
 
 test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
 test.afterAll(stopDns)
-
-type Page = Parameters<typeof login>[0]
-type Server = Parameters<typeof mail>[0]
-
-// A few connections at a time: the order of these mails is of no interest
-const AT_ONCE = 5
-
-const numbered = (count: number, subject: (n: number) => string) =>
-    Array.from({ length: count }, (_, index) => subject(index + 1))
-
-/** One mail for each subject, some on each of a few connections. */
-async function sendAll(
-    server: Server,
-    person: Person,
-    subjects: string[],
-    headers?: Record<string, string>
-) {
-    const port = server.listeners['mailproto.smtp']?.port
-    if (port === undefined) throw new Error('the server has no SMTP listener')
-    const mails = subjects.map(subject => ({
-        from: 'writer@example.test',
-        to: person.address,
-        subject,
-        text: 'Hello.',
-        headers,
-    }))
-    const parts = Array.from({ length: AT_ONCE }, (_, part) =>
-        mails.filter((_, index) => index % AT_ONCE === part)
-    )
-    await Promise.all(parts.map(part => deliverAll(port, part)))
-}
-
-/** One thread: a first mail and its replies. */
-async function talk(server: Server, person: Person, subject: string, replies: number) {
-    const root = `<talk-${person.id}-${subject.replaceAll(/\W/g, '')}@example.test>`
-    await sendAll(server, person, [subject], { 'Message-ID': root })
-    const answers = numbered(replies, () => `Re: ${subject}`)
-    await sendAll(server, person, answers, { 'In-Reply-To': root, References: root })
-}
-
-async function openMail(page: Page, person: Person) {
-    await loginAs(page, person.email, person.password)
-    await navigateToPackage(page, 'mail')
-}
 
 // A page of the list is 99 messages (G201: the list reads messages and groups them)
 test('a thread of 300 messages does not hide the threads below it', async ({
@@ -77,36 +32,6 @@ test('a thread of 300 messages does not hide the threads below it', async ({
     await expect(row(page, 'Long talk')).toContainText('300')
     await expect(row(page, 'Older 30.')).toBeVisible()
     await scrollTo(page, 'Older 1.')
-})
-
-// One long thread, so the rows above the older mail are few to draw and the list reads its pages by itself (ruling 326).
-// The older mail is past message 1,000, which is on page 11 and in the second window of the list
-test('a list of more than 1,000 messages is read to its end and stays live', async ({
-    page,
-    newMember,
-    server,
-}) => {
-    const person = await withMailbox(server, await newMember())
-    const older = numbered(30, n => `Older ${n}.`)
-    await sendAll(server, person, older)
-    await talk(server, person, 'Long talk', 999)
-
-    await openMail(page, person)
-    await expect(row(page, 'Long talk')).toContainText('1000')
-    await scrollTo(page, 'Older 1.')
-    // The end of the list
-    await expect(button(page, 'Show older mail')).toHaveCount(0)
-
-    await change(server, person, 'Older 3.', { flagged: true })
-    await expect(row(page, 'Older 3.').getByRole('img', { name: 'Starred' })).toBeVisible()
-    await change(server, person, 'Older 2.', { folder: 'archive' })
-    await expect(row(page, 'Older 2.')).toHaveCount(0)
-    await expect(row(page, 'Older 1.')).toBeVisible()
-
-    await mail(server, person.address, 'Fresh one.')
-    await scrollBack(page, 'Fresh one.')
-    // The list has the subject of a thread in lower case (G221)
-    await expect(rows(page).first()).toContainText('Fresh one.', { ignoreCase: true })
 })
 
 test('a draft is a row of its own', async ({ page }) => {

@@ -80,6 +80,7 @@ async function openMail(page: Page, person: Person) {
 }
 
 const notice = (page: Page) => page.getByTestId('mail-list-full')
+const stale = (page: Page) => page.getByTestId('mail-list-stale')
 const reload = (page: Page) => button(page, 'Load the list again')
 
 /** Turns the wheel over the list until it asked for its next page and the refusal shows. */
@@ -107,7 +108,7 @@ test('a full connection says that new mail does not show, and the list loads aga
 
     socket.fill()
     await scrollUntilFull(page)
-    await expect(notice(page)).toContainText('New mail does not show in this list')
+    await expect(notice(page)).toContainText('The app cannot load older mail now')
 
     // The connection is still full: the list that loads again takes the place of the old one
     await reload(page).click()
@@ -116,7 +117,11 @@ test('a full connection says that new mail does not show, and the list loads aga
     await expect(row(page, 'Fresh one.')).toBeVisible()
 })
 
-test('a subscription that the server ends shows the same', async ({ page, newMember, server }) => {
+test('after the server ends a subscription, the list says that mail may be missing', async ({
+    page,
+    newMember,
+    server,
+}) => {
     const person = await withMailbox(server, await newMember())
     await personWithMail(server, person, 3)
     const socket = await subscriptions(page)
@@ -124,10 +129,31 @@ test('a subscription that the server ends shows the same', async ({ page, newMem
     await expect(row(page, 'Mail 3.')).toBeVisible()
 
     socket.end('mailproto/states')
-    await expect(notice(page)).toBeVisible()
-    await reload(page).click()
+    await expect(stale(page)).toContainText('New mail may be missing')
     await expect(notice(page)).toHaveCount(0)
-    await expect(row(page, 'Mail 3.')).toBeVisible()
+    await reload(page).click()
+    await expect(stale(page)).toHaveCount(0)
+    await mail(server, person.address, 'Fresh one.')
+    await expect(row(page, 'Fresh one.')).toBeVisible()
+})
+
+test('a thread says the same when only its messages are ended', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await personWithMail(server, person, 1)
+    const socket = await subscriptions(page)
+    await openMail(page, person)
+    await row(page, 'Mail 1.').click()
+    await expect(page.getByRole('article')).toContainText('Download original message')
+
+    socket.end('mailproto/messages')
+    await expect(stale(page)).toBeVisible()
+    await reload(page).click()
+    await expect(stale(page)).toHaveCount(0)
+    await expect(page.getByRole('article')).toContainText('Download original message')
 })
 
 test('"Try again" of a thread reads it after a refused first load', async ({

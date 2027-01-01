@@ -1,12 +1,12 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { ScrollView, Text, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useMessages } from '../hooks/use-messages'
 import { useOpenCards } from '../hooks/use-open-cards'
 import { useThread } from '../hooks/use-thread'
-import { ListFullNotice } from './ListFullNotice'
+import { ListNotice } from './ListNotice'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 
@@ -64,7 +64,15 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
     ))
     return (
         <ScrollView className="flex-1">
-            <ListFullNotice isVisible={thread.pages.isStopped} onReload={thread.rebuild} />
+            <ListNotice
+                isFull={thread.pages.isStopped}
+                isStale={thread.pages.isStale || messages.isStale}
+                onRebuild={thread.rebuild}
+                onReload={() => {
+                    thread.reloadStale()
+                    messages.reloadStale()
+                }}
+            />
             {cards}
             <Older pages={thread.pages} />
         </ScrollView>

@@ -45,16 +45,11 @@ describe('isListFull', () => {
     })
     const fine = { error: null, failureReason: null, sources: [] }
 
-    test('a refused subscription of the list, or of a list that it reads', () => {
+    // The shapes of a real client: `list-health.test.ts`
+    test('a refused subscription of the list itself, not of a collection that it reads', () => {
         expect(isListFull(refused('too_many_subscriptions'))).toBe(true)
-        const below = { ...fine, sources: [fine, refused('too_many_subscriptions')] }
-        expect(isListFull(below)).toBe(true)
-    })
-
-    // The shape of a real client when the server ends a live subscription: `tests/mail-list-full.spec.ts`
-    test('a subscription that the server ended after its rows', () => {
-        const ended = { ...fine, failureReason: refused('too_many_subscriptions').error }
-        expect(isListFull({ ...fine, sources: [ended] })).toBe(true)
+        const below = { ...fine, sources: [refused('too_many_subscriptions')] }
+        expect(isListFull(below)).toBe(false)
     })
 
     test('no error, and another error, are not the end of a list', () => {

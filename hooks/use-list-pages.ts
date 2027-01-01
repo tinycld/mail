@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isListFull } from '../lib/list-step'
+import { isListFull, isMaybeStale } from '../lib/list-step'
 
 interface Pages {
     collection: object | undefined
@@ -24,6 +24,7 @@ export function useListPages(query: Pages) {
     const own = asked?.list === query.collection ? asked : null
     const count = query.pages.length
     const isStopped = isListFull(query.health)
+    const isStale = isMaybeStale(query.health)
     const hasMore = query.hasNextPage && !isStopped
     // A fetch is not over when its rows show: a call before its end does nothing
     const isBusy = own !== null && !own.isSettled
@@ -32,6 +33,7 @@ export function useListPages(query: Pages) {
         count,
         hasMore,
         isStopped,
+        isStale,
         isLoadingMore: query.isFetchingNextPage || isBusy,
         isNextFailed: hasMore && isFailed && !isBusy,
         isAsked: isBusy || isFailed,

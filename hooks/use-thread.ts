@@ -1,7 +1,7 @@
 import { eq } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
@@ -52,6 +52,9 @@ export function useThread(id: string) {
         mailbox: query.data[0]?.mailbox,
         pages,
         rebuild,
+        reloadStale: () => {
+            reloadSources([states]).catch(error => logFailure('mail.thread', error))
+        },
         /** For a card that reads its message again: a refusal took the subject too. */
         retrySubject: () => {
             if (!isSubjectFailed) return

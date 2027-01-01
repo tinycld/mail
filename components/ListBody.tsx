@@ -5,7 +5,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { ReactElement } from 'react'
 import { Text, View } from 'react-native'
 import { useListPlace } from '../hooks/use-list-place'
-import { ListFullNotice } from './ListFullNotice'
+import { ListNotice } from './ListNotice'
 
 export interface ListState {
     isReady: boolean
@@ -16,7 +16,10 @@ export interface ListState {
     isNextFailed: boolean
     loadMore: () => void
     retry: () => void
-    /** Builds a list again that stopped to show changes. */
+    /** The list can miss new mail. `reloadStale` reads its collections again. */
+    isStale: boolean
+    reloadStale: () => void
+    /** Builds a list again that was refused a page. */
     rebuild: () => void
 }
 
@@ -50,7 +53,14 @@ export function ListBody<Row extends { id: string }>({
         )
     }
     if (!state.isReady) return <PageLoading />
-    const notice = <ListFullNotice isVisible={state.isStopped} onReload={state.rebuild} />
+    const notice = (
+        <ListNotice
+            isFull={state.isStopped}
+            isStale={state.isStale}
+            onRebuild={state.rebuild}
+            onReload={state.reloadStale}
+        />
+    )
     if (rows.length === 0 && !state.hasMore) {
         return (
             <View className="flex-1">

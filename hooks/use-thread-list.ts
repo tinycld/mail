@@ -4,7 +4,7 @@ import { logFailure } from '@tinycld/core/client/lib/errors'
 import { groupByThread } from '../lib/group-by-thread'
 import { scopeOf } from '../lib/list-scope'
 import { STATES_PAGE } from '../lib/list-step'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import type { ThreadListView } from '../lib/thread-view'
 import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
@@ -89,6 +89,12 @@ export function useThreadList(view: ThreadListView) {
         rows,
         hasMore: pages.hasMore,
         isStopped: pages.isStopped,
+        isStale: pages.isStale,
+        reloadStale: () => {
+            reloadSources([states, threads, threadStates]).catch(error =>
+                logFailure('mail.threads', error)
+            )
+        },
         isLoadingMore: pages.isLoadingMore,
         isNextFailed: pages.isNextFailed,
         loadMore,

@@ -26,22 +26,28 @@ interface Health {
     /** A first load or a next page that the server refused. */
     error: { cause?: unknown } | null
     /** A subscription that the server ended after its first rows, such as at a new connect. */
-    failureReason: { cause?: unknown } | null
+    failureReason: object | null
     sources: readonly Health[]
 }
 
 /**
- * True when the server takes no more subscription from this connection. A list holds one for about each 1,000 of its
- * rows, so this is the real end of a list: at about 90,000 rows, or before when other views hold subscriptions.
+ * True when the server takes no more subscription for this list: a first load or a later page of it was refused. A list
+ * holds one for about each 1,000 of its rows, so this is the real end of a list: at about 90,000 rows, or before when
+ * other views hold subscriptions. Only the error of the list itself counts: a collection that it reads shows its errors
+ * to each of its lists.
  */
 export function isListFull(health: Health | undefined): boolean {
+    const cause = health?.error?.cause
+    return cause instanceof FerrobaseError && cause.code === 'too_many_subscriptions'
+}
+
+/**
+ * True when the server ended a subscription of a collection that the list reads. The client does not tell whether it was
+ * one of this list, so the list can miss new mail, or not.
+ */
+export function isMaybeStale(health: Health | undefined): boolean {
     if (!health) return false
-    const isRefusal = ({ cause }: { cause?: unknown }) =>
-        cause instanceof FerrobaseError && cause.code === 'too_many_subscriptions'
-    if ([health.error, health.failureReason].some(problem => problem && isRefusal(problem))) {
-        return true
-    }
-    return health.sources.some(isListFull)
+    return health.failureReason !== null || health.sources.some(isMaybeStale)
 }
 
 /** True when the step that started at `start` reads one more page. The limit of pages counts from 20 threads on. */

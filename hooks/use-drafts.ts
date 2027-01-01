@@ -6,7 +6,7 @@ import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { authorOf } from '../lib/draft-author'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { DRAFTS_PAGE } from '../lib/list-step'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
@@ -59,6 +59,10 @@ export function useDrafts(mailboxes: string[]) {
         rows: query.data.map(row => ({ ...row, author: authorOf(row, user.id) })),
         hasMore: pages.hasMore,
         isStopped: pages.isStopped,
+        isStale: pages.isStale,
+        reloadStale: () => {
+            reloadSources([messages, users]).catch(error => logFailure('mail.drafts', error))
+        },
         isLoadingMore: pages.isLoadingMore,
         isNextFailed: pages.isNextFailed,
         loadMore,

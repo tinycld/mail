@@ -3,7 +3,7 @@ import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useEffect } from 'react'
 import { MOST_IN_LIST } from '../lib/list-scope'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 
@@ -53,6 +53,10 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
     })
     return {
         byId,
+        isStale: pages.isStale,
+        reloadStale: () => {
+            reloadSources([messages]).catch(error => logFailure('mail.messages', error))
+        },
         deliveriesOf: (id: string) => (sent.data ?? []).filter(row => row.message === id),
         /** False while a row of a card can still come. */
         isReady: query.isReady && !(isShort && pages.hasMore),

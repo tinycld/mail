@@ -34,7 +34,7 @@ The list shows the newest mail first. Scroll down, or press **Show older mail**.
 
 With more than 10,000 messages in a view, a change of view can show **Your mail did not load**. Press **Try again**, or reload the page.
 
-If a message above a list says that new mail does not show in it, press **Load the list again**.
+If a text above a list says that new mail may be missing, press **Load the list again**.
 
 ## Shared mailboxes
 
