@@ -307,7 +307,8 @@ test('a person who loses the mailbox later loses the notification', async () => 
     expect(await subjectsTo(grouped)).toEqual([subject])
 
     await remove(owner, 'mailproto/members', String(team.members.get(goes.id)))
-    await remove(owner, 'user_groups', team.group)
+    const membership = (await rows(owner, 'group_members')).find(row => row.user === grouped.id)
+    await remove(owner, 'group_members', String(membership?.id))
 
     await mail.server.jobs.drain({ withinMs: 60_000 })
     await untilPasses(async () => {
