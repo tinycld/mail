@@ -1,24 +1,55 @@
 // The audit log of what a person changes in the setup of mail: `mailproto` has its own log of the state of a message
 // only. A write of the server, as a delivery, has no user and gives no entry.
+//
+// `mailproto/mailboxes` has no entry here (G217), and no hook of this package can be on it: each delivery writes the
+// counters of the mailbox, so a hook of it runs in the transaction of the delivery, and a failure of it would refuse the
+// mail. `README.md` has the rule.
 import { hooks } from 'ferrobase:server'
-import { auditCollection, findNamed } from '@tinycld/core/server/audit'
+import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
 
 auditCollection({ hooks }, 'mailproto/domains', { label: 'name', typeName: 'Mail domain' })
-auditCollection({ hooks }, 'mailproto/mailboxes', { label: 'name', typeName: 'Mailbox' })
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 
-// A row of two ids says nothing to a person
+// The server takes at most 100 values in one list of a filter
+const MOST_IN_LIST = 100
+
+/** The name and the owner of these mailboxes by their ids. One that is gone is not in it. */
+async function findMailboxes(db: AuditHookDb, ids: readonly string[]) {
+    const all = [...new Set(ids)]
+    const found = new Map<string, { name: string | null; owner: string | null }>()
+    for (let at = 0; at < all.length; at += MOST_IN_LIST) {
+        const part = await db.find('mailproto/mailboxes', {
+            where: { id: { _in: all.slice(at, at + MOST_IN_LIST) } },
+            fields: ['name', 'owner'],
+            limit: MOST_IN_LIST,
+        })
+        for (const { id, name, owner } of part) found.set(id, { name, owner })
+    }
+    return found
+}
+
+// A row of two ids says nothing to a person. The label is who got the right, and on which mailbox
 auditCollection({ hooks }, 'mailproto/members', {
     typeName: 'Member of a mailbox',
     async labelRecords(records, db) {
         const ids = (field: string) =>
             records.map(record => textOf(record[field])).filter(id => id !== '')
-        const people = await findNamed(db, 'users', ids('user'))
+        // The delete of a mailbox takes its rows, and then the mailbox is not there to read
+        const mailboxes = await findMailboxes(db, ids('mailbox'))
+        const owners = [...mailboxes.values()].map(({ owner }) => textOf(owner)).filter(Boolean)
+        const people = await findNamed(db, 'users', [...ids('user'), ...owners])
         const groups = await findNamed(db, 'user_groups', ids('group_id'))
-        return records.map(
-            ({ user, group_id }) => people.get(textOf(user)) ?? groups.get(textOf(group_id)) ?? null
-        )
+        // A personal mailbox can have no name: then the name of its owner says which one it is
+        const mailboxName = (id: string) => {
+            const mailbox = mailboxes.get(id)
+            return mailbox?.name || people.get(textOf(mailbox?.owner))
+        }
+        return records.map(({ user, group_id, mailbox }) => {
+            const who = people.get(textOf(user)) ?? groups.get(textOf(group_id))
+            if (!who) return null
+            return [who, mailboxName(textOf(mailbox))].filter(Boolean).join(': ')
+        })
     },
 })
 

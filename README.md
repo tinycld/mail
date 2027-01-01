@@ -4,6 +4,10 @@ Gmail-style email for your server — threaded conversations, rich-text composer
 
 A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a standalone git repo alongside the [`tinycld`](https://tinycld.org/) app shell and other sibling feature packages (`drive`, `contacts`, `calendar`, `calc`, `text`, `boards`, `books`, `google-takeout-import`). `@tinycld/core` is the shared runtime/UI library, nested inside the `tinycld` shell repo at `tinycld/core/` and imported as `@tinycld/core`.
 
+## Rule of the server code
+
+**No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
+
 ## What it does
 
 Sits on top of a pluggable mail provider (`server/provider.go`). Two implementations ship: **Postmark** (outbound via its REST API, inbound via a webhook after DNS routing) and **self-hosted SMTP** (`server/smtp_provider.go` — outbound straight to the recipient's MX, inbound via the built-in port-25 listener in `server/smtp_inbound_server.go` or by polling an existing IMAP account in `server/imap_fetcher.go`). In between, Mail holds the canonical record of every message in PocketBase with proper threading, per-user state, and an SQLite FTS5 search index.

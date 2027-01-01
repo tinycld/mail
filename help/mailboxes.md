@@ -15,6 +15,8 @@ Each person also has a personal inbox. TinyCld makes it when the account is made
 
 An admin or an owner of the workspace sees every shared inbox in **Settings → Mail → Shared inboxes**, with its members. An admin cannot read the mail of an inbox, unless the admin is a member of it. Only an owner of the inbox can change its members and settings.
 
+An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
+
 ## Make a shared inbox
 
 1. Open **Settings → Mail → Shared inboxes**.
