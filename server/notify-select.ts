@@ -27,7 +27,8 @@ export async function messagesFor(
     isKnown: (from: string) => Promise<boolean | null>
 ): Promise<NewMessage[]> {
     const others = messages
-        .filter(({ from }) => !person.ownAddresses.has(from))
+        // A mail with no sender is nobody's own, also when a person has no address
+        .filter(({ from }) => from === '' || !person.ownAddresses.has(from))
         .sort((a, b) => b.receivedAt - a.receivedAt || (a.id < b.id ? 1 : -1))
     if (!person.isImportantOnly) return others
     const answers = new Map<string, boolean | null>()
@@ -39,23 +40,29 @@ export async function messagesFor(
     return known
 }
 
-/** The texts and the page of the notification of these messages, newest first. There is at least one. */
-export function noticeOf(messages: readonly NewMessage[], mailbox: string) {
+/** A verdict of `mailproto` for mail that gives no notification. */
+export const isBadMail = (verdict: string | null | undefined) =>
+    verdict === 'junk' || verdict === 'virus'
+
+/**
+ * The texts, the page and the record of the notification of these messages, newest first. There is at least one. One of
+ * many mails is about the mailbox: it names no sender, and it does not go with one of its messages.
+ */
+export function noticeOf(messages: readonly NewMessage[], mailbox: { id: string; name: string }) {
     const [newest] = messages
-    const record = { collection: 'mailproto/messages', id: newest.id }
     if (messages.length === 1) {
         return {
             title: `New mail from ${newest.sender}`,
             body: newest.subject || '(no subject)',
             path: `/a/mail/${newest.thread}?message=${newest.id}`,
-            record,
+            record: { collection: 'mailproto/messages', id: newest.id },
         }
     }
     return {
         title: `You have ${messages.length} new messages`,
-        body: `From ${newest.sender} and others`,
-        path: `/a/mail?mailbox=${mailbox}&folder=inbox`,
-        record,
+        body: mailbox.name,
+        path: `/a/mail?mailbox=${mailbox.id}&folder=inbox`,
+        record: { collection: 'mailproto/mailboxes', id: mailbox.id },
     }
 }
 

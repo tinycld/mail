@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isNewMail, messagesFor, type NewMessage, noticeOf, type Person } from './notify-select'
+import { isBadMail, isNewMail, messagesFor, type NewMessage, noticeOf, type Person } from './notify-select'
 
 const message = (id: string, from: string, receivedAt: number): NewMessage => ({
     id,
@@ -17,6 +17,7 @@ const all = [ann, bob, me]
 const person: Person = { ownAddresses: new Set(['me@example.test']), isImportantOnly: false }
 const important = { ...person, isImportantOnly: true }
 const ids = (messages: NewMessage[]) => messages.map(({ id }) => id)
+const box = { id: 'box', name: 'Team' }
 
 describe('messagesFor', () => {
     test('leaves out the own mail, newest first', async () => {
@@ -44,7 +45,7 @@ describe('messagesFor', () => {
 
 describe('noticeOf', () => {
     test('one message has its sender, its subject and its link', () => {
-        expect(noticeOf([ann], 'box')).toMatchObject({
+        expect(noticeOf([ann], box)).toMatchObject({
             title: 'New mail from ann@example.test',
             body: 's1',
             path: '/a/mail/t1?message=1',
@@ -52,13 +53,25 @@ describe('noticeOf', () => {
         })
     })
 
-    test('more messages give a count', () => {
-        expect(noticeOf([bob, ann], 'box')).toMatchObject({
+    test('more messages give a count and the mailbox, with no sender, and are about the mailbox', () => {
+        expect(noticeOf([bob, ann], box)).toEqual({
             title: 'You have 2 new messages',
-            body: 'From bob@example.test and others',
+            body: 'Team',
             path: '/a/mail?mailbox=box&folder=inbox',
+            record: { collection: 'mailproto/mailboxes', id: 'box' },
         })
     })
+})
+
+// No function of a test server makes a virus: no scanner is there
+test('junk and a virus give no notification', () => {
+    expect(['accept', 'junk', 'virus', null].filter(isBadMail)).toEqual(['junk', 'virus'])
+})
+
+test('a person with no address gets a mail that has no sender', async () => {
+    const nobody = { ownAddresses: new Set(['']), isImportantOnly: false }
+    const unsigned = { ...ann, from: '' }
+    expect(ids(await messagesFor([unsigned], nobody, async () => null))).toEqual(['1'])
 })
 
 test('an import of old mail is not new mail', () => {

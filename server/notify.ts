@@ -1,26 +1,28 @@
 // The notification of new mail: one for each person and window of 2 minutes of a mailbox. `server/arrival.ts` opens the
 // window in the job that writes the arrival, so nothing here runs in the transaction of a delivery.
 //
-// `mail/notices` has one row for each message: pending until its window ends, and then kept only when a notification is
-// about it (`record_id`), with the users who got it. With it, a person who loses the mailbox loses the notification.
-// MAIL IS PRIVATE: no log line, job payload or error here has a text, a subject or an address.
+// `mail/notices` has one row for each message of an open window. After the window, there is one row for each record of a
+// notification (`record_id`), a message or for many mails the mailbox, with the users who got it. With it, a person who
+// loses the mailbox loses the notification.
+// MAIL IS PRIVATE: no log line and no error here has a text, a subject or an address, and the payload of a job of this
+// package has ids only. The job of core that delivers a notification of one mail has its sender and subject.
 import { can, type Db, hooks, jobs, log, newId, push, type Tx } from 'ferrobase:server'
 import { isKnownAddress } from '@tinycld/core/server/addressbook'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
-import { isNewMail, messagesFor, type NewMessage, noticeOf } from './notify-select'
+import { LOST_JOB, type LostJob, lostJob, mayLose, withdrawLost } from './notify-lost'
+import { isBadMail, isNewMail, messagesFor, type NewMessage, noticeOf } from './notify-select'
 
 const TYPE = 'mail_new_message'
 const WINDOW_JOB = 'mail-notify-window'
-const LOST_JOB = 'mail-notify-lost'
 const IMPORTANT_JOB = 'mail-notify-known-senders'
 const WINDOW_MS = 2 * 60 * 1000
 // The most values of one list of a filter
 const PAGE = 100
 /** The most messages of one notification. More wait for the next run, which starts at once. */
 const MOST_IN_WINDOW = 500
-const MOST_LOST = 200
 /** The people of one job for known senders only. */
 const IMPORTANT_PART = 10
 
@@ -30,7 +32,12 @@ provideNotificationKinds('mail', [
         package: 'mail',
         access: 'record',
         isMutable: true,
-        canRead: async (reader, { id }, db) => {
+        canRead: async (reader, { collection, id }, db) => {
+            // One of many mails is about the mailbox: its members read it
+            if (collection === 'mailproto/mailboxes') {
+                const box = await db.get('mailproto/mailboxes', id)
+                return box !== null && can(reader, 'read', 'mailproto/mailboxes', box)
+            }
             const message = await db.get('mailproto/messages', id)
             return message !== null && can(reader, 'read', 'mailproto/messages', message)
         },
@@ -148,7 +155,7 @@ async function stillNew(db: Db, mailbox: string, ids: readonly string[]): Promis
             })
     )
     return arrivals
-        .filter(({ verdict }) => verdict !== 'junk' && verdict !== 'virus')
+        .filter(({ verdict }) => !isBadMail(verdict))
         .map(row => ({
             id: row.id,
             thread: row.thread,
@@ -245,16 +252,37 @@ interface Notice {
     users: string[]
 }
 
-/** Enqueues the notifications, and gives the users of each message that one is about. */
-async function tell(mailbox: string, notices: readonly Notice[]) {
+/**
+ * Enqueues the notifications, and gives the users of each record that one is about. `window` is the first row of the
+ * window: a run again then sends no second one, also when the newest message of a person is another one by then.
+ */
+async function tell(tx: Tx, mailbox: string, window: string, notices: readonly Notice[]) {
+    const box = await tx.get('mailproto/mailboxes', mailbox, { fields: ['name'] })
+    const named = { id: mailbox, name: shownMailboxName(box?.name) }
     const told = new Map<string, string[]>()
     for (const { messages, users } of notices) {
-        const notice = noticeOf(messages, mailbox)
-        await notifyUsers(users, { type: TYPE, ...notice }, { key: `mail:${notice.record.id}` })
-        told.set(messages[0].id, [...(told.get(messages[0].id) ?? []), ...users])
+        const notice = noticeOf(messages, named)
+        await notifyUsers(users, { type: TYPE, ...notice }, { key: `mail:${window}` })
+        told.set(notice.record.id, [...(told.get(notice.record.id) ?? []), ...users])
     }
     return told
 }
+
+/** Keeps for each record of a notification who got it. */
+async function keep(tx: Tx, mailbox: string, told: ReadonlyMap<string, string[]>) {
+    for (const [id, added] of told) {
+        const row = await tx.get('mail/notices', id, { fields: ['users'] })
+        if (row === null) {
+            const values = { id, mailbox, sent: true, users: added }
+            await tx.create('mail/notices', values, { record: false })
+        } else {
+            const users = [...new Set([...userList.parse(row.users ?? []), ...added])]
+            await tx.update('mail/notices', id, { sent: true, users }, { record: false })
+        }
+    }
+}
+
+const userList = z.array(z.string())
 
 const windowSchema = z.object({ mailbox: z.string().min(1) })
 
@@ -279,15 +307,10 @@ jobs.define<{ mailbox: string }>(
         const notices = await noticesOf(db, await stillNew(db, mailbox, ids), everySender, false)
         // One transaction: a run again finds no pending row, or sends all
         await db.transaction(async tx => {
-            const told = await tell(mailbox, notices)
-            await tx.batch(
-                ids.map(id => {
-                    const users = told.get(id)
-                    return users
-                        ? { update: 'mail/notices' as const, id, set: { sent: true, users } }
-                        : { delete: 'mail/notices' as const, id }
-                })
-            )
+            const told = await tell(tx, mailbox, ids[0], notices)
+            const without = ids.filter(id => !told.has(id))
+            await tx.batch(without.map(id => ({ delete: 'mail/notices' as const, id })))
+            await keep(tx, mailbox, told)
             // An address book is asked for each sender and person: for many people, that is more than one run can do
             for (const [at, users] of partsOf([...important], IMPORTANT_PART).entries()) {
                 await jobs.enqueue(
@@ -320,17 +343,7 @@ jobs.define<z.infer<typeof importantSchema>>(
         const live = await stillNew(db, mailbox, messages)
         const notices = await noticesOf(db, live, people, true)
         await db.transaction(async tx => {
-            for (const [id, added] of await tell(mailbox, notices)) {
-                const row = await tx.get('mail/notices', id, { fields: ['users'] })
-                if (row === null) {
-                    const values = { id, mailbox, sent: true, users: added }
-                    await tx.create('mail/notices', values, { record: false })
-                } else {
-                    const before = z.array(z.string()).parse(row.users)
-                    const set = { users: [...new Set([...before, ...added])] }
-                    await tx.update('mail/notices', id, set, { record: false })
-                }
-            }
+            await keep(tx, mailbox, await tell(tx, mailbox, messages[0], notices))
         })
     },
     { attempts: 10, concurrency: 2 }
@@ -338,43 +351,59 @@ jobs.define<z.infer<typeof importantSchema>>(
 
 const lostSchema = z.object({ mailbox: z.string().min(1), after: z.string().optional() })
 
-// The notifications of a mailbox that a person can no longer read. `canRead` stops only the new ones
-jobs.define<{ mailbox: string; after?: string }>(LOST_JOB, async ({ payload, db }) => {
-    const { mailbox, after = '' } = lostSchema.parse(payload)
-    const rows = await db.find('mail/notices', {
-        where: { mailbox: { _eq: mailbox }, sent: { _eq: true }, id: { _gt: after } },
-        orderBy: byId,
-        fields: ['users'],
-        limit: MOST_LOST,
-    })
-    if (rows.length === 0) return
-    const readers = new Set((await peopleOf(db, mailbox)).map(({ id }) => id))
-    await db.transaction(async tx => {
-        for (const row of rows) {
-            const users = z.array(z.string()).parse(row.users)
-            const lost = users.filter(user => !readers.has(user))
-            if (lost.length === 0) continue
-            await withdrawNotifications({ collection: 'mailproto/messages', id: row.id }, lost)
-            const kept = users.filter(user => readers.has(user))
-            await tx.update('mail/notices', row.id, { users: kept }, { record: false })
-        }
-        if (rows.length === MOST_LOST) {
-            const next = { mailbox, after: rows[rows.length - 1].id }
-            await jobs.enqueue(LOST_JOB, next, { key: `${LOST_JOB}.next:${mailbox}` })
-        }
-    })
+jobs.define<LostJob>(LOST_JOB, async ({ payload, db }) => {
+    const job = lostSchema.parse(payload)
+    const { mailbox } = job
+    const store = {
+        rows: async (after: string, most: number) => {
+            const rows = await db.find('mail/notices', {
+                where: { mailbox: { _eq: mailbox }, sent: { _eq: true }, id: { _gt: after } },
+                orderBy: byId,
+                fields: ['users'],
+                limit: most,
+            })
+            return rows.map(row => ({ id: row.id, users: userList.parse(row.users) }))
+        },
+        readers: async () => new Set((await peopleOf(db, mailbox)).map(({ id }) => id)),
+    }
+    await withdrawLost(
+        {
+            ...store,
+            transaction: run =>
+                db.transaction(tx =>
+                    run({
+                        withdraw: withdrawNotifications,
+                        setUsers: async (id, users) => {
+                            await tx.update('mail/notices', id, { users }, { record: false })
+                        },
+                        enqueue: (next, key) => jobs.enqueue(LOST_JOB, next, { key }),
+                    })
+                ),
+        },
+        job
+    )
 })
 
-// A second enqueue while one waits does nothing: the removal of a group makes one job for each mailbox
-const checkAccess = (mailbox: string) =>
-    jobs.enqueue(LOST_JOB, { mailbox }, { key: `${LOST_JOB}:${mailbox}` })
+function checkAccess(mailbox: string) {
+    const { job, key } = lostJob(mailbox)
+    return jobs.enqueue(LOST_JOB, job, { key })
+}
 
 hooks.after('mailproto/members', 'delete', async ({ record }) => {
     await checkAccess(record.mailbox)
 })
 
-hooks.after('mailproto/members', 'update', async ({ old }) => {
-    await checkAccess(old.mailbox)
+hooks.after('mailproto/members', 'update', async ({ old, record }) => {
+    if (mayLose(old, record)) await checkAccess(old.mailbox)
+})
+
+hooks.after('mailproto/mailboxes', 'delete', async ({ record, db }) => {
+    const row = await db.get('mail/notices', record.id, { fields: [] })
+    if (row === null) return
+    await db.transaction(async tx => {
+        await withdrawNotifications({ collection: 'mailproto/mailboxes', id: record.id })
+        await tx.delete('mail/notices', record.id)
+    })
 })
 
 hooks.after('group_members', 'delete', async ({ record, db }) => {

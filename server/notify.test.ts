@@ -164,24 +164,92 @@ test('a message that was moved, read or sent by the person gives none', async ()
     expect(await notices(reader)).toEqual([])
 })
 
-test('a junk mail and a mail that is gone give none', async () => {
+async function move(reader: Person, subject: string, special: 'inbox' | 'junk') {
+    const { state } = await stateOf(reader, subject)
+    const folder = (await rows(reader, 'mailproto/folders')).find(
+        row => row.mailbox === state?.mailbox && row.special === special
+    )
+    await update(reader, 'mailproto/states', String(state?.id), { folder: String(folder?.id) })
+}
+
+test('a mail that moved to junk, or is marked as deleted, gives none', async () => {
     const reader = await person()
     const junk = await send(reader)
-    const gone = await send(reader)
-    await arrived(reader, junk, gone)
-    const junkState = await stateOf(reader, junk)
-    const junkFolder = (await rows(reader, 'mailproto/folders')).find(
-        row => row.mailbox === reader.mailbox && row.special === 'junk'
-    )
-    await update(reader, 'mailproto/states', String(junkState.state?.id), {
-        folder: String(junkFolder?.id),
-    })
-    // A client cannot delete a message row: it marks it as deleted, and it goes later
-    const goneState = await stateOf(reader, gone)
-    await update(reader, 'mailproto/states', String(goneState.state?.id), { deleted: true })
+    const deleted = await send(reader)
+    await arrived(reader, junk, deleted)
+    await move(reader, junk, 'junk')
+    const { state } = await stateOf(reader, deleted)
+    await update(reader, 'mailproto/states', String(state?.id), { deleted: true })
 
     await endWindows()
     expect(await notices(reader)).toEqual([])
+})
+
+test('a mail with the verdict junk gives none, also back in the inbox', async () => {
+    const reader = await person()
+    // No date, no id, a name that holds an address of another domain and a program as a file: above the junk score of
+    // the built-in filter of `mailproto`
+    const subject = await send(reader, {
+        headers: { From: `"bank@example.org" <${SENDER}>`, Date: null, 'Message-ID': null },
+        attachments: [{ name: 'setup.exe', type: 'application/octet-stream', content: 'x' }],
+    })
+    await arrived(reader, subject)
+    const arrival = (await rows(reader, 'mail/arrivals')).find(row => row.subject === subject)
+    const message = (await rows(reader, 'mailproto/messages')).find(
+        row => row.id === arrival?.message
+    )
+    expect(message?.verdict).toBe('junk')
+    await move(reader, subject, 'inbox')
+
+    await endWindows()
+    expect(await notices(reader)).toEqual([])
+})
+
+test('a mail that is deleted for good inside the window gives none', async () => {
+    const reader = await person()
+    const team = await shared([reader])
+    const subject = await toTeam(team)
+    await arrived(reader, subject)
+    const { message } = await stateOf(reader, subject)
+    // The one function that removes the row of a message takes the whole mailbox
+    const name = team.address.split('@')[0]
+    await owner.connection.call('mail.deleteMailbox', { mailbox: team.mailbox, name })
+    await mail.server.jobs.idle()
+    await untilPasses(async () => {
+        const left = await rows(owner, 'mailproto/messages')
+        expect(left.map(row => row.id)).not.toContain(message)
+    })
+
+    await endWindows()
+    expect(await notices(reader)).toEqual([])
+    expect(noticeRows(message)).toBe(0)
+})
+
+test('many mails give one notification about the mailbox, which goes with the mailbox', async () => {
+    const [stays, goes] = [await person(), await person()]
+    const team = await shared([stays, goes])
+    const subjects = [await toTeam(team), await toTeam(team)]
+    await arrived(stays, ...subjects)
+    await endWindows()
+    const local = team.address.split('@')[0]
+    const expected = expect.objectContaining({
+        title: 'You have 2 new messages',
+        body: local,
+        path: `/a/mail?mailbox=${team.mailbox}&folder=inbox`,
+        record_collection: 'mailproto/mailboxes',
+        record_id: team.mailbox,
+    })
+    expect(await notices(stays)).toEqual([expected])
+    expect(await notices(goes)).toEqual([expected])
+
+    await remove(owner, 'mailproto/members', String(team.members.get(goes.id)))
+    await mail.server.jobs.drain({ withinMs: 60_000 })
+    await untilPasses(async () => expect(await notices(goes)).toEqual([]))
+    expect(await notices(stays)).toHaveLength(1)
+
+    await owner.connection.call('mail.deleteMailbox', { mailbox: team.mailbox, name: local })
+    await mail.server.jobs.drain({ withinMs: 60_000 })
+    await untilPasses(async () => expect(await notices(stays)).toEqual([]))
 })
 
 /** A shared mailbox with these people: direct members, and the members of one group. */
