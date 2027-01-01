@@ -22,12 +22,17 @@ export async function openBox(page: Page, mailbox: string) {
 }
 
 /** Turns the wheel over the list until the row is there. The list draws only the rows that are near. */
-export async function scrollTo(page: Page, subject: string) {
+export const scrollTo = (page: Page, subject: string) => wheelTo(page, subject, 3000)
+
+/** As `scrollTo`, up the list. */
+export const scrollBack = (page: Page, subject: string) => wheelTo(page, subject, -3000)
+
+async function wheelTo(page: Page, subject: string, by: number) {
     await rows(page).first().hover()
     await expect
         .poll(
             async () => {
-                await page.mouse.wheel(0, 3000)
+                await page.mouse.wheel(0, by)
                 return row(page, subject).count()
             },
             // The wheel turns often: a long list needs a turn for each of its pages

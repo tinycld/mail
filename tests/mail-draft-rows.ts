@@ -45,6 +45,14 @@ function insert(db: DatabaseSync, table: string, { _doc, ...row }: Row) {
 
 const newId = () => `01${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`
 
+/** A record has a file of its own. The bytes are the same for each one. */
+function ownFile(db: DatabaseSync, raw: Row, record: string) {
+    const file = newId()
+    insert(db, '_files', { ...raw, id: file })
+    insert(db, '_file_refs', { file, collection: 'mailproto/messages', record, field: 'raw' })
+    return file
+}
+
 export interface Drafts {
     mailbox: string
     /** The id of the user who wrote them. */
@@ -52,6 +60,43 @@ export interface Drafts {
     subjects: string[]
     /** The number of bytes of the text of each one. */
     textBytes?: number
+}
+
+/**
+ * Makes `copies` more messages in the thread with this subject, which has one message, as replies of it in the same second.
+ * For a spec that needs more messages than SMTP gives in the time of a test. Call it before a client reads the thread.
+ */
+export function repeatMail(subject: string, copies: number) {
+    const db = openDb()
+    try {
+        // `mailproto` keeps the subject of a thread in lower case
+        const thread = db
+            .prepare('SELECT id FROM mailproto_threads WHERE subject = ?')
+            .get(subject.toLowerCase()) as { id: string } | undefined
+        if (!thread) throw new Error(`no thread with the subject ${subject}`)
+        const message = db
+            .prepare('SELECT * FROM mailproto_messages WHERE thread = ?')
+            .get(thread.id) as Row
+        const state = db
+            .prepare('SELECT * FROM mailproto_states WHERE message = ?')
+            .get(message.id ?? null) as Row
+        const raw = db.prepare('SELECT * FROM _files WHERE id = ?').get(message.raw ?? null) as Row
+        db.exec('BEGIN IMMEDIATE')
+        for (let copy = 1; copy <= copies; copy += 1) {
+            const id = newId()
+            const received_at = Number(state.received_at) + copy
+            const changes = { id, message_id: `${id}@example.test`, received_at }
+            insert(db, 'mailproto_messages', { ...message, ...changes, raw: ownFile(db, raw, id) })
+            insert(db, 'mailproto_states', { ...state, id: newId(), message: id, received_at })
+        }
+        db.prepare('UPDATE mailproto_threads SET message_count = ? WHERE id = ?').run(
+            copies + 1,
+            thread.id
+        )
+        db.exec('COMMIT')
+    } finally {
+        db.close()
+    }
 }
 
 /** Stores drafts, oldest first, one second apart. */
@@ -84,9 +129,6 @@ function copyDrafts(db: DatabaseSync, { mailbox, author, subjects, textBytes = 6
     for (const [index, subject] of subjects.entries()) {
         const id = newId()
         const received_at = first + index * 1000
-        // A record has a file of its own. The bytes are the same for each one
-        const file = newId()
-        insert(db, '_files', { ...raw, id: file })
         insert(db, 'mailproto_messages', {
             ...draft,
             id,
@@ -97,13 +139,7 @@ function copyDrafts(db: DatabaseSync, { mailbox, author, subjects, textBytes = 6
             body_text: text,
             snippet: text.slice(0, 100),
             received_at,
-            raw: file,
-        })
-        insert(db, '_file_refs', {
-            file,
-            collection: 'mailproto/messages',
-            record: id,
-            field: 'raw',
+            raw: ownFile(db, raw, id),
         })
         insert(db, 'mailproto_states', {
             ...state,

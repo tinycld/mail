@@ -3,7 +3,6 @@ import {
     DRAFTS_PAGE,
     isListStopped,
     MOST_DRAFTS,
-    MOST_ROWS,
     STATES_PAGE,
     wantsPage,
 } from './list-step'
@@ -40,21 +39,10 @@ describe('wantsPage', () => {
     })
 })
 
-describe('the stop of the list (G194)', () => {
-    const last = MOST_ROWS / STATES_PAGE
-
-    test('the list stops at 950 rows', () => {
-        expect(MOST_ROWS).toBe(950)
-        expect(last).toBe(10)
-        expect(isListStopped(last - 1, STATES_PAGE, true)).toBe(false)
-        expect(isListStopped(last, STATES_PAGE, true)).toBe(true)
-        expect(wantsPage({ pages: last, threads: 1 }, { pages: last - 1, threads: 0 }, true)).toBe(
-            false
-        )
-    })
-
-    test('a list that ends before that did not stop', () => {
-        expect(isListStopped(last, STATES_PAGE, false)).toBe(false)
+describe('a long list', () => {
+    test('a list of threads reads its pages with no end of its own', () => {
+        expect(STATES_PAGE).toBe(100)
+        expect(wantsPage({ pages: 500, threads: 1 }, { pages: 499, threads: 0 }, true)).toBe(true)
     })
 
     // Each page is a subscription, and a connection has 100

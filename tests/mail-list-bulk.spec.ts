@@ -9,12 +9,17 @@ import {
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, type Person, withMailbox } from './mail-box'
+import { change, mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
-import { deliver } from './smtp'
+import { E2E_DRAFTS_SERVER, repeatMail } from './mail-draft-rows'
+import { button, folder, heading, openBox, row, rows, scrollBack, scrollTo } from './mail-page'
+import { deliverAll } from './smtp'
 
-test.use(E2E_SMTP_SERVER)
+// The second one puts the database of the server where `repeatMail` finds it
+test.use({
+    serverSettings: E2E_SMTP_SERVER.serverSettings,
+    serverEnv: E2E_DRAFTS_SERVER.serverEnv,
+})
 test.beforeAll(startDns)
 test.afterAll(stopDns)
 
@@ -27,30 +32,34 @@ const AT_ONCE = 5
 const numbered = (count: number, subject: (n: number) => string) =>
     Array.from({ length: count }, (_, index) => subject(index + 1))
 
-async function inParallel(subjects: string[], send: (subject: string) => Promise<void>) {
-    for (let from = 0; from < subjects.length; from += AT_ONCE) {
-        await Promise.all(subjects.slice(from, from + AT_ONCE).map(send))
-    }
+/** One mail for each subject, some on each of a few connections. */
+async function sendAll(
+    server: Server,
+    person: Person,
+    subjects: string[],
+    headers?: Record<string, string>
+) {
+    const port = server.listeners['mailproto.smtp']?.port
+    if (port === undefined) throw new Error('the server has no SMTP listener')
+    const mails = subjects.map(subject => ({
+        from: 'writer@example.test',
+        to: person.address,
+        subject,
+        text: 'Hello.',
+        headers,
+    }))
+    const parts = Array.from({ length: AT_ONCE }, (_, part) =>
+        mails.filter((_, index) => index % AT_ONCE === part)
+    )
+    await Promise.all(parts.map(part => deliverAll(port, part)))
 }
 
 /** One thread: a first mail and its replies. */
 async function talk(server: Server, person: Person, subject: string, replies: number) {
-    const port = server.listeners['mailproto.smtp']?.port
-    if (port === undefined) throw new Error('the server has no SMTP listener')
     const root = `<talk-${person.id}-${subject.replaceAll(/\W/g, '')}@example.test>`
-    const send = (title: string, headers: Record<string, string>) =>
-        deliver(port, {
-            from: 'writer@example.test',
-            to: person.address,
-            subject: title,
-            text: 'Hello.',
-            headers,
-        })
-    await send(subject, { 'Message-ID': root })
-    await inParallel(
-        numbered(replies, () => `Re: ${subject}`),
-        title => send(title, { 'In-Reply-To': root, References: root })
-    )
+    await sendAll(server, person, [subject], { 'Message-ID': root })
+    const answers = numbered(replies, () => `Re: ${subject}`)
+    await sendAll(server, person, answers, { 'In-Reply-To': root, References: root })
 }
 
 async function openMail(page: Page, person: Person) {
@@ -65,16 +74,45 @@ test('a thread of 300 messages does not hide the threads below it', async ({
     server,
 }) => {
     const person = await withMailbox(server, await newMember())
-    await inParallel(
-        numbered(30, n => `Older ${n}.`),
-        subject => mail(server, person.address, subject)
-    )
+    const older = numbered(30, n => `Older ${n}.`)
+    await sendAll(server, person, older)
     await talk(server, person, 'Long talk', 299)
 
     await openMail(page, person)
     await expect(row(page, 'Long talk')).toContainText('300')
     await expect(row(page, 'Older 30.')).toBeVisible()
     await scrollTo(page, 'Older 1.')
+})
+
+// One long thread, so the rows above the older mail are few to draw and the list reads its pages by itself (ruling 326).
+// The older mail is past message 1,000, which is on page 11 and in the second window of the list
+test('a list of more than 1,000 messages is read to its end and stays live', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const older = numbered(30, n => `Older ${n}.`)
+    await sendAll(server, person, older)
+    await sendAll(server, person, ['Long talk'])
+    repeatMail('Long talk', 999)
+
+    await openMail(page, person)
+    await expect(row(page, 'Long talk')).toContainText('1000')
+    await scrollTo(page, 'Older 1.')
+    // The end of the list
+    await expect(button(page, 'Show older mail')).toHaveCount(0)
+
+    await change(server, person, 'Older 3.', { flagged: true })
+    await expect(row(page, 'Older 3.').getByRole('img', { name: 'Starred' })).toBeVisible()
+    await change(server, person, 'Older 2.', { folder: 'archive' })
+    await expect(row(page, 'Older 2.')).toHaveCount(0)
+    await expect(row(page, 'Older 1.')).toBeVisible()
+
+    await mail(server, person.address, 'Fresh one.')
+    await scrollBack(page, 'Fresh one.')
+    // The list has the subject of a thread in lower case (G221)
+    await expect(rows(page).first()).toContainText('Fresh one.', { ignoreCase: true })
 })
 
 test('a draft is a row of its own', async ({ page }) => {
@@ -120,10 +158,8 @@ test.describe('on a phone', () => {
     }) => {
         const person = await withMailbox(server, await newMember())
         await mail(server, person.address, 'Mail 0.')
-        await inParallel(
-            numbered(129, n => `Mail ${n}.`),
-            subject => mail(server, person.address, subject)
-        )
+        const newer = numbered(129, n => `Mail ${n}.`)
+        await sendAll(server, person, newer)
         // The link to Mail is in the rail of a wide window
         await page.setViewportSize({ width: 1280, height: 720 })
         await openMail(page, person)
