@@ -120,6 +120,18 @@ test('a guest gets nothing', async () => {
     expect((await searchOf(guest)).toArray).toEqual([])
 })
 
+test('a guest with a member row gets no hit', async () => {
+    const person = await clients.signIn('guest')
+    await insert(owner, 'mailproto/members', {
+        id: newId(),
+        mailbox,
+        user: person.id,
+        role: 'member',
+    })
+
+    expect((await searchOf(person)).toArray).toEqual([])
+})
+
 // G220, G229: the read rules of `mailproto` do not ask the level of a person. This test turns red when they do
 test('with the level none, a member still gets hits and snippets', async () => {
     const person = await clients.signIn('member')
