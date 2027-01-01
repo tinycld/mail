@@ -1,5 +1,6 @@
 // The mark of automatic mail (RFC 3834). No rule sends a mail because of a marked one, so a doubt gives the mark: a mail
-// that is wrongly marked gets no answer, and a mail that is wrongly not marked can start a loop of mails.
+// that is wrongly marked gets no answer, and a mail that is wrongly not marked can start a loop of mails. The mark stops
+// only sends, never a notification or a label.
 
 export const AUTOMATIC_REASON = 'app_automatic'
 
@@ -23,7 +24,13 @@ const mayBeCut = (headers: Headers) =>
 /** The first word of a value, before its parameters and comments. */
 const keywordOf = (value: string) => value.split(/[;(]/, 1)[0].trim().toLowerCase()
 
-const BULK: ReadonlySet<string> = new Set(['bulk', 'list', 'junk'])
+const BULK: ReadonlySet<string> = new Set(['bulk', 'list', 'junk', 'auto_reply'])
+
+// The values of `X-Auto-Response-Suppress` (Microsoft) that ask for no automatic reply
+const NO_REPLY: ReadonlySet<string> = new Set(['all', 'autoreply', 'oof'])
+
+const asksForNoReply = (value: string) =>
+    value.split(',').some(each => NO_REPLY.has(each.trim().toLowerCase()))
 
 export function isAutomatic(headers: Headers, envelopeFrom: string): boolean {
     const sender = envelopeFrom.trim()
@@ -31,6 +38,9 @@ export function isAutomatic(headers: Headers, envelopeFrom: string): boolean {
     if (headers['auto-submitted']?.some(value => keywordOf(value) !== 'no')) return true
     if (headers['x-tinycld-loop'] !== undefined) return true
     if (headers.precedence?.some(value => BULK.has(keywordOf(value)))) return true
+    if (headers['x-auto-response-suppress']?.some(asksForNoReply)) return true
+    // A mailing list
+    if (headers['list-id'] !== undefined) return true
     return mayBeCut(headers)
 }
 

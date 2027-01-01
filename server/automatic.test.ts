@@ -17,6 +17,11 @@ describe('a header makes the mail automatic', () => {
         ['precedence junk', { precedence: ['JUNK'] }],
         ['precedence with a comment', { precedence: ['bulk (news)'] }],
         ['one of two precedences', { precedence: ['first-class', 'bulk'] }],
+        ['precedence auto_reply', { precedence: ['Auto_Reply'] }],
+        ['suppress all answers', { 'x-auto-response-suppress': ['All'] }],
+        ['suppress automatic replies', { 'x-auto-response-suppress': ['DR, AutoReply'] }],
+        ['suppress out of office', { 'x-auto-response-suppress': [' oof '] }],
+        ['a mailing list', { 'list-id': ['News <news.example.test>'] }],
     ])('%s', (_name, headers) => {
         expect(isAutomatic(headers, SENDER)).toBe(true)
     })
@@ -27,6 +32,7 @@ describe('a header makes the mail automatic', () => {
         ['no with a comment', { 'auto-submitted': ['No; a person wrote this'] }],
         ['no with a comment in brackets', { 'auto-submitted': [' NO (a person)'] }],
         ['another precedence', { precedence: ['first-class'] }],
+        ['suppress receipts only', { 'x-auto-response-suppress': ['DR, RN, NRN'] }],
     ])('but not %s', (_name, headers) => {
         expect(isAutomatic(headers, SENDER)).toBe(false)
     })
