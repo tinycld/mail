@@ -5,7 +5,7 @@
 //
 // `owner`, and not `member`: the row of the removed person counts as no owner, and only an owner or a manager writes the
 // members of a mailbox.
-import { hooks, log, type OffboardContext, type Tx } from 'ferrobase:server'
+import { hooks, type OffboardContext, type Tx } from 'ferrobase:server'
 import { auditEvent, viaOf } from '@tinycld/core/server/audit'
 
 const MEMBERS = 'mailproto/members'
@@ -120,23 +120,16 @@ async function logHandOver(
 }
 
 hooks.offboard(async context => {
-    const { user, to, db, self, dryRun } = context
+    const { user, to, db, self } = context
     // A person who deletes the own account names no new owner: the server gives `to` as null then. `self` says it also
     // if that changes
     if (self || to === null) return
+    // `to` is no guest: the hook of core refuses one, and a test of this package proves it
     const own = await personalMailboxesOf(db, user.id)
     const mailboxes: Personal[] = [
         ...own.map(id => ({ id, person: user.name })),
         ...(await inheritedMailboxesOf(db, user.id)),
     ]
-    // A guest reads no mailbox, also with a member row
-    if (to.role === 'guest') {
-        // A dry run changes nothing, and the dialog of the removal makes one each time
-        for (const { id: mailbox } of dryRun ? [] : mailboxes) {
-            log.warn('mail.offboard', 'a guest does not get the personal mailbox', { mailbox })
-        }
-        return
-    }
     let handedOver = 0
     for (const { id, person } of mailboxes) {
         const written = await makeOwner(db, id, to)
