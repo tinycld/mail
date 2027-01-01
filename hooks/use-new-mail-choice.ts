@@ -15,10 +15,9 @@ export function useNewMailChoice() {
         isLoadingError,
         isCrashed,
         collection: query,
-    } = useMyLiveQuery(
-        (q, me) => q.from({ s: settings }).where(({ s }) => eq(s.user, me.userId)),
-        { queryKey: ['mail-settings'] }
-    )
+    } = useMyLiveQuery((q, me) => q.from({ s: settings }).where(({ s }) => eq(s.user, me.userId)), {
+        queryKey: ['mail-settings'],
+    })
     const isError = isLoadingError || isCrashed
     const isReady = isSettled && !isError
     const row = data?.[0]
@@ -40,5 +39,11 @@ export function useNewMailChoice() {
     const retry = () => {
         reloadList([settings], query).catch(error => logFailure('mail.settings', error))
     }
-    return { isImportantOnly: row?.important_only ?? false, setImportantOnly, isReady, isError, retry }
+    return {
+        isImportantOnly: row?.important_only ?? false,
+        setImportantOnly,
+        isReady,
+        isError,
+        retry,
+    }
 }

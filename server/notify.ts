@@ -14,12 +14,15 @@ import { isNewMail, messagesFor, type NewMessage, noticeOf } from './notify-sele
 const TYPE = 'mail_new_message'
 const WINDOW_JOB = 'mail-notify-window'
 const LOST_JOB = 'mail-notify-lost'
+const IMPORTANT_JOB = 'mail-notify-known-senders'
 const WINDOW_MS = 2 * 60 * 1000
 // The most values of one list of a filter
 const PAGE = 100
 /** The most messages of one notification. More wait for the next run, which starts at once. */
 const MOST_IN_WINDOW = 500
 const MOST_LOST = 200
+/** The people of one job for known senders only. */
+const IMPORTANT_PART = 10
 
 provideNotificationKinds('mail', [
     {
@@ -27,16 +30,14 @@ provideNotificationKinds('mail', [
         package: 'mail',
         access: 'record',
         isMutable: true,
-        canRead: async (reader, { id }, db) =>
-            (await db.get('mailproto/messages', id, { fields: [] })) !== null &&
-            can(reader, 'read', 'mailproto/messages', { id }),
+        canRead: async (reader, { id }, db) => {
+            const message = await db.get('mailproto/messages', id)
+            return message !== null && can(reader, 'read', 'mailproto/messages', message)
+        },
     },
 ])
 
-const { notifyUsers, withdrawNotifications } = bindNotifications(
-    { jobs, log, newId, push },
-    'mail'
-)
+const { notifyUsers, withdrawNotifications } = bindNotifications({ jobs, log, newId, push }, 'mail')
 
 const windowKey = (mailbox: string) => `${WINDOW_JOB}:${mailbox}`
 
@@ -47,11 +48,7 @@ export async function openWindow(
 ) {
     if (!isNewMail(arrival.received_at, Date.now())) return
     const { id, mailbox } = arrival
-    await tx.create(
-        'mail/notices',
-        { id, mailbox, sent: false, users: [] },
-        { record: false }
-    )
+    await tx.create('mail/notices', { id, mailbox, sent: false, users: [] }, { record: false })
     await jobs.enqueue(WINDOW_JOB, { mailbox }, { key: windowKey(mailbox), delay: WINDOW_MS })
 }
 
@@ -163,7 +160,12 @@ async function stillNew(db: Db, mailbox: string, ids: readonly string[]): Promis
 }
 
 /** The addresses of each of these people: their login address, and each address that they send from. */
-async function addressesOf(db: Db, people: readonly { id: string; email?: string }[]) {
+interface Recipient {
+    id: string
+    email?: string | null
+}
+
+async function addressesOf(db: Db, people: readonly Recipient[]) {
     const own = new Map(people.map(p => [p.id, new Set([(p.email ?? '').toLowerCase()])]))
     const identities = await inParts(
         people.map(({ id }) => id),
@@ -218,19 +220,16 @@ async function importantOnly(db: Db, users: readonly string[]) {
 }
 
 /** One notification with the people who get the same messages. */
-async function noticesOf(db: Db, mailbox: string, messages: readonly NewMessage[]) {
-    const people = await peopleOf(db, mailbox)
+async function noticesOf(
+    db: Db,
+    messages: readonly NewMessage[],
+    people: readonly Recipient[],
+    isImportantOnly: boolean
+) {
     const own = await addressesOf(db, people)
-    const important = await importantOnly(
-        db,
-        people.map(({ id }) => id)
-    )
-    const notices = new Map<string, { messages: NewMessage[]; users: string[] }>()
+    const notices = new Map<string, Notice>()
     for (const { id } of people) {
-        const person = {
-            ownAddresses: own.get(id) ?? new Set<string>(),
-            isImportantOnly: important.has(id),
-        }
+        const person = { ownAddresses: own.get(id) ?? new Set<string>(), isImportantOnly }
         const theirs = await messagesFor(messages, person, from => isKnownAddress(id, from))
         if (theirs.length === 0) continue
         const same = theirs.map(message => message.id).join()
@@ -241,12 +240,28 @@ async function noticesOf(db: Db, mailbox: string, messages: readonly NewMessage[
     return [...notices.values()]
 }
 
-const mailboxSchema = z.object({ mailbox: z.string().min(1), after: z.string().optional() })
+interface Notice {
+    messages: NewMessage[]
+    users: string[]
+}
+
+/** Enqueues the notifications, and gives the users of each message that one is about. */
+async function tell(mailbox: string, notices: readonly Notice[]) {
+    const told = new Map<string, string[]>()
+    for (const { messages, users } of notices) {
+        const notice = noticeOf(messages, mailbox)
+        await notifyUsers(users, { type: TYPE, ...notice }, { key: `mail:${notice.record.id}` })
+        told.set(messages[0].id, [...(told.get(messages[0].id) ?? []), ...users])
+    }
+    return told
+}
+
+const windowSchema = z.object({ mailbox: z.string().min(1) })
 
 jobs.define<{ mailbox: string }>(
     WINDOW_JOB,
     async ({ payload, db }) => {
-        const { mailbox } = mailboxSchema.parse(payload)
+        const { mailbox } = windowSchema.parse(payload)
         const pending = await db.find('mail/notices', {
             where: { mailbox: { _eq: mailbox }, sent: { _eq: false } },
             orderBy: byId,
@@ -255,34 +270,32 @@ jobs.define<{ mailbox: string }>(
         })
         if (pending.length === 0) return
         const ids = pending.map(({ id }) => id)
-        const notices = await noticesOf(db, mailbox, await stillNew(db, mailbox, ids))
-        const told = new Map<string, Set<string>>()
-        for (const { messages, users } of notices) {
-            const seen = told.get(messages[0].id) ?? new Set<string>()
-            told.set(messages[0].id, new Set([...seen, ...users]))
-        }
+        const people = await peopleOf(db, mailbox)
+        const important = await importantOnly(
+            db,
+            people.map(({ id }) => id)
+        )
+        const everySender = people.filter(({ id }) => !important.has(id))
+        const notices = await noticesOf(db, await stillNew(db, mailbox, ids), everySender, false)
         // One transaction: a run again finds no pending row, or sends all
         await db.transaction(async tx => {
-            for (const { messages, users } of notices) {
-                const notice = noticeOf(messages, mailbox)
-                await notifyUsers(
-                    users,
-                    { type: TYPE, ...notice },
-                    { key: `mail:${notice.record.id}` }
-                )
-            }
+            const told = await tell(mailbox, notices)
             await tx.batch(
                 ids.map(id => {
                     const users = told.get(id)
                     return users
-                        ? {
-                              update: 'mail/notices' as const,
-                              id,
-                              set: { sent: true, users: [...users] },
-                          }
+                        ? { update: 'mail/notices' as const, id, set: { sent: true, users } }
                         : { delete: 'mail/notices' as const, id }
                 })
             )
+            // An address book is asked for each sender and person: for many people, that is more than one run can do
+            for (const [at, users] of partsOf([...important], IMPORTANT_PART).entries()) {
+                await jobs.enqueue(
+                    IMPORTANT_JOB,
+                    { mailbox, messages: ids, users },
+                    { key: `${IMPORTANT_JOB}:${ids[0]}:${at}` }
+                )
+            }
             if (ids.length === MOST_IN_WINDOW) {
                 await jobs.enqueue(WINDOW_JOB, { mailbox }, { key: `${windowKey(mailbox)}.next` })
             }
@@ -291,9 +304,43 @@ jobs.define<{ mailbox: string }>(
     { attempts: 10, concurrency: 2 }
 )
 
+const importantSchema = z.object({
+    mailbox: z.string().min(1),
+    messages: z.array(z.string()).max(MOST_IN_WINDOW),
+    users: z.array(z.string()).max(IMPORTANT_PART),
+})
+
+/** The same for some of the people who want known senders only. */
+jobs.define<z.infer<typeof importantSchema>>(
+    IMPORTANT_JOB,
+    async ({ payload, db }) => {
+        const { mailbox, messages, users } = importantSchema.parse(payload)
+        const asked = new Set(users)
+        const people = (await peopleOf(db, mailbox)).filter(({ id }) => asked.has(id))
+        const live = await stillNew(db, mailbox, messages)
+        const notices = await noticesOf(db, live, people, true)
+        await db.transaction(async tx => {
+            for (const [id, added] of await tell(mailbox, notices)) {
+                const row = await tx.get('mail/notices', id, { fields: ['users'] })
+                if (row === null) {
+                    const values = { id, mailbox, sent: true, users: added }
+                    await tx.create('mail/notices', values, { record: false })
+                } else {
+                    const before = z.array(z.string()).parse(row.users)
+                    const set = { users: [...new Set([...before, ...added])] }
+                    await tx.update('mail/notices', id, set, { record: false })
+                }
+            }
+        })
+    },
+    { attempts: 10, concurrency: 2 }
+)
+
+const lostSchema = z.object({ mailbox: z.string().min(1), after: z.string().optional() })
+
 // The notifications of a mailbox that a person can no longer read. `canRead` stops only the new ones
 jobs.define<{ mailbox: string; after?: string }>(LOST_JOB, async ({ payload, db }) => {
-    const { mailbox, after = '' } = mailboxSchema.parse(payload)
+    const { mailbox, after = '' } = lostSchema.parse(payload)
     const rows = await db.find('mail/notices', {
         where: { mailbox: { _eq: mailbox }, sent: { _eq: true }, id: { _gt: after } },
         orderBy: byId,

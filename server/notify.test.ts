@@ -156,7 +156,9 @@ test('a message that was moved, read or sent by the person gives none', async ()
     const trash = (await rows(reader, 'mailproto/folders')).find(
         row => row.mailbox === reader.mailbox && row.special === 'trash'
     )
-    await update(reader, 'mailproto/states', String(movedState.state?.id), { folder: trash?.id })
+    await update(reader, 'mailproto/states', String(movedState.state?.id), {
+        folder: String(trash?.id),
+    })
 
     await endWindows()
     expect(await notices(reader)).toEqual([])
@@ -172,7 +174,7 @@ test('a junk mail and a mail that is gone give none', async () => {
         row => row.mailbox === reader.mailbox && row.special === 'junk'
     )
     await update(reader, 'mailproto/states', String(junkState.state?.id), {
-        folder: junkFolder?.id,
+        folder: String(junkFolder?.id),
     })
     // A client cannot delete a message row: it marks it as deleted, and it goes later
     const goneState = await stateOf(reader, gone)
@@ -281,8 +283,7 @@ const notifiedUsers = (body: string) =>
         String(row.user)
     )
 
-const noticeRows = (id: string) =>
-    inDatabase('SELECT id FROM mail_notices WHERE id = ?', id).length
+const noticeRows = (id: string) => inDatabase('SELECT id FROM mail_notices WHERE id = ?', id).length
 
 test('a person who loses the mailbox inside the window gets none', async () => {
     const [stays, goes] = [await person(), await person()]
