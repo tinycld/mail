@@ -1,0 +1,33 @@
+// The parts of the mail page that the list specs find and use
+import { expect, type login } from '@tinycld/core/e2e-helpers'
+
+type Page = Parameters<typeof login>[0]
+
+export const heading = (page: Page, name: string) =>
+    page.getByRole('heading', { name, exact: true })
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+export const row = (page: Page, subject: string) => page.getByRole('button', { name: subject })
+export const rows = (page: Page) => page.getByTestId('mail-row')
+export const section = (page: Page, mailbox: string) =>
+    page.getByRole('group', { name: mailbox, exact: true })
+export const folder = (page: Page, mailbox: string, name: string) =>
+    section(page, mailbox).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) })
+
+/** Opens the section of a mailbox that is closed, which also shows its inbox. Its name has its number. */
+export async function openBox(page: Page, mailbox: string) {
+    await section(page, mailbox)
+        .getByRole('button', { name: new RegExp(`^${mailbox}( \\d+)?$`) })
+        .click()
+    await expect(heading(page, 'Inbox')).toBeVisible()
+}
+
+/** Turns the wheel over the list until the row is there. The list draws only the rows that are near. */
+export async function scrollTo(page: Page, subject: string) {
+    await rows(page).first().hover()
+    await expect
+        .poll(async () => {
+            await page.mouse.wheel(0, 3000)
+            return row(page, subject).count()
+        })
+        .toBeGreaterThan(0)
+}

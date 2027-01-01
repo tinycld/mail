@@ -1,5 +1,5 @@
-// The list of mail and its sidebar: the folders, All Inboxes, the numbers, the pages and the drafts. Mail comes by SMTP,
-// or by the test route of `mailproto` where a test needs many messages or a draft
+// The list of mail and its sidebar: the folders, All Inboxes, the numbers, a live arrival and the mailbox of a removed
+// person. The mail comes by SMTP. `mail-list-bulk.spec.ts` has the pages and the drafts
 import {
     expect,
     findMember,
@@ -7,28 +7,22 @@ import {
     loginAs,
     navigateToPackage,
     openMembers,
-    PHONE,
     renameElsewhere,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { change, mail, store, withMailbox } from './mail-box'
+import { change, mail, withMailbox } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
+import { button, folder, heading, openBox, row, rows } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
-import { E2E_MAIL_SERVER } from './mail-server'
 
-test.use(E2E_MAIL_SERVER)
+test.use(E2E_SMTP_SERVER)
+test.beforeAll(startDns)
+test.afterAll(stopDns)
 
 type Page = Parameters<typeof login>[0]
 
-const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
-const row = (page: Page, subject: string) => page.getByRole('button', { name: subject })
-const rows = (page: Page) => page.getByTestId('mail-row')
-const section = (page: Page, mailbox: string) =>
-    page.getByRole('group', { name: mailbox, exact: true })
-const folder = (page: Page, mailbox: string, name: string) =>
-    section(page, mailbox).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) })
 const allInboxes = (page: Page) => page.getByRole('button', { name: /^All Inboxes( \d+)?$/ })
-const unreadOnly = (page: Page) => page.getByRole('button', { name: 'Unread only', exact: true })
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const unreadOnly = (page: Page) => button(page, 'Unread only')
 
 async function openMail(page: Page, person: { email: string; password: string }) {
     await loginAs(page, person.email, person.password)
@@ -42,17 +36,6 @@ async function expectFolder(page: Page, name: string, shown: string[], hidden: s
     for (const subject of shown) await expect(row(page, subject)).toBeVisible()
     await expect(rows(page)).toHaveCount(shown.length)
     for (const subject of hidden) await expect(row(page, subject)).toHaveCount(0)
-}
-
-/** Turns the wheel over the list until the row is there. The list draws only the rows that are near. */
-async function scrollTo(page: Page, subject: string) {
-    await rows(page).first().hover()
-    await expect
-        .poll(async () => {
-            await page.mouse.wheel(0, 3000)
-            return row(page, subject).count()
-        })
-        .toBeGreaterThan(0)
 }
 
 test('each folder of a mailbox shows its mail', async ({ page, newMember, server }) => {
@@ -125,26 +108,6 @@ test('All Inboxes has the mail of each mailbox, with live numbers and an unread 
     await expect(row(page, 'For me')).toBeVisible()
 })
 
-// A page of the list is 95 messages (G201: the list reads messages and groups them)
-test('a thread of 300 messages does not hide the threads below it', async ({
-    page,
-    newMember,
-    server,
-}) => {
-    const person = await withMailbox(server, await newMember())
-    for (let n = 1; n <= 30; n += 1) await store(server, person, `Older ${n}.`)
-    const first = `long-${person.id}`
-    await store(server, person, 'Long talk', { id: first })
-    for (let n = 1; n < 300; n += 1) {
-        await store(server, person, 'Re: Long talk', { id: `${first}-${n}`, replyTo: first })
-    }
-
-    await openMail(page, person)
-    await expect(row(page, 'Long talk')).toContainText('300')
-    await expect(row(page, 'Older 30.')).toBeVisible()
-    await scrollTo(page, 'Older 1.')
-})
-
 test('the new owner of a removed person reads their mailbox under their name', async ({
     page,
     newMember,
@@ -171,76 +134,7 @@ test('the new owner of a removed person reads their mailbox under their name', a
     const context = await browser.newContext()
     const other = await context.newPage()
     await openMail(other, heir)
-    await button(other, name).click()
-    await expect(heading(other, 'Inbox')).toBeVisible()
+    await openBox(other, name)
     await expect(row(other, 'Left behind')).toBeVisible()
     await context.close()
-})
-
-test('the drafts are rows of their own, ten at a time', async ({ page, newMember, server }) => {
-    const person = await withMailbox(server, await newMember())
-    for (let n = 1; n <= 201; n += 1) {
-        await store(server, person, `Draft ${n}.`, { draft: true })
-    }
-
-    await openMail(page, person)
-    await expect(folder(page, 'Personal', 'Drafts')).toHaveAccessibleName('Drafts 201')
-    await folder(page, 'Personal', 'Drafts').click()
-    await expect(row(page, 'Draft 201.')).toBeVisible()
-    await expect(unreadOnly(page)).toHaveCount(0)
-    await scrollTo(page, 'Draft 1.')
-
-    await row(page, 'Draft 1.').click()
-    await expect(heading(page, 'Draft 1.')).toBeVisible()
-})
-
-// G156: a page of drafts comes with the texts, so ten large drafts are more than 2 MiB
-test('ten drafts of 1 MiB each give rows or an error, and no endless wait', async ({
-    page,
-    newMember,
-    server,
-}) => {
-    const person = await withMailbox(server, await newMember())
-    const line = `${'word '.repeat(15)}\r\n`
-    const text = line.repeat(Math.ceil((1024 * 1024) / line.length))
-    for (let n = 1; n <= 10; n += 1) {
-        await store(server, person, `Large ${n}.`, { draft: true, text })
-    }
-
-    await openMail(page, person)
-    await folder(page, 'Personal', 'Drafts').click()
-    await expect(row(page, 'Large 10.').or(button(page, 'Try again'))).toBeVisible()
-})
-
-test.describe('on a phone', () => {
-    test.use({ viewport: PHONE })
-
-    test('the drawer opens a folder, and the list reads its pages by scroll', async ({
-        page,
-        newMember,
-        server,
-    }) => {
-        const person = await withMailbox(server, await newMember())
-        for (let n = 1; n <= 130; n += 1) await store(server, person, `Mail ${n}.`)
-
-        // The link to Mail is in the rail of a wide window
-        await page.setViewportSize({ width: 1280, height: 720 })
-        await openMail(page, person)
-        await page.setViewportSize(PHONE)
-        await expect(row(page, 'Mail 130.')).toBeVisible()
-        await scrollTo(page, 'Mail 1.')
-
-        await button(page, 'Open sidebar').click()
-        await folder(page, 'Personal', 'Archive').click()
-        await expect(heading(page, 'Archive')).toBeVisible()
-        await expect(page.getByText('No mail in Archive', { exact: true })).toBeVisible()
-        // The drawer closed
-        await expect(folder(page, 'Personal', 'Archive')).toBeHidden()
-
-        await button(page, 'Open sidebar').click()
-        await folder(page, 'Personal', 'Inbox').click()
-        await expect(row(page, 'Mail 130.')).toBeVisible()
-        await row(page, 'Mail 130.').click()
-        await expect(heading(page, 'Mail 130.')).toBeVisible()
-    })
 })
