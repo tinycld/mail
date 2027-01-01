@@ -8,6 +8,7 @@ import {
     navigateToPackage,
     newMemberOf,
     PHONE,
+    signInOnDevice,
     test,
 } from '@tinycld/core/e2e-helpers'
 import { type Person, withMailbox } from './mail-box'
@@ -20,11 +21,13 @@ test.beforeAll(startDns)
 test.afterAll(stopDns)
 
 type Page = Parameters<typeof login>[0]
+type Server = Parameters<typeof signInOnDevice>[0]
 
 // Two parts: a part holds whole conversations, so 18 of these are the first one, and the last is the second. Many short
 // conversations come in faster than few long ones
 const THREADS = 19
 const MESSAGES = 48
+const ALL = THREADS * MESSAGES
 // The server takes few connections from one address in a short time
 const CONNECTIONS = 4
 
@@ -69,39 +72,93 @@ async function archiveAll(page: Page) {
     await act(page, 'Archive')
 }
 
-type Fate = 'pass' | 'hold' | 'refuse'
-
-/** Decides what becomes of each write of the page, by its number from 1. A held write does not reach the server. */
-async function controlWrites(page: Page) {
-    const control = { count: 0, fate: (_write: number): Fate => 'pass' }
-    await page.routeWebSocket('**/ws', socket => {
-        const upstream = socket.connectToServer()
-        socket.onMessage(message => {
-            const frame = JSON.parse(String(message))
-            if (frame.t !== 'write') return upstream.send(message)
-            control.count += 1
-            const fate = control.fate(control.count)
-            if (fate === 'pass') return upstream.send(message)
-            if (fate === 'hold') return
-            const answer = { t: 'error', id: frame.id, code: 'forbidden', message: 'no' }
-            socket.send(JSON.stringify(answer))
-        })
-    })
-    return control
+/**
+ * Waits for the end of the jobs of the delivery. Each mail has one, which writes its arrival row, and they go on after
+ * the last mail: a write of the page then waits behind them. Each step must see more rows than the one before.
+ */
+async function deliveryDone(server: Server) {
+    const auth = await signInOnDevice(server, person)
+    const arrivals = async () => {
+        let count = 0
+        let cursor: string | undefined
+        do {
+            const response = await auth.fetch('/api/ferrobase/v1/records/query', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ collection: 'mail/arrivals', limit: 200, cursor }),
+            })
+            expect(response.status).toBe(200)
+            const page = (await response.json()) as { records: unknown[]; nextCursor?: string }
+            count += page.records.length
+            cursor = page.records.length === 200 ? page.nextCursor : undefined
+        } while (cursor)
+        return count
+    }
+    let done = 0
+    while (done < ALL) {
+        const before = done
+        await expect
+            .poll(async () => {
+                done = await arrivals()
+                return done
+            })
+            .toBeGreaterThan(before)
+    }
 }
 
-test('an action of two parts: undo, try again, and a reload on a phone', async ({ page }) => {
+type Fate = 'hold' | 'refuse'
+type Writes = { count: number; fates: Record<number, Fate> }
+
+/**
+ * Decides what becomes of a write of the page, by its number from 1 since the load of the page. A held write does not
+ * reach the server. This is in the page, on `send` only: `page.routeWebSocket` also takes each frame of the server
+ * through the test process, and an action of this size has some 1,700 of them, which then take seconds.
+ */
+async function controlWrites(page: Page) {
+    await page.addInitScript(() => {
+        const writes: Writes = { count: 0, fates: {} }
+        Object.assign(window, { writes })
+        const send = WebSocket.prototype.send
+        WebSocket.prototype.send = function (data) {
+            const frame = JSON.parse(String(data))
+            if (frame.t !== 'write') return send.call(this, data)
+            writes.count += 1
+            const fate = writes.fates[writes.count]
+            if (fate === undefined) return send.call(this, data)
+            if (fate === 'hold') return
+            const answer = { t: 'error', id: frame.id, code: 'forbidden', message: 'no' }
+            const event = new MessageEvent('message', { data: JSON.stringify(answer) })
+            // As from the server: after the call of `send` has ended
+            setTimeout(() => this.dispatchEvent(event))
+        }
+    })
+    const decide = (write: number, fate: Fate) =>
+        page.evaluate(
+            ([number, decided]) => {
+                ;(window as unknown as { writes: Writes }).writes.fates[number] = decided
+            },
+            [write, fate] as const
+        )
+    const count = () => page.evaluate(() => (window as unknown as { writes: Writes }).writes.count)
+    return { decide, count }
+}
+
+test('an action of two parts: undo, try again, and a reload on a phone', async ({
+    page,
+    server,
+}) => {
+    await deliveryDone(server)
     const writes = await controlWrites(page)
     // The second part of an action goes when the first one has its answer, which for 900 rows takes seconds on a slow
     // machine: so a step waits for that write, and then for what the page shows
-    const sent = (count: number) => expect.poll(() => writes.count).toBe(count)
+    const sent = (count: number) => expect.poll(writes.count).toBe(count)
     await loginAs(page, person.email, person.password)
     await navigateToPackage(page, 'mail')
     await expect(rows(page)).toHaveCount(THREADS)
     const stopped = toast(page, STOPPED)
 
     // The second part fails, and Undo takes the first one back
-    writes.fate = write => (write === 2 ? 'refuse' : 'pass')
+    await writes.decide(2, 'refuse')
     await archiveAll(page)
     await sent(2)
     await expect(stopped).toBeVisible()
@@ -111,7 +168,7 @@ test('an action of two parts: undo, try again, and a reload on a phone', async (
     await expect(stopped).toHaveCount(0)
 
     // The second part fails again, and "Try again" does it
-    writes.fate = write => (write === 5 ? 'refuse' : 'pass')
+    await writes.decide(5, 'refuse')
     await archiveAll(page)
     await sent(5)
     await expect(stopped).toBeVisible()
@@ -124,7 +181,7 @@ test('an action of two parts: undo, try again, and a reload on a phone', async (
     await folder(page, 'Personal', 'Archive').click()
     await expect(rows(page)).toHaveCount(THREADS)
     await page.setViewportSize(PHONE)
-    writes.fate = write => (write === 8 ? 'hold' : 'pass')
+    await writes.decide(8, 'hold')
     await rows(page).first().click({ delay: 700 })
     await selectAll(page).click()
     await act(page, 'Move to inbox')
@@ -135,10 +192,10 @@ test('an action of two parts: undo, try again, and a reload on a phone', async (
     await expect(heading(page, 'Archive')).toBeVisible()
     await expect(rows(page)).toHaveCount(1)
     await expect(page.getByTestId('toast-card')).toHaveCount(0)
-    // A write of the new page goes after each write of the old one, if there were one
+    // A write of the new page goes after each write of the old one, if there were one. The new page counts from 1
     await rows(page).first().click({ delay: 700 })
     await act(page, 'Add star')
     await expect(rows(page).getByRole('img', { name: 'Starred' })).toBeVisible()
     await expect(rows(page)).toHaveCount(1)
-    expect(writes.count).toBe(9)
+    expect(await writes.count()).toBe(1)
 })
