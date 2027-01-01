@@ -4,6 +4,7 @@ import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { ReactElement } from 'react'
 import { Text, View } from 'react-native'
+import { useListPlace } from '../hooks/use-list-place'
 export interface ListState {
     isReady: boolean
     isError: boolean
@@ -16,21 +17,26 @@ export interface ListState {
 }
 
 interface ListBodyProps<Row> {
+    /** Names the view, so that Back finds the place in it again. */
+    list: string
     rows: Row[]
     state: ListState
     emptyText: string
-    renderRow: (row: Row) => ReactElement
+    /** `onOpen` is for the press that opens the page of the row. */
+    renderRow: (row: Row, onOpen: () => void) => ReactElement
     /** How near the end the list asks for more, in heights of the list. */
     endThreshold?: number
 }
 
 export function ListBody<Row extends { id: string }>({
+    list,
     rows,
     state,
     emptyText,
     renderRow,
     endThreshold = 1,
 }: ListBodyProps<Row>) {
+    const place = useListPlace(list, rows, state)
     if (state.isError) {
         return (
             <EmptyState
@@ -48,12 +54,14 @@ export function ListBody<Row extends { id: string }>({
     return (
         <View className="min-h-0 flex-1">
             <FlashList
+                ref={place.ref}
+                onLoad={place.onLoad}
                 data={rows}
                 keyExtractor={row => row.id}
                 onEndReached={loadNextPage}
                 onEndReachedThreshold={endThreshold}
                 ListFooterComponent={<ListFooter state={state} />}
-                renderItem={({ item }) => renderRow(item)}
+                renderItem={({ item, index }) => renderRow(item, () => place.keep(item.id, index))}
             />
         </View>
     )

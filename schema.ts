@@ -7,6 +7,7 @@ import {
     eq,
     exists,
     inList,
+    json,
     or,
     peerCollection,
     relation,
@@ -90,4 +91,32 @@ const heirs = collection({
     rules: {},
 })
 
-export default defineSchema({ arrivals, heirs })
+/**
+ * One row for each message that a notification is still about, or will be (`server/notify.ts`), with the id of the
+ * message. It has no rule, so only server code reads and writes it.
+ */
+const notices = collection({
+    fields: {
+        mailbox: text({ required: true }),
+        sent: bool({ required: true, default: false }),
+        /** The ids of the people who got the notification. */
+        users: json(),
+    },
+    indexes: [{ fields: ['mailbox', 'sent'] }],
+    rules: {},
+})
+
+/** The choices of one person, with the id of that person. With no row: a notification of every sender. */
+const settings = collection({
+    fields: {
+        user: relation('users', { required: true, unique: true, onDelete: 'cascade' }),
+        important_only: bool({ required: true, default: false }),
+    },
+    rules: {
+        read: row => eq(row.user, user.id),
+        create: row => and(eq(row.user, user.id), eq(row.id, user.id)),
+        update: row => eq(row.user, user.id),
+    },
+})
+
+export default defineSchema({ arrivals, heirs, notices, settings })

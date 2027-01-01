@@ -14,7 +14,7 @@ interface ThreadListProps {
 
 export function ThreadList({ view, emptyText, mailboxOf }: ThreadListProps) {
     const { rows, ...state } = useThreadList(view)
-    const renderRow = (row: ThreadRowData) => {
+    const renderRow = (row: ThreadRowData, onOpen: () => void) => {
         const { subject, sender } = rowText(row)
         return (
             <MailRow
@@ -27,9 +27,21 @@ export function ThreadList({ view, emptyText, mailboxOf }: ThreadListProps) {
                 hasAttachments={row.hasAttachments ?? false}
                 messages={row.messages ?? 1}
                 mailbox={mailboxOf(row.mailbox)}
-                onPress={() => openThread(row.thread)}
+                onPress={() => {
+                    onOpen()
+                    openThread(row.thread)
+                }}
             />
         )
     }
-    return <ListBody rows={rows} state={state} emptyText={emptyText} renderRow={renderRow} />
+    const list = `${view.mailboxes.join(' ')}:${view.folder}:${view.isUnreadOnly}`
+    return (
+        <ListBody
+            list={list}
+            rows={rows}
+            state={state}
+            emptyText={emptyText}
+            renderRow={renderRow}
+        />
+    )
 }
