@@ -1,65 +1,56 @@
 ---
 title: Searching mail
-summary: Full-text and structured search across every thread you can read
-tags: [search, find, advanced, fts]
+summary: Find mail by its words, sender, date, folder or attachment
+tags: [search, find, filter]
 order: 70
 ---
 
 ## To search
 
-The search box sits at the top of the mail list. Type and matches appear as you type.
+1. Type in **Search mail**, above the list.
+2. Press a result to open the message.
 
-The full-text index covers:
+The results change while you type. To go back to the list, press **Clear search**.
 
-- **Subject** lines.
-- **Snippets** — the first ~200 characters of each message body.
-- **Sender name and email.**
-- **Recipient names and emails.**
-- **Full message bodies** (HTML stripped to plain text).
-- **Attachment filenames.**
+The search reads the subject, the sender, the recipients, the text of the message and the text of attached files.
 
-Like other TinyCld search, it's **prefix-aware**: `joh` matches `john`, `johnson`, `johansson`. Multiple terms must all match somewhere in the thread.
+- It finds whole words. The last word can be the start of a word: `invo` finds `invoice`. A part from the middle of a word finds nothing.
+- All the words must be in the message.
+- Signs such as `@` and `.` only separate words. So `ann@example.com` looks for `ann`, `example` and `com`.
+- Type 2 or more letters or numbers. A single letter at the end narrows the results that the other words found.
 
-## Advanced filters
+## To use filters
 
-Open the **Advanced** drop-down next to the search box for structured filters. These can be combined freely with full-text terms — search runs them through SQL `LIKE` and date predicates alongside the FTS match.
+1. Press **Search filters**.
+2. Fill the filters.
+3. Press **Search**.
 
-| Filter | What it does |
+| Filter | What it finds |
 |---|---|
-| **From** | Substring match on sender name or email |
-| **To** | Substring match on To / Cc recipients |
-| **Subject** | Substring match on the subject line |
-| **Body** | All listed words must appear in the message body |
-| **Date within** | Messages dated within the chosen period (1 day to 1 year) of a `YYYY-MM-DD` date |
-| **Search** | Limit to one folder: All Mail, Inbox, Sent, Drafts, Trash, Spam, or Starred |
-| **Has attachment** | Only threads with at least one attached file |
+| **From** | Words of the sender's name or address |
+| **To** | Words of the recipients |
+| **Subject** | Words of the subject |
+| **Body** | Words of the text of the message |
+| **Date within** | Messages from this time before and after the **Date**. An empty date is today |
+| **Search in** | One folder, or the starred messages |
+| **Mailbox** | One mailbox. It shows when you have more than one |
+| **Has attachment** | Messages with an attached file |
 
-Text typed in the search box is always searched as literal words. Use the Advanced panel to set filters.
+You can fill at most 2 of the search box, **From**, **To**, **Subject** and **Body** at one time.
 
-## To find more mail from one sender
+The date, folder, mailbox and attachment filters narrow a search for words. Add a word to use them.
 
-1. Open a thread from that sender.
-2. In the thread toolbar, press **Filter messages like these**. On a narrow screen it is in the **More actions** menu.
-3. The Advanced panel opens with **From** set to the sender's address. Change or add filters if necessary.
-4. Press **Search**.
+## How many results show
 
-## Scope
+The search shows the newest 10 results. Press **Show more hits** for more, up to 50. To find older mail, add a word.
 
-Search is scoped to every inbox you have access to — your personal inbox plus every shared inbox you're a member of. There's no per-inbox switch yet; if you want to narrow it, combine with a **To** filter pointing at one inbox's primary address.
+A folder filter, or two filled text filters, look only at the newest results. The line above the list then says how many the search read. Older mail can match.
 
-## Match highlighting
+## Trash, Spam and drafts
 
-Results show a snippet from the matched message with `<mark>` highlights on the matched terms. The thread row in the result list shows the subject and a one-line preview of the match.
+Trash, Spam and drafts are in the results. The row of a result shows its folder when it is not in the Inbox.
 
-## Trash, Spam, drafts, and labels
-
-- **Trash and Spam threads** are included by default. Add a folder filter (or browse the Trash / Spam views directly) to narrow.
-- **Drafts** are indexed — a term you typed into a draft finds that draft.
-- **Labels** are the one thing the search box can't filter on. To filter by label, click a label row in the sidebar; combining a label row with a search narrows the results further.
-
-## Searching from anywhere in the app
-
-Mail results also appear in the app-wide search palette. Press **/** from any package, type, and matching threads show up alongside results from other packages; pick the `mail:` chip to limit the palette to mail. The palette runs the same full-text search (including `-term` exclusions) but not the structured filters above — for those, use the search box in Mail.
+You see only the mail of the mailboxes that you are a member of.
 
 ## See also
 
