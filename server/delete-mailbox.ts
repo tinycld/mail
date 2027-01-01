@@ -20,6 +20,7 @@ import {
     rpc,
     type Tx,
 } from 'ferrobase:server'
+import { requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 import { confirmTextSchema } from '@tinycld/core/shared/lib/confirm-text-schema'
 // By the package name: a relative import from server code makes a `shared/` file server only
 import { deleteRefusal, MOST_MEMBER_ROWS } from '@tinycld/mail/shared/delete-limits'
@@ -118,6 +119,8 @@ export const deleteMailbox = rpc.define(
         const parsed = argsSchema.safeParse(args)
         if (!parsed.success) throw notAllowed()
         const { mailbox, name } = parsed.data
+        // It writes with full authority, so no guard of `guards.ts` runs
+        await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'mail')
         const box = await ctx.admin.db.get('mailproto/mailboxes', mailbox)
         // The delete rule of `mailproto` itself, as for a delete by a client: a manager, a shared mailbox, and a mailbox
         // that the user reads, which is one of which the user is a member (G209)
