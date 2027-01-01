@@ -11,7 +11,7 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, heading, row, rows } from './mail-page'
+import { act, button, heading, row, rows } from './mail-page'
 import { deliver, type Mail } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
@@ -183,6 +183,48 @@ test('a hit far down a thread opens and shows, and a message that is gone loads 
     await page.goto(gone)
     await expect(heading(page, 'Long')).toBeVisible()
     await expect(button(page, 'Show older messages')).toBeVisible()
+})
+
+test('a hit far down a thread of read messages reads the text of the open cards only', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const first = '<first-of-read@example.test>'
+    await send(server, person, {
+        subject: 'Read',
+        text: 'The word is numbat.',
+        headers: { 'Message-ID': first },
+    })
+    for (let n = 1; n < 30; n += 1) {
+        await send(server, person, {
+            subject: 'Re: Read',
+            text: `Answer ${n}.`,
+            headers: { 'In-Reply-To': first, References: first },
+        })
+    }
+    const received: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framereceived', ({ payload }) => received.push(String(payload)))
+    )
+    await openMail(page, person)
+    await page.getByRole('checkbox', { name: /^Select read/i }).click()
+    await act(page, 'Mark as read')
+    await expect(rows(page).first().getByRole('img', { name: 'Unread' })).toHaveCount(0)
+
+    await box(page).fill('numbat')
+    await expect(rows(page).first()).toContainText('numbat')
+    received.length = 0
+    await rows(page).first().click()
+    const linked = page.getByRole('article').filter({ hasText: 'The word is numbat.' })
+    await expect(linked).toBeInViewport()
+    await expect(page.getByText('Answer 29.', { exact: true })).toBeVisible()
+
+    // The newest card and the linked one are open. No other message of the thread came with its text
+    const texts = received.join('\n')
+    expect(texts).toContain('Answer 29.')
+    expect([...texts.matchAll(/Answer (\d+)\./g)].filter(found => found[1] !== '29')).toEqual([])
 })
 
 test('the next person does not get the search of the one before', async ({

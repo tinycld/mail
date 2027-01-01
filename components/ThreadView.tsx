@@ -56,7 +56,8 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),
-        thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message)
+        thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message),
+        Boolean(message)
     )
     const withSubject = {
         ...messages,
