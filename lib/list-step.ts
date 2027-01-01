@@ -9,8 +9,9 @@ export const DRAFTS_PAGE = 10
 /** G194: a live query reads at most 1,000 rows in one window, so a list stops before that. */
 export const MOST_ROWS = 950
 
-/** A step that adds fewer new threads than this reads the next page: one thread can fill pages with its messages. */
-export const FEW_THREADS = 20
+// A list with fewer threads than this reads its pages by itself, and so does a step that added fewer: one thread can
+// fill pages with its messages (ruling 326)
+const FEW_THREADS = 20
 const PAGES_IN_A_STEP = 3
 
 export interface Loaded {
@@ -27,7 +28,7 @@ const hasRoom = (pages: number, pageSize: number, most = MOST_ROWS) => pages * p
 export const isListStopped = (pages: number, pageSize: number, hasNext: boolean, most?: number) =>
     hasNext && !hasRoom(pages, pageSize, most)
 
-/** True when the step that started at `start` reads one more page. */
+/** True when the step that started at `start` reads one more page. The limit of pages counts from 20 threads on. */
 export const wantsPage = (
     now: Loaded,
     start: Loaded,
@@ -37,5 +38,5 @@ export const wantsPage = (
 ) =>
     hasNext &&
     hasRoom(now.pages, pageSize, most) &&
-    now.pages - start.pages < PAGES_IN_A_STEP &&
-    now.threads - start.threads < FEW_THREADS
+    (now.threads < FEW_THREADS ||
+        (now.pages - start.pages < PAGES_IN_A_STEP && now.threads - start.threads < FEW_THREADS))

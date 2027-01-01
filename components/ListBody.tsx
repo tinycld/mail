@@ -4,8 +4,6 @@ import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { ReactElement } from 'react'
 import { Text, View } from 'react-native'
-import { FEW_THREADS } from '../lib/list-step'
-
 export interface ListState {
     isReady: boolean
     isError: boolean
@@ -45,9 +43,7 @@ export function ListBody<Row extends { id: string }>({
     if (rows.length === 0 && !state.hasMore) return <EmptyState message={emptyText} />
     const loadNextPage = () => {
         // A failed page waits for the person
-        // A list of few rows says that its end is reached at once, before or after its first step, as the timing has
-        // it. Such a list reads more only at the press of its button
-        if (state.hasMore && !state.isNextFailed && rows.length >= FEW_THREADS) state.loadMore()
+        if (state.hasMore && !state.isNextFailed) state.loadMore()
     }
     return (
         <View className="min-h-0 flex-1">

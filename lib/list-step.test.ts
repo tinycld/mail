@@ -22,9 +22,17 @@ describe('wantsPage', () => {
         expect(wantsPage({ pages: 3, threads: 70 }, later, true)).toBe(false)
     })
 
-    test('a step has at most 3 pages', () => {
-        expect(wantsPage({ pages: 2, threads: 1 }, start, true)).toBe(true)
-        expect(wantsPage({ pages: 3, threads: 1 }, start, true)).toBe(false)
+    test('with fewer than 20 threads the pages load by themselves (ruling 326)', () => {
+        expect(wantsPage({ pages: 3, threads: 1 }, start, true)).toBe(true)
+        expect(wantsPage({ pages: 9, threads: 19 }, start, true)).toBe(true)
+        expect(wantsPage({ pages: 10, threads: 19 }, start, true)).toBe(false)
+        expect(wantsPage({ pages: 4, threads: 1 }, start, false)).toBe(false)
+    })
+
+    test('from 20 threads on, a step has at most 3 pages', () => {
+        const later = { pages: 1, threads: 25 }
+        expect(wantsPage({ pages: 3, threads: 26 }, later, true)).toBe(true)
+        expect(wantsPage({ pages: 4, threads: 26 }, later, true)).toBe(false)
     })
 
     test('the end of the list ends the step', () => {
