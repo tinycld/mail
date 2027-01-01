@@ -18,7 +18,7 @@ The compose window opens in the bottom-right corner. You can move it, minimize i
 ## Filling the form
 
 - **From** — the address you send as. A new message starts from your Default From. Click **Change** to choose any address of your own inbox or of a shared inbox you belong to. A reply or forward starts from the address the original message was sent to; for older mail, from one of your addresses in its To or Cc. See [Your email addresses](help://mail:addresses). An open draft keeps its inbox: you can change its From only to another address of the same inbox.
-- **To** — primary recipients. Type and tab/comma to add multiple. Recipients auto-suggest from [Contacts](help://contacts:getting-started) if you have it installed.
+- **To** — primary recipients. Type and tab/comma to add multiple. Recipients auto-suggest from Contacts if you have it installed.
 - **Cc / Bcc** — secondary recipients. Hidden by default; click **Cc Bcc** in the header to reveal. Bcc recipients are saved with the draft and kept on your Sent copy, so you can see later who was blind-copied (the recipients themselves never see the Bcc list).
 - **Subject** — required.
 - **Body** — rich-text editor with bold, italic, lists, links, and inline images.

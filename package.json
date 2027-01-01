@@ -1,35 +1,7 @@
 {
     "name": "@tinycld/mail",
-    "version": "0.12.3",
+    "version": "1.0.0",
     "private": true,
-    "type": "module",
-    "exports": {
-        "./package.json": "./package.json",
-        "./manifest": "./manifest.ts",
-        "./types": "./tinycld/mail/types.ts",
-        "./collections": "./tinycld/mail/collections.ts",
-        "./screens/*": "./tinycld/mail/screens/*.tsx",
-        "./seed": "./tinycld/mail/seed.ts",
-        "./automation": "./tinycld/mail/automation.ts",
-        "./sidebar": "./tinycld/mail/sidebar.tsx",
-        "./settings/*": "./tinycld/mail/settings/*.tsx",
-        "./setup/*": "./tinycld/mail/setup/*.tsx",
-        "./system-settings/*": "./tinycld/mail/system-settings/*.tsx",
-        "./hooks/*": "./tinycld/mail/hooks/*.ts",
-        "./components/*": "./tinycld/mail/components/*.tsx",
-        "./notify-events": "./tinycld/mail/notify-events.ts",
-        "./search-adapter": "./tinycld/mail/search-adapter.ts"
-    },
-    "scripts": {
-        "typecheck": "tinycld-pkg typecheck",
-        "test": "tinycld-pkg test",
-        "test:e2e": "tinycld-pkg test:e2e",
-        "check": "tinycld-pkg check"
-    },
-    "devDependencies": {
-        "@tinycld/package-scripts": "*"
-    },
-    "peerDependencies": {
-        "imapflow": "^1.3.1"
-    }
+    "license": "AGPL-3.0-only",
+    "type": "module"
 }

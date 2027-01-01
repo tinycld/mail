@@ -23,14 +23,14 @@ Most mail apps also find the settings by themselves when you type your email add
 
 | Setting | Value |
 |---|---|
-| **Server** | `{{mail-host}}` |
+| **Server** | `{{server-host}}` |
 | **Port** | **465** |
 | **Encryption** | SSL / TLS (implicit) |
 | **Username** | your full email address on this server (not your recovery email) |
 | **Password** | your TinyCld password, or an app password |
 | **Authentication** | Normal password |
 
-> **The server is `{{mail-host}}`.** Type it exactly. Your mail domain or a `mail.` name works only when your admin published the DNS records for mail apps and the server has a certificate for that name. Otherwise the mail app shows a certificate error or cannot connect.
+> **The server is `{{server-host}}`.** Type it exactly. Your mail domain or a `mail.` name works only when your admin published the DNS records for mail apps and the server has a certificate for that name. Otherwise the mail app shows a certificate error or cannot connect.
 
 The same credentials as [IMAP](help://mail:imap): your regular TinyCld login.
 
@@ -49,7 +49,7 @@ This is usually done as part of [IMAP setup](help://mail:imap) — the same acco
 1. **Mail → Settings → Accounts**, pick the TinyCld account.
 2. Click the **Server Settings** tab.
 3. Under **Outgoing Mail Server (SMTP)**:
-   - Host Name: `{{mail-host}}`.
+   - Host Name: `{{server-host}}`.
    - User Name: your full email address on this server.
    - Password: your TinyCld password.
    - Use TLS/SSL: **Yes**.
@@ -61,7 +61,7 @@ This is usually done as part of [IMAP setup](help://mail:imap) — the same acco
 
 1. **Account Settings → Outgoing Server (SMTP) → Add**.
 2. Description: anything (e.g. "TinyCld").
-3. Server Name: `{{mail-host}}`.
+3. Server Name: `{{server-host}}`.
 4. Port: **465**.
 5. Connection security: **SSL/TLS**.
 6. Authentication method: **Normal password**.
@@ -72,7 +72,7 @@ Then in your account's Server Settings, set this SMTP server as the outgoing ser
 
 ## Connecting Outlook and the Gmail app
 
-Outlook (Windows and macOS) and the Gmail app on Android ask for the outgoing server when you add the account. The steps are in [IMAP](help://mail:imap). Use server `{{mail-host}}`, port **465** and **SSL/TLS**, with the same user name and password.
+Outlook (Windows and macOS) and the Gmail app on Android ask for the outgoing server when you add the account. The steps are in [IMAP](help://mail:imap). Use server `{{server-host}}`, port **465** and **SSL/TLS**, with the same user name and password.
 
 ## Which address you can send from
 
@@ -87,11 +87,11 @@ TinyCld then writes the message's `From:` header from that address and the inbox
 
 ## Size limits
 
-Outbound messages are capped at **25 MB total** (including attachments). Larger messages are rejected at the SMTP layer with `552`. For large files, send a link to a [Drive](help://drive:files) share instead.
+Outbound messages are capped at **25 MB total** (including attachments). Larger messages are rejected at the SMTP layer with `552`. For large files, send a link to a Drive share instead.
 
 ## Why messages might be rejected
 
-- **Connects, then immediately disconnects ("service unavailable")** — the server name in your client is wrong. It must be `{{mail-host}}`. Another name works only when your admin published the DNS records for mail apps and the server has a certificate for that name.
+- **Connects, then immediately disconnects ("service unavailable")** — the server name in your client is wrong. It must be `{{server-host}}`. Another name works only when your admin published the DNS records for mail apps and the server has a certificate for that name.
 - **"Relaying denied. To send mail, log in on port 465."** — your mail app is sending through port 25, which only receives mail. Set the outgoing server port to **465**, turn on **SSL/TLS**, and turn on password authentication. In Apple Mail, clear **Automatically manage connection settings** first.
 - **Auth failed** — wrong email address or password. Same as IMAP: use your full email address on this server, not your recovery email. With two-step verification on, the password must be an [app password](help://core:security-app-passwords).
 - **Auth fails with `Your mail access is read-only; sending is not permitted`** — your account has read-only access to Mail on this server. You can still read over [IMAP](help://mail:imap); sending needs an administrator to grant full access.
