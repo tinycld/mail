@@ -2,8 +2,8 @@
 import { sessionEnded } from '@tinycld/core/client/lib/errors'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { keptStopped, useMailActionStore } from '../stores/mail-action-store'
-import { type Job, showFailure, takeKept } from './action-failure'
+import { useMailActionStore } from '../stores/mail-action-store'
+import { type Job, keptForNextDb, showFailure, takeKept } from './action-failure'
 import { Stopped } from './change-states'
 import type { RowChange } from './rows-to-change'
 
@@ -38,7 +38,7 @@ const stopped = (maybe: RowChange[] = []) =>
 
 beforeEach(() => {
     useToastStore.setState({ toasts: [] })
-    useMailActionStore.setState({ running: null, kept: null })
+    useMailActionStore.setState({ running: null, kept: [] })
 })
 
 describe('showFailure after a stopped action', () => {
@@ -85,15 +85,48 @@ describe('showFailure after a stopped action', () => {
     })
 })
 
-describe('an action that stopped because its connection closed', () => {
-    test('only the same person gets its messages, one time', () => {
-        keptStopped({ userId: 'ann', job, stopped: stopped() })
+// The person of a `Db` is the one that it reads for: while an admin acts as another person, that other one
+const closedDb = { userId: 'ann', isClosed: true }
+
+const end = (work: () => Promise<RowChange[]>, db = closedDb) =>
+    keptForNextDb(db, job, work).catch(() => undefined)
+
+describe('an action that ends after its connection closed', () => {
+    test('only the person of that connection gets its messages, one time', async () => {
+        await end(() => Promise.reject(stopped()))
         expect(takeKept('bob', vi.fn())).toBe(false)
         expect(titles()).toEqual([])
 
-        keptStopped({ userId: 'ann', job, stopped: stopped() })
+        await end(() => Promise.reject(stopped()))
         expect(takeKept('ann', vi.fn())).toBe(true)
         expect(titles()).toHaveLength(2)
+        expect(takeKept('ann', vi.fn())).toBe(false)
+    })
+
+    test('a failure before a write says that nothing changed', async () => {
+        await end(() => Promise.reject(new Error('the rows did not load')))
+        takeKept('ann', vi.fn())
+        expect(titles()).toEqual(['Your mail did not change. Try again.'])
+    })
+
+    test('a move whose last part ended gets its Undo', async () => {
+        await end(() => Promise.resolve([change('a')]))
+        const run = vi.fn()
+        takeKept('ann', run)
+        expect(titles()).toEqual(['Archived'])
+        press('Undo')
+        expect((run.mock.calls[0]?.[0] as Job).threads).toEqual(['a'])
+    })
+
+    test('two actions that end so are both told', async () => {
+        await end(() => Promise.resolve([change('a')]))
+        await end(() => Promise.reject(new Error('no')))
+        takeKept('ann', vi.fn())
+        expect(titles()).toHaveLength(2)
+    })
+
+    test('an action on an open connection is not kept', async () => {
+        await end(() => Promise.resolve([change('a')]), { userId: 'ann', isClosed: false })
         expect(takeKept('ann', vi.fn())).toBe(false)
     })
 })

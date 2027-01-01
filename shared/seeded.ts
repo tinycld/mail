@@ -9,7 +9,7 @@ export interface SeededPerson {
 }
 
 const person = (key: string, name: string): SeededPerson => ({
-    email: `drafts-${key}@tinycld.org`,
+    email: `drafts-${key}@example.test`,
     name,
 })
 

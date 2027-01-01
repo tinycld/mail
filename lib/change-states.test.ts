@@ -98,6 +98,15 @@ describe('changeStates', () => {
         expect(runs.end).toHaveBeenCalled()
     })
 
+    test.each([
+        ['901 rows are two parts', { a: 451, b: 450 }, [451, 450]],
+        ['1,800 rows are two full parts', { a: 450, b: 450, c: 450, d: 450 }, [MOST, MOST]],
+    ])('%s', async (_, threads, parts) => {
+        const { run, writes } = setup(threads)
+        expect(await run()).toHaveLength(parts[0] + parts[1])
+        expect(writes).toEqual(parts)
+    })
+
     test('one conversation over the bound refuses the action before a write', async () => {
         const { run, writes } = setup({ a: 2, b: MOST + 1 })
         await expect(run()).rejects.toBeInstanceOf(Refused)

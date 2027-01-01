@@ -1,10 +1,11 @@
 // What the person reads after an action that did not end, and what "Undo" and "Try again" of it run
 
+import type { Db } from '@tinycld/core/client/lib/data'
 import { isSessionEnd, logFailure, logSessionEnd } from '@tinycld/core/client/lib/errors'
 import { MOST_STATES_IN_A_WRITE } from '../shared/write-limits'
-import { useMailActionStore } from '../stores/mail-action-store'
+import { keepAction, useMailActionStore } from '../stores/mail-action-store'
 import { type ActionVerb, partialText } from './action-texts'
-import { offerRetry, offerUndo, showError, showWait } from './action-toasts'
+import { offerRetry, offerUndo, showError, showNotice, showWait } from './action-toasts'
 import { Busy, type Change, Refused, Stopped } from './change-states'
 import { type RowChange, undoChanges } from './rows-to-change'
 
@@ -104,15 +105,45 @@ export function showFailure(error: unknown, job: Job, run: Run) {
     showError('Your mail did not change. Try again.')
 }
 
+/** What the person reads after an action that ended well. */
+export function showDone(job: Job, changes: RowChange[], run: Run) {
+    if (!job.done) return
+    // A thread with sent messages only has nothing to archive from All Mail, and the press must not be silent
+    if (changes.length === 0) return showNotice('Nothing to move')
+    showUndo(job, changes, run)
+}
+
 /**
- * The messages of an action whose connection closed under it, for the person who started it, on the connection that
- * came after. Gives true when it showed them.
+ * Runs the work of an action. When the connection closed under it, core tells only that the session ended, so the end
+ * of the work is kept for the next connection of the same person.
+ */
+export async function keptForNextDb(
+    db: Pick<Db, 'userId' | 'isClosed'>,
+    job: Job,
+    work: () => Promise<RowChange[]>
+) {
+    try {
+        const changed = await work()
+        if (db.isClosed) keepAction({ userId: db.userId, job, changed })
+        return changed
+    } catch (error) {
+        if (db.isClosed) keepAction({ userId: db.userId, job, error })
+        throw error
+    }
+}
+
+/**
+ * The messages of the actions that ended after their connection closed, for the person of the connection that came
+ * after. Those of another person are dropped. Gives true when it showed one.
  */
 export function takeKept(userId: string, run: Run) {
     const { kept } = useMailActionStore.getState()
-    if (!kept) return false
-    useMailActionStore.setState({ kept: null })
-    if (kept.userId !== userId) return false
-    showStopped(kept.stopped, kept.job, run)
-    return true
+    if (kept.length === 0) return false
+    useMailActionStore.setState({ kept: [] })
+    const own = kept.filter(one => one.userId === userId)
+    for (const one of own) {
+        if ('changed' in one) showDone(one.job, one.changed, run)
+        else showFailure(one.error, one.job, run)
+    }
+    return own.length > 0
 }
