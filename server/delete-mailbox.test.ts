@@ -501,13 +501,18 @@ test('a mailbox with 500 member rows is deleted, and one with more is refused', 
     const box = await shared('crowd')
     // One person in many rows: the count of the rows is what the function refuses
     const added = Array.from({ length: 498 }, () => newId())
-    await admin.connection.write(
-        added.map(id => ({
-            op: 'insert',
-            collection: MEMBERS,
-            row: { id, mailbox: box.id, user: person.id, role: 'member' },
-        }))
-    )
+    // In parts of 100. The audit hook makes one entry for each row of a write, in the 100 ms that the hooks of a commit
+    // have for one collection, and a part takes at most a quarter of it (ruling 361): measured, some 0.11 ms a row, so
+    // 11 to 15 ms for 100 rows on a loaded machine, and a slow one has room. One write of all rows can pass the 100 ms
+    for (let from = 0; from < added.length; from += 100) {
+        await admin.connection.write(
+            added.slice(from, from + 100).map(id => ({
+                op: 'insert',
+                collection: MEMBERS,
+                row: { id, mailbox: box.id, user: person.id, role: 'member' },
+            }))
+        )
+    }
     await expect(call(admin, box.id, box.name)).rejects.toMatchObject({
         code: 'rejected',
         reason: 'too_many_members',
