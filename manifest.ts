@@ -16,7 +16,7 @@ export default defineManifest({
             type: 'int',
             default: 0,
             description:
-                'A port that the remote images of a mail can also come from, besides 80 and 443. 0 is none. Default: 0',
+                'Opens one more port than 80 and 443 for the images of any mail, on each host. A `fetch.allowCidr` range is open to these images too. 0 is none. Default: 0',
         },
     },
     client: {

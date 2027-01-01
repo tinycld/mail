@@ -81,6 +81,12 @@ function answerFar(request: IncomingMessage, response: ServerResponse) {
         mostHeld = Math.max(mostHeld, held.length)
         return
     }
+    // A start of a picture, and no end
+    if (kind === 'trickle') {
+        response.writeHead(200, png)
+        response.write(PNG)
+        return
+    }
     // `slow`: no answer
 }
 
@@ -146,6 +152,7 @@ function urlsOfTheMail() {
         otherPort: `http://127.0.0.1:${otherPort.port}/f/ok`,
         credentials: `http://a:b@127.0.0.1:${port}/f/ok`,
         slow: farUrl('slow'),
+        trickle: farUrl('trickle'),
         ...holds,
     }
 }
@@ -354,37 +361,46 @@ test.each([
     expect(answer.headers.get('content-type')).toContain('application/json')
 })
 
-test('a far server that says nothing is given up after 15 seconds', async () => {
+test.each([
+    'slow',
+    'trickle',
+] as const)('a far server that does not end its answer is given up after 8 seconds: %s', async name => {
     const token = await tokenOf(person, message)
     const start = Date.now()
-    expect(await statusOf(token, urlsOfTheMail().slow)).toBe(502)
-    expect(Date.now() - start).toBeGreaterThanOrEqual(14_000)
+    expect(await statusOf(token, urlsOfTheMail()[name])).toBe(502)
+    const taken = Date.now() - start
+    expect(taken).toBeGreaterThanOrEqual(7_500)
+    expect(taken).toBeLessThan(12_000)
 })
 
-test('one user has 8 pictures at one time, and the others wait for a place', async () => {
+test('one user has 6 pictures at one time, and the route refuses the others at once', async () => {
     const urls = urlsOfTheMail() as Record<string, string>
     const token = await tokenOf(person, message)
     mostHeld = 0
-    const answers = Array.from({ length: 12 }, (_, at) => statusOf(token, urls[`hold${at}`] ?? ''))
-    await untilPasses(() => expect(held).toHaveLength(8))
+    const refused: Response[] = []
+    const answers = Array.from({ length: 12 }, async (_, at) => {
+        const answer = await picture(token, urls[`hold${at}`] ?? '')
+        if (answer.status === 429) refused.push(answer)
+        return answer.status
+    })
+    // The refused ones have their answers while the others still hold their places
+    await untilPasses(() => expect([held.length, refused.length]).toEqual([6, 6]))
+    expect(refused.map(answer => answer.headers.get('retry-after'))).toEqual(Array(6).fill('1'))
 
     // Another user has places of their own
     const { client } = await newPerson()
     const other = await tokenOf(client, message)
     expect(await statusOf(other, urls.ok ?? '')).toBe(200)
 
-    let answered = 0
-    await untilPasses(() => {
-        const next = held.shift()
-        if (next) {
-            next.writeHead(200, { 'Content-Type': 'image/png' })
-            next.end(PNG)
-            answered += 1
-        }
-        expect(answered).toBe(12)
-    })
-    expect(await Promise.all(answers)).toEqual(Array.from({ length: 12 }, () => 200))
-    expect(mostHeld).toBe(8)
+    for (const response of held.splice(0)) {
+        response.writeHead(200, { 'Content-Type': 'image/png' })
+        response.end(PNG)
+    }
+    const statuses = await Promise.all(answers)
+    expect(statuses.filter(status => status === 200)).toHaveLength(6)
+    expect(mostHeld).toBe(6)
+    // The places are free again
+    expect(await statusOf(token, urls.ok ?? '')).toBe(200)
 })
 
 test('a person who left the mailbox gets no picture with a token that is still valid', async () => {

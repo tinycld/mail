@@ -10,18 +10,19 @@ import { type AdminDb, config, files, kv, reject, routes, rpc, tokens } from 'fe
 // By the name of the package: the screen imports this file too, and a relative import would make it server code
 import { remoteImageUrls } from '@tinycld/mail/shared/mail-html'
 import { z } from 'zod'
+import { permitted } from './image-url'
 
 const PURPOSE = 'mail.image'
 const TOKEN_MS = 10 * 60_000
 const MOST_BYTES = 10 * 1024 * 1024
 const MOST_REDIRECTS = 3
-const FETCH_MS = 15_000
+const FETCH_MS = 8_000
 
-// The pictures that one user has at one time. Each one holds its bytes and a call of the server
-const PLACES = 8
+// The pictures that one user has at one time. Each one holds its bytes and one of the route calls of the server, which all
+// users share. A browser asks one server for at most 6 things at one time over HTTP/1.1
+const PLACES = 6
+// A place that nobody frees ends after this time
 const PLACE_MS = 30_000
-const PLACE_WAIT_MS = 200
-const PLACE_TRIES = 25
 
 const imageArgs = z.object({ message: z.string().min(1).max(64) })
 
@@ -57,18 +58,7 @@ async function claimFrom(token: string) {
     }
 }
 
-/**
- * The URL when this server may ask for it: http or https, no user name, and the port of the web. Its host is checked by
- * `fetch`.
- */
-function permitted(text: string, base?: string): string | null {
-    if (!URL.canParse(text, base)) return null
-    const url = new URL(text, base)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    if (url.username !== '' || url.password !== '') return null
-    const ports = ['', '80', '443', String(config.get('imageProxyExtraPort'))]
-    return ports.includes(url.port) ? url.href : null
-}
+const extraPort = () => Number(config.get('imageProxyExtraPort'))
 
 /** True when the message has this URL as a remote image, and the user of the token reads the message now. */
 async function holds(
@@ -88,19 +78,23 @@ async function holds(
     return remoteImageUrls(html).includes(url)
 }
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-/** One of the places of the user, or null when all stay taken. A place that nobody frees ends after `PLACE_MS`. */
+/**
+ * One of the places of the user, or null when all are taken. No wait: a request that waits holds a route call, so one
+ * user could stop the routes of all users.
+ */
 async function takePlace(user: string): Promise<string | null> {
-    for (let attempt = 0; attempt < PLACE_TRIES; attempt += 1) {
-        for (let place = 0; place < PLACES; place += 1) {
-            const key = `image:${user}:${place}`
-            if (await kv.set(key, true, { ifAbsent: true, ttl: PLACE_MS })) return key
-        }
-        await pause(PLACE_WAIT_MS)
+    for (let place = 0; place < PLACES; place += 1) {
+        const key = `image:${user}:${place}`
+        if (await kv.set(key, true, { ifAbsent: true, ttl: PLACE_MS })) return key
     }
     return null
 }
+
+const busy = () =>
+    Response.json(
+        { error: { code: 'too_many_pictures' } },
+        { status: 429, headers: { 'retry-after': '1' } }
+    )
 
 const REDIRECTS = [301, 302, 303, 307, 308]
 
@@ -117,7 +111,7 @@ async function farAnswer(url: string): Promise<Response | null> {
         if (!REDIRECTS.includes(answer.status)) return answer
         await answer.body?.cancel()
         const next = answer.headers.get('location')
-        address = next === null ? null : permitted(next, address)
+        address = next === null ? null : permitted(next, extraPort(), address)
     }
     return null
 }
@@ -197,7 +191,7 @@ async function pictureFrom(answer: Response): Promise<Response | null> {
 const failed = () => refusal(502, 'image_not_loaded')
 
 async function picture(url: string): Promise<Response> {
-    const target = permitted(url)
+    const target = permitted(url, extraPort())
     if (target === null) return failed()
     try {
         const answer = await farAnswer(target)
@@ -218,7 +212,8 @@ routes.get(
         if (!claim) return refusal(403, 'bad_token')
         const url = query.get('u') ?? ''
         const place = await takePlace(claim.user)
-        if (!place) return refusal(429, 'too_many_pictures')
+        // Before this line, only the check of the token: a request with no place costs the server nearly nothing
+        if (!place) return busy()
         try {
             // At each picture: a person who left the mailbox gets nothing with a token that is still valid
             if (!(await holds(ctx.admin.db, claim, url))) return refusal(404, 'not_found')
