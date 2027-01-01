@@ -145,6 +145,7 @@ const messages = collection({
         mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
         // Null only for a draft
         thread: relation('threads', { onDelete: 'cascade' }),
+        size: int({ required: true }),
         // Who wrote a message of the app, such as a draft
         sent_by: relation('users', { onDelete: 'setNull' }),
         from_address: text(),

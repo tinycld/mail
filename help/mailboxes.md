@@ -65,7 +65,11 @@ The members of a mailbox share its folders and the state of each message. When o
 
 ## Delete a mailbox
 
-Open the mailbox, click **Delete mailbox**, and type its name. All mail of the mailbox is deleted for good, for all members. A mailbox with many messages or many members cannot be deleted here.
+Open the mailbox, click **Delete mailbox**, and type its name. All mail of the mailbox is deleted for good, for all members.
+
+The mailbox goes away at once, and its addresses are free to use again. No new mail comes into it. The delete of its messages goes on in the background.
+
+A mailbox with more than 500 members cannot be deleted. Remove members first.
 
 ## Your own address
 
