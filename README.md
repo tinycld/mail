@@ -12,6 +12,32 @@ So the audit log has no entry for the create or rename of a mailbox (G217): ther
 
 The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook when G217 is done.
 
+## Access level of a person
+
+An owner or an admin sets the level of a person in Mail ("Package access" in `CONVERSION.md` of the app).
+
+- The read rule of `mail/arrivals` refuses the level `none` (`mayReadPackage`).
+- `server/guards.ts` refuses each write of a client in `mailproto` for the levels `readonly` and `none`. A function that writes with full authority for a person, such as `mail.deleteMailbox`, calls `requirePackageWrite` first. A delivery, the reconciler, the hand-over at the removal of a person and the delete job write with full authority, and no guard runs (`server/delivery-hooks.test.ts`).
+- G220: the read rules of `mailproto` are its own. A person with the level `none` still reads the mail of their mailboxes by sync, by HTTP and later by IMAP. To take it away, remove the person from the mailbox.
+- Cost of the guard on a busy development machine, median of 7 client writes, with and without it: 200 messages marked as read 114 and 31 ms, 1,000 marked as read 650 and 160 ms, 200 member rows deleted 200 and 66 ms.
+- One write of a person with more than about 4,000 records fails with the guard (`hook_timeout` at 8,000). No screen sends so many.
+- G229: submission and IMAP of `mailproto` will write with full authority, so `server/guards.ts` does not stop them. The level must be asked there when they come.
+
+| Gap | What is missing | What this package does until then |
+|---|---|---|
+| G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
+
+## Storage
+
+The mail counts for the storage limit of core (`server/storage.ts`, `server/storage.test.ts`). The one source is `used_bytes` of `mailproto/mailboxes`: the sum of the sizes of the raw messages, drafts and sent mail too. Only the hourly recount counts it, and no delivery is refused. Nothing else counts the same bytes.
+
+- A personal mailbox counts for its owner. A shared mailbox counts only for the organization.
+- The mailbox of a removed person keeps that person as its owner, so its bytes stay under that person, also with a new owner.
+- A mailbox in delete keeps its bytes until its row goes, at the end of the delete: a delete of a message row does not change `used_bytes`. A reconcile in the meantime computes it again.
+- One mail to N mailboxes is stored one time but counts N times in the total of the organization.
+- The HTML file that `mailproto` makes from a message is not counted.
+- The list of use by person hides removed people, so their bytes show only in the total, and only the limit of the organization applies to them.
+
 ## Delete of a mailbox
 
 One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>-<new id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
@@ -51,7 +77,6 @@ User-facing features:
 - **Realtime updates** — message arrivals, read-state changes, and folder moves propagate via PocketBase's built-in collection-realtime subscriptions (`pbtsdb` `useLiveQuery`). IMAP IDLE notifications are dispatched through an internal mailbox-keyed notifier so IMAP clients see new messages within a second.
 - **Audit logging** — `mail_domains`, `mail_mailboxes`, `mail_mailbox_members`, `mail_addresses`, `mail_mailbox_aliases`, `mail_messages`, and `mail_thread_state` all register with `core/audit` from `registerShared` in `server/register.go`.
 - **Notifications** — every new received `mail_messages` row (not drafts or outgoing mail, see [Notification batcher](#notification-batcher)) is buffered per-user and dispatched in batched core-notify pings every two minutes, so users get one summary notification per cycle instead of one per message. Each user picks the mode, all messages (batched) or important only, in **Settings → Notifications** under **New messages** (`settings/NotificationBatching.tsx`); turning the **New messages** switch off mutes new-mail notifications in both modes. Mail sends a second type, `mail.sender_contained`, only to owners and admins when sender containment (below) suspends an account; its switch in **Settings → Notifications** is **An account suspended after delivery failures (administrators)**. Help topic: `help/notifications.md`.
-- **Storage quota** — `registerShared` (`server/register.go`) registers `mail_messages` / `total_size` as a source with `core/quota`. There is no `quota` block in `manifest.ts`. A mailbox is shared, so there is no `ownerField`: message bytes count toward the deployment-wide ceiling only. A create or growth that would cross it is refused with HTTP 413 `storage limit exceeded`.
 - **Outbound stats** — `registerShared` also registers `sendsSince` (`server/send_gate.go`, which counts `sent` and `bounced` messages since a time) with core's `outboundstats` as `mail`, so the code that composes the app can read how much this deployment has sent.
 - **Sender containment** — `registerShared` also registers `ConcentratedSender` and `ContainSender` (`server/sender_containment.go`) with core's `sendercontainment` as `mail`. A caller passes a time window: `sendercontainment.Find` reports the one account that sent at least 80% of the window's hard bounces and spam complaints, when the window holds 5 or more of them, and `sendercontainment.Contain` disables that account and tells the administrators once: a `notify.Administrators` notice of type `mail.sender_contained` to every owner and admin, which links to Settings → Members. The app has no control to re-enable the account; an owner or admin calls core's `POST /api/account/enable`. Soft bounces and unclassified bounces do not count.
 - **Read-only package access** — a user whose mail access level is below full (`pkgaccess.CanWrite`) is enforced over the protocol servers as well as REST: SMTP submission refuses at AUTH with `535 Your mail access is read-only; sending is not permitted` (`smtp_session.go`), and IMAP answers STORE / APPEND / EXPUNGE / COPY / MOVE / CREATE / DELETE / RENAME with `NO Your mail access is read-only` (`requireWritable` in `imap_session.go`).

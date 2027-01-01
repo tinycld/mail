@@ -12,6 +12,7 @@ import {
     text,
     user,
 } from '@ferrobase/client/schema'
+import { mayReadPackage } from './schema/package-level'
 import { throughGroup } from './schema/through-group'
 
 // G212: the ids of `mailproto` are texts, and no relations. With a relation, the seed of the Rust package `mailproto`
@@ -60,12 +61,14 @@ const arrivals = collection({
     rules: {
         // The message must be there, in the mailbox of the row: a row that a delete left behind is for no person, also not
         // in a new mailbox that got the same id
+        // 5 of the 8 `exists` of a rule: 3 of a member, 1 of the message and 1 of the level
         read: row =>
             and(
                 isMember(row.mailbox),
                 exists(messages, message =>
                     and(eq(message.id, row.message), eq(message.mailbox, row.mailbox))
-                )
+                ),
+                mayReadPackage('mail')
             ),
     },
 })

@@ -149,11 +149,16 @@ test('only a manager starts the delete', async () => {
     const outsider = await clients.signIn('member')
     const guest = await clients.signIn('guest')
     const stranger = await clients.signIn('admin')
-    // An owner of the mailbox who is no manager, a member, a person with no row, a guest, and a manager who is no member
-    // and so does not read the mailbox (G209)
-    for (const as of [boss, person, outsider, guest, stranger]) {
+    // An owner of the mailbox who is no manager, a member, a person with no row, and a manager who is no member and so
+    // does not read the mailbox (G209)
+    for (const as of [boss, person, outsider, stranger]) {
         await expect(call(as, box.id, box.name)).rejects.toMatchObject(refused)
     }
+    // A guest with no row has no write in Mail
+    await expect(call(guest, box.id, box.name)).rejects.toMatchObject({
+        code: 'rejected',
+        reason: 'package_no_access',
+    })
     await isUnchanged(box, before)
 })
 
