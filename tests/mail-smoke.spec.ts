@@ -11,7 +11,8 @@ import {
 
 type Page = Parameters<typeof login>[0]
 
-const heading = (page: Page) => page.getByRole('heading', { name: 'Mail', exact: true })
+// The seeded owner has two mailboxes, the own one and the one of the seed of `mailproto`, so Mail opens at All Inboxes
+const heading = (page: Page) => page.getByRole('heading', { name: 'All Inboxes', exact: true })
 
 const helpDialog = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' })
 
