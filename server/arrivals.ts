@@ -1,0 +1,68 @@
+import { cron, hooks, jobs, registries } from 'ferrobase:server'
+import { z } from 'zod'
+import {
+    ARRIVAL_JOB,
+    deleteMailboxArrivals,
+    deleteOldArrivals,
+    deleteOrphanArrivals,
+    startArrival,
+    writeArrival,
+} from './arrival'
+
+registries.provide('mailproto.delivered', input => startArrival(jobs, input))
+
+// Each installed package can start a job of this one, with any payload
+const arrivalSchema = z.object({ message: z.string() })
+
+// More tries than the default: a mail whose job fails for good has no rule, no AI label and no notification
+jobs.define<{ message: string }>(
+    ARRIVAL_JOB,
+    ({ payload, db }) => writeArrival(db, arrivalSchema.parse(payload).message),
+    { attempts: 10 }
+)
+
+// A row has no relation to its mailbox or message (G212, see `schema.ts`), so jobs delete the rows that a delete
+// leaves behind. They have a subject and an address
+const MAILBOX_JOB = 'mail-arrivals-of-mailbox'
+const CLEANUP_JOB = 'mail-arrivals-cleanup'
+const KEPT_MS = 30 * 24 * 60 * 60 * 1000
+// Half of the 10 s that one run has
+const RUN_BUDGET_MS = 5_000
+
+function budget() {
+    const end = Date.now() + RUN_BUDGET_MS
+    return () => Date.now() >= end
+}
+
+const mailboxSchema = z.object({ mailbox: z.string().min(1) })
+
+hooks.after('mailproto/mailboxes', 'delete', async ({ record }) => {
+    await jobs.enqueue(MAILBOX_JOB, { mailbox: record.id }, { key: `${MAILBOX_JOB}:${record.id}` })
+})
+
+jobs.define<{ mailbox: string }>(MAILBOX_JOB, async ({ payload, db }) => {
+    const { mailbox } = mailboxSchema.parse(payload)
+    if (await deleteMailboxArrivals(db, mailbox, budget())) {
+        await jobs.enqueue(MAILBOX_JOB, { mailbox }, { key: `${MAILBOX_JOB}.next:${mailbox}` })
+    }
+})
+
+// `after` is there when the old rows are gone, and the search for rows with no message goes on
+const cleanupSchema = z.object({ after: z.string().optional() }).nullable()
+
+async function goOn(payload: { after: string } | null) {
+    await jobs.enqueue(CLEANUP_JOB, payload, { key: `${CLEANUP_JOB}.next` })
+}
+
+// Also the rows of a deleted message, and of a mailbox whose delete ran no `after` hook (the delete of a user)
+jobs.define<{ after?: string } | null>(CLEANUP_JOB, async ({ payload, db }) => {
+    const isOver = budget()
+    const after = cleanupSchema.parse(payload)?.after
+    if (after === undefined && (await deleteOldArrivals(db, Date.now() - KEPT_MS, isOver))) {
+        return goOn(null)
+    }
+    const next = await deleteOrphanArrivals(db, after ?? '', isOver)
+    if (next !== null) await goOn({ after: next })
+})
+
+cron.schedule(CLEANUP_JOB, '40 3 * * *', CLEANUP_JOB)

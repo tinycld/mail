@@ -1,0 +1,69 @@
+import {
+    and,
+    bool,
+    collection,
+    date,
+    defineSchema,
+    eq,
+    exists,
+    inList,
+    or,
+    peerCollection,
+    text,
+    user,
+} from '@ferrobase/client/schema'
+import { throughGroup } from './schema/through-group'
+
+// G212: the ids of `mailproto` are texts, and no relations. With a relation, the seed of the Rust package `mailproto`
+// cannot write its own rows (`package_scope`), so no server with a seed starts. When G212 is done, they are relations
+// that delete the row with its message, mailbox and thread, and the jobs of `server/arrivals.ts` for left-over rows go.
+const members = peerCollection('mailproto/members', ['mailbox', 'user', 'group_id'])
+const messages = peerCollection('mailproto/messages', ['mailbox'])
+
+// The same people as the read rules of `mailproto`: a member of the mailbox, direct or through a group. A guest and a
+// deleted user (with an empty role) are none, also with a row.
+const isMember = (mailbox: Parameters<typeof eq>[1]) =>
+    or(
+        and(
+            inList(user.role, ['owner', 'admin', 'member']),
+            exists(members, row => and(eq(row.mailbox, mailbox), eq(row.user, user.id)))
+        ),
+        throughGroup(members, row => eq(row.mailbox, mailbox))
+    )
+
+/** One row for each delivered copy of a mail: what a list of news needs, and no text of the message. A job writes it. */
+const arrivals = collection({
+    fields: {
+        message: text({ required: true }),
+        mailbox: text({ required: true }),
+        thread: text({ required: true }),
+        from_address: text(),
+        from_name: text(),
+        subject: text(),
+        has_attachments: bool({ required: true, default: false }),
+        // No rule sends a mail because of such a mail
+        is_automatic: bool({ required: true, default: false }),
+        received_at: date({ required: true }),
+        delivered_to: text(),
+        delivered_address: text(),
+    },
+    indexes: [
+        { fields: ['message'], unique: true },
+        { fields: ['mailbox', 'received_at'] },
+        { fields: ['thread'] },
+        { fields: ['delivered_to'] },
+        // The delete of old rows
+        { fields: ['received_at'] },
+    ],
+    rules: {
+        // The message must be there: a row that a delete left behind is for no person, also not in a new mailbox that
+        // got the same id
+        read: row =>
+            and(
+                isMember(row.mailbox),
+                exists(messages, message => eq(message.id, row.message))
+            ),
+    },
+})
+
+export default defineSchema({ arrivals })

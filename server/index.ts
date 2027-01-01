@@ -1,3 +1,8 @@
 import './filters'
+import './arrivals'
 // Last: its `beforeCommit` hooks log each change that the others accept
 import './audit'
+
+export const unguardedCollections = {
+    'mail/arrivals': 'The rules refuse each write of a user. Only a job writes it.',
+}
