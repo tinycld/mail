@@ -18,8 +18,8 @@ const arrivalSchema = z.object({ message: z.string() })
 jobs.define<{ message: string }>(
     ARRIVAL_JOB,
     ({ payload, db }) => writeArrival(db, arrivalSchema.parse(payload).message),
-    // A burst of mail cannot then take all places of the jobs of all packages
-    { attempts: 10, concurrency: 4 }
+    // A burst of mail cannot then take all places of the jobs of all packages. A small server has only 4 places
+    { attempts: 10, concurrency: 2 }
 )
 
 // A row has no relation to its mailbox or message (G212, see `schema.ts`), so jobs delete the rows that a delete
