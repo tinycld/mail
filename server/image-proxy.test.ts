@@ -1,8 +1,10 @@
 // `GET /api/mail/image`: a remote image of a mail through our server. The far servers of this test listen on the loopback
 // address only. The test server gets `fetch.allowCidr` for 127.0.0.1 only, so each other address is refused as on a
 // real server.
+import { execFileSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import {
     insert,
@@ -16,6 +18,7 @@ import {
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { IMAGE_PATH, remoteImageUrls } from '../shared/mail-html'
+import { imageTokenOf } from '../tests/image-token'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 import { serverLog } from '../tests/server-log'
 import { deliver } from '../tests/smtp'
@@ -61,6 +64,8 @@ function answerFar(request: IncomingMessage, response: ServerResponse) {
     if (kind === 'liar') return send(200, png, SVG)
     if (kind === 'octet') return send(200, { 'Content-Type': 'application/octet-stream' }, PNG)
     if (kind === 'missing' || kind === 'flaky') return send(404, png, PNG)
+    // The largest picture that the route gives
+    if (kind === 'full') return send(200, png, Buffer.concat([PNG], 10 * MiB))
     const large = Buffer.concat([PNG, Buffer.alloc(10 * MiB)])
     if (kind === 'large')
         return send(200, { ...png, 'Content-Length': String(large.length) }, large)
@@ -166,11 +171,22 @@ async function messageOf(client: SignedInClient, subject: string) {
     return String(found.id)
 }
 
-async function tokenOf(client: SignedInClient, id: string) {
-    const answer = (await client.connection.call('mail.imageToken', { message: id })) as {
-        token: string
-    }
-    return answer.token
+const tokenOf = imageTokenOf
+
+const deliverHtml = (subject: string, html: string) =>
+    deliver(mail.smtpPort, { from: 'sender@example.test', to: TO, subject, text: 'x', html })
+
+const imagesFor = (urls: readonly string[]) =>
+    urls.map(url => `<img src="${attribute(url)}">`).join('\r\n')
+
+/** A database statement of this test on the server that it started, for a state that no request can make. */
+function forgetSets() {
+    const files = execFileSync('lsof', ['-p', String(mail.server.pid), '-Fn'], { encoding: 'utf8' })
+    const path = files.split('\n').find(line => /^n.*\.(db|sqlite)$/.test(line))
+    const db = new DatabaseSync(String(path).slice(1))
+    const { changes } = db.prepare("DELETE FROM _kv WHERE key LIKE 'image:set:%'").run()
+    db.close()
+    return Number(changes)
 }
 
 /** A request with no session, as an `img` element sends it. */
@@ -502,6 +518,86 @@ test('a person who can only read Mail sees a picture', async () => {
     await setMailAccess(client, 'readonly')
     const token = await tokenOf(client, message)
     expect(await statusOf(token, urlsOfTheMail().ok)).toBe(200)
+})
+
+test('a token of one message gets no picture of another message', async () => {
+    const url = `${farUrl('ok')}&of=second`
+    await deliverHtml('second', imagesFor([url]))
+    const second = await messageOf(person, 'second')
+    expect(await statusOf(await tokenOf(person, second), url)).toBe(200)
+    expect(await statusOf(await tokenOf(person, message), url)).toBe(404)
+    expect(await statusOf(await tokenOf(person, second), urlsOfTheMail().ok)).toBe(404)
+})
+
+test('a message whose HTML is not stored yet gets no token', async () => {
+    await deliverHtml('unread', imagesFor([farUrl('ok')]))
+    const id = await messageOf(person, 'unread')
+    await expect(person.connection.call('mail.imageToken', { message: id })).rejects.toMatchObject({
+        reason: 'body_not_ready',
+    })
+})
+
+test('a token with no stored set of addresses is refused', async () => {
+    const token = await tokenOf(person, message)
+    expect(forgetSets()).toBeGreaterThan(0)
+    const before = far.seen.length
+    expect(await statusOf(token, urlsOfTheMail().ok)).toBe(403)
+    expect(far.seen).toHaveLength(before)
+})
+
+// A call that reads the whole HTML runs out of memory, and a dead call keeps its place: then the next ones get 429
+test('each picture of a mail with a large HTML comes, one after the other', async () => {
+    const urls = [1, 2, 3].map(at => `${farUrl('ok')}&large=${at}`)
+    const [first = '', middle = '', last = ''] = urls.map(url => imagesFor([url]))
+    const text = '<div><p align="left">Zeile für <b>Zeile</b> € 😀</p></div>\r\n'.repeat(20_000)
+    await deliverHtml('large html', `${first}${text}${middle}${text}${last}`)
+    const token = await tokenOf(person, await messageOf(person, 'large html'))
+    const statuses: number[] = []
+    for (const url of [...urls, ...urls, ...urls]) statuses.push(await statusOf(token, url))
+    expect(statuses).toEqual(Array(9).fill(200))
+})
+
+// One value of some MiB, as a picture that is in the mail: no call can hold it two times
+test.each([
+    [
+        'a data: picture',
+        `<img src="data:image/png;base64,${`${'A'.repeat(76)}\r\n`.repeat(50_000)}">`,
+    ],
+    ['a long title', `<p title='${'"'.repeat(3 * MiB)}'>x</p>`],
+] as const)('a mail with %s of some MiB still has its remote pictures', async (name, long) => {
+    const url = `${farUrl('ok')}&long=${encodeURIComponent(name)}`
+    await deliverHtml(name, `${long}${imagesFor([url])}`)
+    const token = await tokenOf(person, await messageOf(person, name))
+    expect(await statusOf(token, url)).toBe(200)
+})
+
+test('the first 900 addresses of a mail have a picture, and no later one', async () => {
+    const urls = Array.from({ length: 901 }, (_, at) => `${farUrl('ok')}&many=${at}`)
+    // Each one two times: the bound counts addresses and not images
+    await deliverHtml('many', imagesFor(urls.flatMap(url => [url, url])))
+    const token = await tokenOf(person, await messageOf(person, 'many'))
+    expect(await statusOf(token, urls[899] ?? '')).toBe(200)
+    expect(await statusOf(token, urls[900] ?? '')).toBe(404)
+})
+
+test('all places at one time can hold a picture of 10 MiB', async () => {
+    const urls = Array.from({ length: 6 }, (_, at) => `${farUrl('full')}&n=${at}`)
+    await deliverHtml('full', imagesFor(urls))
+    const tokensOfTwo = await Promise.all(
+        [1, 2].map(async () => {
+            const { client } = await newPerson()
+            return tokenOf(client, await messageOf(client, 'full'))
+        })
+    )
+    const sizes = await Promise.all(
+        tokensOfTwo.flatMap(token =>
+            urls.map(async url => {
+                const answer = await picture(token, url)
+                return [answer.status, (await answer.arrayBuffer()).byteLength]
+            })
+        )
+    )
+    expect(sizes).toEqual(Array(12).fill([200, 10 * MiB]))
 })
 
 test('no line of the log has the URL of a picture', () => {

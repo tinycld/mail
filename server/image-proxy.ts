@@ -9,7 +9,7 @@
 import { type AdminDb, config, files, kv, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { packageAccessOf } from '@tinycld/core/server/pkgaccess'
 // By the name of the package: the screen imports this file too, and a relative import would make it server code
-import { remoteImageUrls } from '@tinycld/mail/shared/mail-html'
+import { remoteImageReader } from '@tinycld/mail/shared/mail-html'
 import { z } from 'zod'
 import { permitted } from './image-url'
 
@@ -24,29 +24,81 @@ const FETCH_MS = 8_000
 // things at one time over HTTP/1.1
 const USER_PLACES = 6
 const ALL_PLACES = 12
-// A place that nobody frees ends after this time. The route cannot see that a client went away (`request.signal` of a
-// route never aborts), so the place of such a request stays until the far request ends, at most `FETCH_MS`
-const PLACE_MS = 30_000
+// A call that the server ends (no memory, no time) frees no place, so a place ends by itself: a little after the longest
+// work of a call, which is `FETCH_MS`. The route cannot see that a client went away (`request.signal` of a route never
+// aborts), so the place of such a request stays until the far request ends
+const PLACE_MS = FETCH_MS + 4_000
 // An address that gave no picture is not asked again for this time, so it takes no place for `FETCH_MS` each time
 const DEAD_MS = 30_000
 
+// The addresses of a message are kept as hashes, longer than the token that needs them
+const SET_MS = TOKEN_MS + 60_000
+// A value of `kv` has at most 64 KiB, and a hash takes 67 bytes of it. A picture with a later address does not load
+const MOST_URLS = 900
+
 const imageArgs = z.object({ message: z.string().min(1).max(64) })
 
-rpc.define('mail.imageToken', async (args: { message: string }, ctx) => {
+/** The hash of a URL: a URL of a mail can name its reader, so `kv` has no URL. */
+async function hashOf(url: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', await new Blob([url]).arrayBuffer())
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const setKey = (user: string, message: string) => `image:set:${user}:${message}`
+
+/** The message when the user reads its pictures now, else null. */
+async function readable(db: AdminDb, user: string, message: string) {
+    const row = await db.get('users', user, { fields: ['role', 'disabled'] })
+    if (row?.disabled !== false) return null
     // The read rules of `mailproto` do not know the level of a person in Mail
+    if ((await packageAccessOf(db, { id: user }, 'mail')) === 'none') return null
+    const found = await db
+        .as({ id: user, role: row.role ?? '' })
+        .get('mailproto/messages', message, { fields: ['html', 'verdict'] })
+    // `mailproto` gives no part of a message with a virus
+    return found && found.verdict !== 'virus' ? found : null
+}
+
+/**
+ * The hashes of the first `MOST_URLS` remote images of the HTML file. The file can be many MiB, more than the memory of a
+ * call as one text, so it is read in parts.
+ */
+async function hashesOf(file: string): Promise<string[]> {
+    const { body } = await files.get(file)
+    const reader = body.getReader()
+    const images = remoteImageReader()
+    const hashes = new Set<string>()
+    const add = async (urls: string[]) => {
+        for (const url of urls) {
+            if (hashes.size >= MOST_URLS) return
+            hashes.add(await hashOf(url))
+        }
+    }
+    let next = await reader.read()
+    while (!next.done && hashes.size < MOST_URLS) {
+        await add(images.push(next.value))
+        next = await reader.read()
+    }
+    if (next.done) await add(images.end())
+    else await reader.cancel()
+    return [...hashes]
+}
+
+// One read of the HTML for all pictures of an open message: the route reads no HTML
+rpc.define('mail.imageToken', async (args: { message: string }, ctx) => {
     if ((await packageAccessOf(ctx.admin.db, ctx.user, 'mail')) === 'none') {
         throw reject('package_no_access', 'You have no access to Mail.')
     }
     const { success, data } = imageArgs.safeParse(args)
-    // The read rule of `mailproto` says who reads the message
-    const message = success
-        ? await ctx.db.get('mailproto/messages', data.message, { fields: ['mailbox'] })
-        : null
-    if (!message) throw reject('not_found', 'This message is not here.')
+    const message = success ? await readable(ctx.admin.db, ctx.user.id, data.message) : null
+    if (!success || !message) throw reject('not_found', 'This message is not here.')
+    // `mailproto` stores the HTML when a client reads it
+    if (!message.html) throw reject('body_not_ready', 'This message is not ready. Open it again.')
+    await kv.set(setKey(ctx.user.id, data.message), await hashesOf(message.html), { ttl: SET_MS })
     const token = await tokens.sign({
         purpose: PURPOSE,
         subject: ctx.user.id,
-        data: { message: message.id },
+        data: { message: data.message },
         ttl: TOKEN_MS,
     })
     return { token }
@@ -70,25 +122,6 @@ async function claimFrom(token: string) {
 
 const extraPort = () => Number(config.get('imageProxyExtraPort'))
 
-/** True when the message has this URL as a remote image, and the user of the token reads the message now. */
-async function holds(
-    db: AdminDb,
-    claim: { user: string; message: string },
-    url: string
-): Promise<boolean> {
-    const user = await db.get('users', claim.user, { fields: ['role', 'disabled'] })
-    if (user?.disabled !== false) return false
-    if ((await packageAccessOf(db, { id: claim.user }, 'mail')) === 'none') return false
-    const message = await db
-        .as({ id: claim.user, role: user.role ?? '' })
-        .get('mailproto/messages', claim.message, { fields: ['html', 'verdict'] })
-    // `mailproto` gives no part of a message with a virus
-    if (!message?.html || message.verdict === 'virus') return false
-    const file = await files.get(message.html)
-    const html = await new Response(file.body).text()
-    return remoteImageUrls(html).includes(url)
-}
-
 /** One of the `count` places of `name`, or null when all are taken. */
 async function takeOne(name: string, count: number): Promise<string | null> {
     for (let place = 0; place < count; place += 1) {
@@ -109,13 +142,6 @@ async function takePlaces(user: string): Promise<string[] | null> {
     if (shared) return [own, shared]
     await kv.delete(own)
     return null
-}
-
-/** The key of the mark of a dead address: a hash, because a URL of a mail can name its reader. */
-async function deadMark(url: string): Promise<string> {
-    const digest = await crypto.subtle.digest('SHA-256', await new Blob([url]).arrayBuffer())
-    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'))
-    return `image:dead:${hex.join('')}`
 }
 
 const busy = () =>
@@ -229,11 +255,11 @@ async function fetched(target: string): Promise<Response | null> {
     }
 }
 
-// Call it only after `holds`: else the time of an answer would tell which addresses other people asked for
+// Call it only after the checks of the route: else the time of an answer would tell which addresses other people asked for
 async function picture(url: string): Promise<Response> {
     const target = permitted(url, extraPort())
     if (target === null) return failed()
-    const mark = await deadMark(url)
+    const mark = `image:dead:${await hashOf(url)}`
     if (await kv.get(mark)) return failed()
     const found = await fetched(target)
     if (found) return found
@@ -244,7 +270,7 @@ async function picture(url: string): Promise<Response> {
 // `IMAGE_PATH` of `shared/mail-html`: a route path starts after `/api/mail`
 routes.get(
     '/image',
-    // No session: the token names the user, and `holds` reads with the rules of that user
+    // No session: the token names the user, and `readable` reads with the rules of that user
     async (request, ctx) => {
         const query = new URL(request.url).searchParams
         const claim = await claimFrom(query.get('t') ?? '')
@@ -255,7 +281,13 @@ routes.get(
         if (!places) return busy()
         try {
             // At each picture: a person who left the mailbox gets nothing with a token that is still valid
-            if (!(await holds(ctx.admin.db, claim, url))) return refusal(404, 'not_found')
+            if (!(await readable(ctx.admin.db, claim.user, claim.message))) {
+                return refusal(404, 'not_found')
+            }
+            const hashes = await kv.get<string[]>(setKey(claim.user, claim.message))
+            // A token with no set is no better than an old token
+            if (!hashes) return refusal(403, 'bad_token')
+            if (!hashes.includes(await hashOf(url))) return refusal(404, 'not_found')
             return await picture(url)
         } finally {
             await Promise.all(places.map(place => kv.delete(place)))

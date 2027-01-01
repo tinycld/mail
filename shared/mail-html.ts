@@ -57,6 +57,104 @@ const imagesOf = (html: string) =>
 export const remoteImageUrls = (html: string) =>
     imagesOf(html).flatMap(image => (image.kind === 'remote' ? [image.url] : []))
 
+// The most characters of one value that the reader of parts keeps. A value can have some MiB (a `data:` picture), and a
+// URL that is longer than this cannot be in the address of a request
+const MOST_VALUE = 16 * 1024
+// The end of a tag, or the quote that starts a value, which can hold a `>`
+const STOP = /[">]/g
+
+/**
+ * The image tags of a text that comes in parts. It keeps only the open tag, and of each value only its start. A `<` of a
+ * text is `&lt;`, so each `<` starts a tag.
+ */
+function imageTagScanner() {
+    let tag = ''
+    // The characters of the open value so far, or -1 outside a value
+    let value = -1
+
+    /** Reads the open value from `at`, and gives the index after what it read. */
+    const readValue = (text: string, at: number) => {
+        const close = text.indexOf('"', at)
+        const end = close === -1 ? text.length : close
+        tag += text.slice(at, Math.min(end, at + Math.max(0, MOST_VALUE - value)))
+        value += end - at
+        if (close === -1) return text.length
+        tag += '"'
+        value = -1
+        return close + 1
+    }
+
+    return (text: string) => {
+        let images = ''
+        let at = 0
+        while (at < text.length) {
+            if (value >= 0) {
+                at = readValue(text, at)
+            } else if (tag === '') {
+                const open = text.indexOf('<', at)
+                if (open === -1) break
+                tag = '<'
+                at = open + 1
+            } else {
+                STOP.lastIndex = at
+                const stop = STOP.exec(text)?.[0]
+                const end = stop ? STOP.lastIndex : text.length
+                tag += text.slice(at, end)
+                at = end
+                if (stop === '"') value = 0
+                if (stop === '>') {
+                    if (IMAGE.test(tag)) images += tag
+                    tag = ''
+                }
+            }
+        }
+        return images
+    }
+}
+
+/** The bytes of a character of UTF-8 that starts with `first`, which is `11xxxxxx`. */
+function sizeOfCharacter(first: number) {
+    if (first >= 0xf0) return 4
+    return first >= 0xe0 ? 3 : 2
+}
+
+/** The length of the start of `bytes` that does not end in a part of a character of UTF-8. */
+function wholeCharacters(bytes: Uint8Array) {
+    // A character has at most 4 bytes, and only its first byte is `11xxxxxx`
+    for (let back = 1; back <= Math.min(3, bytes.length); back += 1) {
+        const byte = bytes[bytes.length - back] ?? 0
+        if (byte < 0x80) break
+        if (byte < 0xc0) continue
+        return sizeOfCharacter(byte) > back ? bytes.length - back : bytes.length
+    }
+    return bytes.length
+}
+
+/**
+ * `remoteImageUrls` for a large HTML whose bytes come in parts, so that the whole text is never in memory. `push` and
+ * `end` give the URLs of the images that became complete.
+ */
+export function remoteImageReader() {
+    // The `TextDecoder` of server code has no `stream` option, so each call gets whole characters
+    const decoder = new TextDecoder()
+    const imageTags = imageTagScanner()
+    let cut = new Uint8Array(0)
+    const urlsOf = (bytes: Uint8Array) => remoteImageUrls(imageTags(decoder.decode(bytes)))
+    return {
+        push(bytes: Uint8Array) {
+            const joined = new Uint8Array(cut.length + bytes.length)
+            joined.set(cut)
+            joined.set(bytes, cut.length)
+            const length = wholeCharacters(joined)
+            cut = joined.slice(length)
+            return urlsOf(joined.subarray(0, length))
+        },
+        end() {
+            return urlsOf(cut)
+        },
+    }
+}
+
 /** The parts of the message `message` that its images show, each one time. */
 export function inlinePartIds(html: string, message: string): string[] {
     const path = partsPath(message)

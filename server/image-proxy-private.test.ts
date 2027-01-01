@@ -12,6 +12,7 @@ import {
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { IMAGE_PATH } from '../shared/mail-html'
+import { imageTokenOf } from '../tests/image-token'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 import { deliver } from '../tests/smtp'
 
@@ -57,10 +58,7 @@ beforeAll(async () => {
         html: urls.map(url => `<img src="${url}">`).join(''),
     })
     const message = (await rows(admin, 'mailproto/messages')).find(row => row.subject === 'private')
-    const id = String(message?.id)
-    await admin.fetch(`/api/mailproto/messages/${id}/html`)
-    const answer = await admin.connection.call('mail.imageToken', { message: id })
-    token = (answer as { token: string }).token
+    token = await imageTokenOf(admin, String(message?.id))
 })
 
 afterAll(async () => {
