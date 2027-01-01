@@ -27,6 +27,14 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 |---|---|---|
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
 
+## Storage
+
+The mail counts for the storage limit of core (`server/storage.ts`, `server/storage.test.ts`). The one source is `used_bytes` of `mailproto/mailboxes`: the sum of the sizes of the raw messages, drafts and sent mail too. Only the hourly recount counts it, and no delivery is refused. Nothing else counts the same bytes.
+
+- A personal mailbox counts for its owner. A shared mailbox counts only for the organization.
+- The mailbox of a removed person keeps that person as its owner, so its bytes stay under that person, also with a new owner.
+- A mailbox in delete keeps its bytes until its row goes, at the end of the delete: a delete of a message row does not change `used_bytes`. A reconcile in the meantime computes it again.
+
 ## Delete of a mailbox
 
 One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>-<new id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
