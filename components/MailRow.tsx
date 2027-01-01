@@ -15,6 +15,8 @@ export interface MailRowProps {
     messages: number
     /** The mailbox, in a list of more than one. */
     mailbox: string | null
+    /** Who wrote a draft that is not an own one. */
+    author?: string | null
     onPress: () => void
 }
 
@@ -26,7 +28,8 @@ export function MailRow(row: MailRowProps) {
             testID="mail-row"
             accessibilityRole="button"
             onPress={row.onPress}
-            className={`flex-row items-center gap-2 border-b border-border px-3 py-2 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring ${row.isUnread ? 'bg-unread-background' : ''} ${touchTarget}`}
+            // In the dark theme, `border` has the color of an unread row, so such a row has the line of the page
+            className={`flex-row items-center gap-2 border-b px-3 py-2 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring ${row.isUnread ? 'border-background bg-unread-background' : 'border-border'} ${touchTarget}`}
         >
             <UnreadMark isVisible={row.isUnread} />
             <View className="min-w-0 flex-1 md:flex-row md:items-center md:gap-3">
@@ -53,6 +56,7 @@ export function MailRow(row: MailRowProps) {
                 </View>
             </View>
             <MailboxChip name={row.mailbox} />
+            <MailboxChip name={row.author ?? null} />
             <StarMark isVisible={row.isStarred} />
             <AttachmentMark isVisible={row.hasAttachments} />
             <Text className="text-xs text-muted-foreground">
@@ -67,6 +71,7 @@ function Count({ messages }: { messages: number }) {
     return <Text className="text-xs text-muted-foreground">{messages}</Text>
 }
 
+/** A mailbox or a person, at the end of a row. */
 function MailboxChip({ name }: { name: string | null }) {
     if (name === null) return null
     return (

@@ -16,8 +16,19 @@ export function DraftList({ mailboxes }: { mailboxes: string[] }) {
             hasAttachments={row.hasAttachments}
             messages={1}
             mailbox={null}
+            author={row.author}
             onPress={() => openDraft(row.id)}
         />
     )
-    return <ListBody rows={rows} state={state} emptyText="No drafts" renderRow={renderRow} />
+    // The list asks again only after its end was farther away than the threshold, and a page of drafts is shorter than
+    // a screen
+    return (
+        <ListBody
+            rows={rows}
+            state={state}
+            emptyText="No drafts"
+            renderRow={renderRow}
+            endThreshold={0.1}
+        />
+    )
 }

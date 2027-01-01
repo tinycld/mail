@@ -4,6 +4,7 @@ import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { ReactElement } from 'react'
 import { Text, View } from 'react-native'
+import { FEW_THREADS } from '../lib/list-step'
 
 export interface ListState {
     isReady: boolean
@@ -21,6 +22,8 @@ interface ListBodyProps<Row> {
     state: ListState
     emptyText: string
     renderRow: (row: Row) => ReactElement
+    /** How near the end the list asks for more, in heights of the list. */
+    endThreshold?: number
 }
 
 export function ListBody<Row extends { id: string }>({
@@ -28,6 +31,7 @@ export function ListBody<Row extends { id: string }>({
     state,
     emptyText,
     renderRow,
+    endThreshold = 1,
 }: ListBodyProps<Row>) {
     if (state.isError) {
         return (
@@ -41,7 +45,9 @@ export function ListBody<Row extends { id: string }>({
     if (rows.length === 0 && !state.hasMore) return <EmptyState message={emptyText} />
     const loadNextPage = () => {
         // A failed page waits for the person
-        if (state.hasMore && !state.isNextFailed) state.loadMore()
+        // A list of few rows says that its end is reached at once, before or after its first step, as the timing has
+        // it. Such a list reads more only at the press of its button
+        if (state.hasMore && !state.isNextFailed && rows.length >= FEW_THREADS) state.loadMore()
     }
     return (
         <View className="min-h-0 flex-1">
@@ -49,7 +55,7 @@ export function ListBody<Row extends { id: string }>({
                 data={rows}
                 keyExtractor={row => row.id}
                 onEndReached={loadNextPage}
-                onEndReachedThreshold={1}
+                onEndReachedThreshold={endThreshold}
                 ListFooterComponent={<ListFooter state={state} />}
                 renderItem={({ item }) => renderRow(item)}
             />

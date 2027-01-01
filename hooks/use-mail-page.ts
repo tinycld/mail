@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { MOST_IN_LIST } from '../lib/list-scope'
 import { openList } from '../lib/mail-href'
 import { type MailParams, type MailView, type ViewFolder, viewFromParams } from '../lib/thread-view'
 import { useMailboxes } from './use-mailboxes'
@@ -18,6 +20,15 @@ const titleOf = (view: MailView | null) => {
     return view.isAllInboxes ? 'All Inboxes' : TITLES[view.folder]
 }
 
+/** What the person must know about the view, or null. */
+const noticeOf = (view: MailView | null) => {
+    if (view?.isGone) return 'That mailbox is not there any more.'
+    if (view && view.mailboxes.length > MOST_IN_LIST) {
+        return `This list has only ${MOST_IN_LIST} of your mailboxes.`
+    }
+    return null
+}
+
 /** What the list page shows for its address. */
 export function useMailPage(params: MailParams) {
     const mailboxes = useMailboxes()
@@ -26,7 +37,16 @@ export function useMailPage(params: MailParams) {
     const title = titleOf(view)
     const labels = new Map(list.map(box => [box.id, box.label]))
     const shown = view && !view.isAllInboxes ? view.mailboxes[0] : undefined
+
+    // The address of a lost mailbox changes to the one of the view that shows
+    const lost = view?.isGone && params.mailbox ? params.mailbox : null
+    const { folder, unread } = params
+    useEffect(() => {
+        if (lost) openList({ folder, unread, gone: '1' }, 'replace')
+    }, [lost, folder, unread])
+
     return {
+        notice: noticeOf(view),
         view,
         isReady,
         isError,

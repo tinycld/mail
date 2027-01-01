@@ -15,6 +15,15 @@ describe('groupByThread', () => {
         expect(groupByThread([...first, ...second]).map(row => row.id)).toEqual(['a', 'd'])
     })
 
+    test('a thread is unread when a loaded state of the view is not seen', () => {
+        const rows = [
+            { id: 'a', thread: 't1', seen: true },
+            { id: 'b', thread: 't2', seen: true },
+            { id: 'c', thread: 't1', seen: false },
+        ]
+        expect(groupByThread(rows).map(row => row.isUnread)).toEqual([true, false])
+    })
+
     test('refuses a state with no thread, which is a draft', () => {
         const rows = [state('a', null), state('b', 't1'), state('c', '')]
         expect(groupByThread(rows).map(row => row.id)).toEqual(['b'])

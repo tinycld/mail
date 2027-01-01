@@ -12,12 +12,16 @@ export interface ThreadListView {
 
 export interface MailView extends ThreadListView {
     isAllInboxes: boolean
+    /** The address had a mailbox that the person does not read. */
+    isGone: boolean
 }
 
 export interface MailParams {
     mailbox?: string
     folder?: string
     unread?: string
+    /** Takes the place of a lost `mailbox`. */
+    gone?: string
 }
 
 /** The mailboxes that the person reads: `own` is the own personal one. */
@@ -63,10 +67,12 @@ export function viewFromParams(params: MailParams, { own, all }: KnownMailboxes)
     if (fallback === undefined) return null
     const isUnreadOnly = params.unread === '1'
     const isNoPlace = !params.mailbox && !params.folder
+    const isLost = Boolean(params.mailbox) && !all.includes(params.mailbox ?? '')
+    const isGone = isLost || params.gone === '1'
     if (params.folder === ALL_INBOXES || (isNoPlace && all.length > 1)) {
-        return { mailboxes: all, folder: 'inbox', isUnreadOnly, isAllInboxes: true }
+        return { mailboxes: all, folder: 'inbox', isUnreadOnly, isAllInboxes: true, isGone }
     }
-    const mailbox = params.mailbox && all.includes(params.mailbox) ? params.mailbox : fallback
+    const mailbox = params.mailbox && !isLost ? params.mailbox : fallback
     const folder = FOLDER_OF[params.folder ?? 'inbox'] ?? 'inbox'
-    return { mailboxes: [mailbox], folder, isUnreadOnly, isAllInboxes: false }
+    return { mailboxes: [mailbox], folder, isUnreadOnly, isAllInboxes: false, isGone }
 }

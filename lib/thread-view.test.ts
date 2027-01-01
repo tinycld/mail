@@ -11,6 +11,7 @@ describe('viewFromParams', () => {
             folder: 'inbox',
             isUnreadOnly: false,
             isAllInboxes: false,
+            isGone: false,
         })
     })
 
@@ -20,6 +21,7 @@ describe('viewFromParams', () => {
             folder: 'inbox',
             isUnreadOnly: false,
             isAllInboxes: true,
+            isGone: false,
         })
     })
 
@@ -29,6 +31,7 @@ describe('viewFromParams', () => {
             folder: 'junk',
             isUnreadOnly: true,
             isAllInboxes: false,
+            isGone: false,
         })
         expect(viewFromParams(viewParams('me', 'inbox'), two)?.isAllInboxes).toBe(false)
         expect(viewFromParams(viewParams('me', 'all'), two)?.folder).toBe('all')
@@ -37,6 +40,15 @@ describe('viewFromParams', () => {
     test('a mailbox that the person does not read and an unknown folder give the own inbox', () => {
         const view = viewFromParams({ mailbox: 'other', folder: 'what' }, two)
         expect(view).toMatchObject({ mailboxes: ['me'], folder: 'inbox', isAllInboxes: false })
+    })
+
+    test('a lost mailbox is said, and stays said after the address has no name of it', () => {
+        expect(viewFromParams({ mailbox: 'other' }, two)?.isGone).toBe(true)
+        expect(viewFromParams({ gone: '1' }, two)).toMatchObject({
+            isGone: true,
+            isAllInboxes: true,
+        })
+        expect(viewFromParams({ mailbox: 'sales' }, two)?.isGone).toBe(false)
     })
 
     test('a person with no personal mailbox gets the first one', () => {

@@ -3,9 +3,9 @@ import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import type { Href } from 'one'
 import type { MailParams } from './thread-view'
 
-export function openList(params: MailParams) {
+export function openList(params: MailParams, action: 'navigate' | 'replace' = 'navigate') {
     const href = { pathname: packageHref('mail'), params } as unknown as Href
-    openPage(href, { action: 'navigate' })
+    openPage(href, { action })
 }
 
 export const openThread = (id: string) => openPage(`${packageHref('mail')}/${id}` as Href)

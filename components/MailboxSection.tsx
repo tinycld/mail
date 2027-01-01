@@ -94,7 +94,20 @@ function SectionHeader({ label, isOpen, unread, onPress }: SectionHeaderProps) {
 
 function ClosedCount({ isVisible, unread }: { isVisible: boolean; unread: number | undefined }) {
     if (!isVisible || !unread) return null
-    return <Text className="text-xs text-muted-foreground">{unread}</Text>
+    return <CountBadge value={unread} />
+}
+
+// The badge of `SidebarItem`, which core does not export
+function CountBadge({ value }: { value: number }) {
+    const color = useThemeColor('muted-foreground')
+    return (
+        <View
+            className="min-w-[22px] items-center rounded-[10px] px-1.5 py-0.5"
+            style={{ backgroundColor: `${color}30` }}
+        >
+            <Text className="text-[11px] font-semibold text-muted-foreground">{value}</Text>
+        </View>
+    )
 }
 
 interface FoldersProps {

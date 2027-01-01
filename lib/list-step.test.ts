@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { DRAFTS_PAGE, isListStopped, MOST_ROWS, STATES_PAGE, wantsPage } from './list-step'
+import {
+    DRAFTS_PAGE,
+    isListStopped,
+    MOST_DRAFTS,
+    MOST_ROWS,
+    STATES_PAGE,
+    wantsPage,
+} from './list-step'
 
 const start = { pages: 0, threads: 0 }
 
@@ -42,8 +49,9 @@ describe('the stop of the list (G194)', () => {
         expect(isListStopped(last, STATES_PAGE, false)).toBe(false)
     })
 
-    test('the drafts have the same stop', () => {
-        expect(isListStopped(MOST_ROWS / DRAFTS_PAGE - 1, DRAFTS_PAGE, true)).toBe(false)
-        expect(isListStopped(MOST_ROWS / DRAFTS_PAGE, DRAFTS_PAGE, true)).toBe(true)
+    // Each page is a subscription, and a connection has 100
+    test('the drafts stop at 20 pages', () => {
+        expect(isListStopped(19, DRAFTS_PAGE, true, MOST_DRAFTS)).toBe(false)
+        expect(isListStopped(20, DRAFTS_PAGE, true, MOST_DRAFTS)).toBe(true)
     })
 })

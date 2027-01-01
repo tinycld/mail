@@ -4,6 +4,7 @@ import { createCollection, useLiveQuery } from '@tanstack/react-db'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { useMemo } from 'react'
+import { numbersOf } from '../lib/folder-counts'
 import mailproto from '../shared/mailproto'
 import type { Mailbox } from './use-mailboxes'
 
@@ -63,11 +64,11 @@ function useKindCounts(kind: Counted, mailboxes: Mailbox[]) {
         .toSorted()
         .join(' ')
     const counts = useMemo(() => (key ? sharedCounts(db, kind, key) : null), [db, kind, key])
-    const { data } = useLiveQuery({
+    const { data, isLoadingError, isCrashed } = useLiveQuery({
         queryKey: ['mail-folder-counts', kind, counts?.id ?? ''],
         query: q => (counts ? q.from({ group: counts }) : null),
     })
-    return new Map(data?.map(group => [group.folder, group.messages]))
+    return numbersOf(data, isLoadingError || isCrashed || counts?.health.hasErrors === true)
 }
 
 /** The numbers of the sidebar, by the id of the folder. The server counts, so the sidebar reads no message. */

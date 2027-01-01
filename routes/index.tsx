@@ -2,7 +2,7 @@ import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { useParams } from 'one'
-import { View } from 'react-native'
+import { Text, View } from 'react-native'
 import { DraftList } from '../components/DraftList'
 import { ListHeader } from '../components/ListHeader'
 import { ThreadList } from '../components/ThreadList'
@@ -18,9 +18,15 @@ export default function MailPage() {
         <View className="flex-1 bg-background">
             <DocumentTitle pkg="Mail" title={page.leaf} />
             <ListHeader title={page.title} mailbox={page.mailboxName} unread={page.unread} />
+            <Notice text={page.notice} />
             <List page={page} />
         </View>
     )
+}
+
+function Notice({ text }: { text: string | null }) {
+    if (text === null) return null
+    return <Text className="px-3 pb-2 text-sm text-muted-foreground md:px-6">{text}</Text>
 }
 
 function List({ page }: { page: ReturnType<typeof useMailPage> }) {
