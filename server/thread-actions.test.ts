@@ -76,6 +76,7 @@ beforeAll(async () => {
         mailbox,
     })
     address = `${local}@example.test`
+    await deliverInbox()
 })
 
 afterAll(async () => {
@@ -85,12 +86,19 @@ afterAll(async () => {
 
 let inbox: Promise<void> | undefined
 
-/** `MESSAGES` mails, made one time by the first test that asks: a wait works only inside a test. */
+/** The rows of the mails, waited for one time by the first test that asks: a wait works only inside a test. */
 function fullInbox() {
-    inbox ??= deliverInbox()
+    inbox ??= arrived()
     return inbox
 }
 
+async function arrived() {
+    await untilPasses(async () => expect(await stateRows()).toHaveLength(MESSAGES))
+    await settleJobs(mail.server)
+    folders = await rows(owner, 'mailproto/folders')
+}
+
+/** `MESSAGES` mails by SMTP, in `beforeAll`: it takes longer than one test has. */
 async function deliverInbox() {
     // One thread for each mail: a star marks one message of a thread, so only then does it write each row
     const mails: Mail[] = Array.from({ length: MESSAGES }, (_, n) => ({
@@ -105,9 +113,6 @@ async function deliverInbox() {
             deliverAll(mail.smtpPort, mails.slice(n * each, (n + 1) * each))
         )
     )
-    await untilPasses(async () => expect(await stateRows()).toHaveLength(MESSAGES))
-    await settleJobs(mail.server)
-    folders = await rows(owner, 'mailproto/folders')
 }
 
 const stateRows = async () => (await rows(owner, STATES)).filter(row => row.mailbox === mailbox)
