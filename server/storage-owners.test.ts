@@ -326,6 +326,32 @@ test('the removal of another owner does not move the bytes from the new owner', 
     expect(countedFor(successor)).toBe(successor.bytes + admin.bytes)
 })
 
+test('a named owner who can no longer count is replaced at a later removal', async () => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    const successor = await person()
+    await remove(leaver, heir)
+    await change(heir, { role: 'guest' })
+    await remove(admin, successor)
+    await change(heir, { role: 'member' })
+    await recount()
+
+    expect(countedFor(successor)).toBe(successor.bytes + admin.bytes + leaver.bytes)
+    expect(countedFor(heir)).toBe(heir.bytes)
+})
+
+test('a dry run of a removal names nobody', async () => {
+    const leaver = await person()
+    const heir = await person()
+    await asOwner(`/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}&dryRun=true`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+    })
+
+    expect(namedHeirOf(leaver.mailbox)).toEqual([])
+})
+
 test('a second hand-over names the next new owner', async () => {
     const { leaver, admin } = await withAdmin()
     const heir = await person()
