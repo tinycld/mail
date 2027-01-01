@@ -3,6 +3,7 @@ import { materialize, useLiveInfiniteQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
+import { authorOf } from '../lib/draft-author'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { DRAFTS_PAGE, MOST_DRAFTS } from '../lib/list-step'
 import { reloadList } from '../lib/reload-lists'
@@ -55,14 +56,7 @@ export function useDrafts(mailboxes: string[]) {
         most: MOST_DRAFTS,
     })
     return {
-        rows: query.data.map(row => ({
-            ...row,
-            // Null for an own draft
-            author:
-                row.sentBy === user.id
-                    ? null
-                    : `Draft of ${row.writer?.name || 'a removed person'}`,
-        })),
+        rows: query.data.map(row => ({ ...row, author: authorOf(row, user.id) })),
         hasMore: pages.hasMore,
         isStopped: pages.isStopped,
         isLoadingMore: pages.isLoadingMore,
