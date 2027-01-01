@@ -27,14 +27,12 @@ const inParts = (ids: string[]) =>
 /** The folders or the mailboxes that a view reads, and the folders that it leaves out, in lists of at most 100. */
 export function scopeOf({ folder, mailboxes }: ThreadListView, list: ScopedMailbox[]) {
     const ids = mailboxes.slice(0, MOST_IN_LIST)
-    const isCut = mailboxes.length > MOST_IN_LIST
     const shown = list.filter(box => ids.includes(box.id))
     const foldersOf = (kind: SpecialFolder) => shown.map(box => box.folders[kind])
     if (folder !== 'starred' && folder !== 'all') {
-        return { isCut, folders: listOf(foldersOf(folder)), mailboxes: null, except: [] }
+        return { folders: listOf(foldersOf(folder)), mailboxes: null, except: [] }
     }
     return {
-        isCut,
         folders: null,
         mailboxes: listOf(ids),
         except: inParts(listOf(NOT_IN_ALL.flatMap(foldersOf))),

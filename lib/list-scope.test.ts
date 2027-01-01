@@ -14,12 +14,9 @@ const view = (count: number, folder: 'inbox' | 'all') => ({
 })
 
 describe('scopeOf', () => {
-    test('a list reads at most 100 mailboxes, and says that it left some out', () => {
-        const most = scopeOf(view(MOST_IN_LIST, 'inbox'), boxes(MOST_IN_LIST))
-        expect(most).toMatchObject({ isCut: false, mailboxes: null })
-        const more = scopeOf(view(101, 'inbox'), boxes(101))
-        expect(more.isCut).toBe(true)
-        expect(more.folders).toHaveLength(100)
+    test('a list reads at most 100 mailboxes', () => {
+        const more = scopeOf(view(MOST_IN_LIST + 1, 'inbox'), boxes(MOST_IN_LIST + 1))
+        expect(more.folders).toHaveLength(MOST_IN_LIST)
         expect(more.folders).not.toContain('in100')
     })
 
