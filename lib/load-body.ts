@@ -76,6 +76,8 @@ async function tokenFor(source: Source) {
         return await source.imageToken()
     } catch (error) {
         if (!isNotReady(error)) throw error
+        // Else a store that always fails takes the pictures away with no trace. The refusal has nothing of the mail
+        logFailure('mail.body', error)
         return null
     }
 }
