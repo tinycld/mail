@@ -14,7 +14,9 @@ If your access to Mail is read-only, you can see these lists and change nothing.
 An admin or an owner of the workspace sets the access of each person to Mail.
 
 - With **Read-only**, you can read mail and change nothing.
-- With **None**, the app Mail is hidden, no new notification comes, and you can change nothing in it. Your mail stays on the server, and mail programs that connect to the server can still get it.
+- With **None**, the app Mail is hidden and you can change nothing in it. Your mail stays on the server, and mail programs that connect to the server can still get it.
+
+Today the app sends no notification of new mail, to anybody.
 
 To take the mail of a shared mailbox away from a person, remove the person from that mailbox.
 

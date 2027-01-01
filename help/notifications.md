@@ -1,26 +1,13 @@
 ---
 title: Mail notifications
-summary: Turn new-mail notifications on or off, choose which messages notify you, and what the account suspension notice means
-tags: [notifications, push, new mail, important, suspended]
+summary: The app sends no notification of new mail today, and what the account suspension notice means
+tags: [notifications, push, new mail, suspended]
 order: 85
 ---
 
-## Turn new-mail notifications on or off
+## New mail
 
-1. Open **Settings → Notifications**.
-2. Under **Mail**, find **New messages**.
-3. Turn the switch on or off.
-
-When the switch is off, you get no notification for new mail: no push, and nothing in the notification list.
-
-## Choose which messages notify you
-
-When **New messages** is on, two choices show under it:
-
-- **All messages (batched)** — every new message in your Inbox notifies you. The server collects new mail for two minutes and sends one notification. One message shows its sender and subject. Two or more show "You have N new messages".
-- **Important only** — only mail from a sender in your contacts sends a push. Other new mail still goes into the notification list, with no push.
-
-In both modes, a message that a rule, AI classification or you move out of the Inbox before the notification goes does not notify you. Mail you send does not notify you.
+Today the app sends no notification of new mail: no push, and nothing in the notification list. Open **Mail** to see new messages.
 
 ## The account suspension notice (administrators)
 

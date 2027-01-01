@@ -20,6 +20,12 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 - `server/guards.ts` refuses each write of a client in `mailproto` for the levels `readonly` and `none`. A function that writes with full authority for a person, such as `mail.deleteMailbox`, calls `requirePackageWrite` first. A delivery, the reconciler, the hand-over at the removal of a person and the delete job write with full authority, and no guard runs (`server/delivery-hooks.test.ts`).
 - G220: the read rules of `mailproto` are its own. A person with the level `none` still reads the mail of their mailboxes by sync, by HTTP and later by IMAP. To take it away, remove the person from the mailbox.
 - Cost of the guard on a busy development machine, median of 7 client writes, with and without it: 200 messages marked as read 114 and 31 ms, 1,000 marked as read 650 and 160 ms, 200 member rows deleted 200 and 66 ms.
+- One write of a person with more than about 4,000 records fails with the guard (`hook_timeout` at 8,000). No screen sends so many.
+- G229: submission and IMAP of `mailproto` will write with full authority, so `server/guards.ts` does not stop them. The level must be asked there when they come.
+
+| Gap | What is missing | What this package does until then |
+|---|---|---|
+| G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
 
 ## Delete of a mailbox
 

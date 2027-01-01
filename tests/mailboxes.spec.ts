@@ -4,6 +4,7 @@ import {
     expectTouchSize,
     login,
     loginAs,
+    navigateToPackage,
     openSettings,
     openSettingsItem,
     ownerOf,
@@ -332,8 +333,10 @@ test('a person with the level none gets no screen of Mail', async ({ page, newMe
     await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
     await reconcile(server)
     const denied = page.getByTestId('pkg-access-denied')
-    await loginAs(page, person.email, person.password, { startAt: '/a/mail' })
-    await expect(heading(page, 'All Inboxes')).toBeVisible()
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    // `packageHref` of core loads only in the build of the app, so the address comes from the browser
+    const mailPath = new URL(page.url()).pathname
 
     await setPackageAccess(server, person.id, 'mail', 'none')
     await expect(denied).toContainText('You do not have access to Mail.')
@@ -341,7 +344,7 @@ test('a person with the level none gets no screen of Mail', async ({ page, newMe
     await expect(page.getByTestId('nav-mail')).toHaveCount(0)
 
     // full load: an old link to a mail, which the person opens directly
-    await page.goto('/a/mail/01NOTTHERE')
+    await page.goto(`${mailPath}/01NOTTHERE`)
     await expect(denied).toContainText('You do not have access to Mail.')
 
     await openSettings(page)
