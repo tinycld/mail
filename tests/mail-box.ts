@@ -8,7 +8,7 @@ import {
     type TestServer,
 } from '@tinycld/core/e2e-helpers'
 import { findRow } from './mail-rows'
-import { deliver } from './smtp'
+import { deliver, deliverAll, type Mail } from './smtp'
 
 const DOMAIN = 'example.test'
 
@@ -25,11 +25,36 @@ export async function withMailbox(server: TestServer, member: NewMember): Promis
     return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }
 
-/** One mail by SMTP, from a person outside. */
-export async function mail(server: TestServer, to: string, subject: string) {
+/** A mail from a person outside. */
+export const fromOutside = (to: string, subject: string): Mail => ({
+    from: `writer@${DOMAIN}`,
+    to,
+    subject,
+    text: 'Hello.',
+})
+
+export function smtpPort(server: TestServer) {
     const port = server.listeners['mailproto.smtp']?.port
     if (port === undefined) throw new Error('the server has no SMTP listener')
-    await deliver(port, { from: `writer@${DOMAIN}`, to, subject, text: 'Hello.' })
+    return port
+}
+
+/** One mail by SMTP, from a person outside. */
+export const mail = (server: TestServer, to: string, subject: string) =>
+    deliver(smtpPort(server), fromOutside(to, subject))
+
+// For mails whose order is of no interest: one connection waits for each answer, so a few are faster
+const CONNECTIONS = 4
+
+/**
+ * Many mails on a few connections. The server takes 600 connections in 5 minutes from one address, and the specs of a
+ * worker use one server, so a connection for each mail is over that.
+ */
+export async function deliverOnFew(port: number, mails: Mail[]) {
+    const parts = Array.from({ length: CONNECTIONS }, (_, from) =>
+        mails.filter((_, index) => index % CONNECTIONS === from)
+    )
+    await Promise.all(parts.map(part => deliverAll(port, part)))
 }
 
 type Auth = Awaited<ReturnType<typeof signInOnDevice>>

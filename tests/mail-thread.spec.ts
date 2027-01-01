@@ -10,11 +10,11 @@ import {
     setPackageAccess,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { withMailbox } from './mail-box'
+import { smtpPort, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, heading, openBox, row, scrollTo } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
-import { deliver, type Mail } from './smtp'
+import { deliver, deliverAll, type Mail } from './smtp'
 
 // By the process, as the DNS server of the specs. Below the ports of that server
 const FAR_PORT = 10_000 + (process.pid % 9_000)
@@ -65,11 +65,14 @@ test.afterAll(async () => {
 type Page = Parameters<typeof loginAs>[0]
 type Server = Parameters<typeof withMailbox>[0]
 
-async function send(server: Server, mail: Omit<Mail, 'from'>) {
-    const port = server.listeners['mailproto.smtp']?.port
-    if (port === undefined) throw new Error('the server has no SMTP listener')
-    await deliver(port, { from: 'writer@example.test', ...mail })
-}
+const fromWriter = (mail: Omit<Mail, 'from'>): Mail => ({ from: 'writer@example.test', ...mail })
+
+const send = (server: Server, mail: Omit<Mail, 'from'>) =>
+    deliver(smtpPort(server), fromWriter(mail))
+
+/** Many mails in this order, on one connection: the server limits the connections of one address. */
+const sendAll = (server: Server, mails: Omit<Mail, 'from'>[]) =>
+    deliverAll(smtpPort(server), mails.map(fromWriter))
 
 async function openMail(page: Page, person: NewMember) {
     await loginAs(page, person.email, person.password)
@@ -458,14 +461,13 @@ test('a thread with more than 100 open messages shows each one', async ({
         text: 'Number 1.',
         headers: { 'Message-ID': first },
     })
-    for (let n = 2; n <= 130; n += 1) {
-        await send(server, {
-            to: person.address,
-            subject: 'Re: Many',
-            text: `Number ${n}.`,
-            headers: { 'In-Reply-To': first, References: first },
-        })
-    }
+    const replies = Array.from({ length: 129 }, (_, index) => ({
+        to: person.address,
+        subject: 'Re: Many',
+        text: `Number ${index + 2}.`,
+        headers: { 'In-Reply-To': first, References: first },
+    }))
+    await sendAll(server, replies)
     await openMail(page, person)
     await openThread(page, 'Many')
     for (let pages = 2; pages <= 6; pages += 1) {
@@ -550,9 +552,12 @@ test('the parts of a thread have one left edge, on a wide window and on a phone'
 test('Back shows the list at the place that it had', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     // Enough rows for more than one page of the list
-    for (let n = 1; n <= 40; n += 1) {
-        await send(server, { to: person.address, subject: `Mail ${n}.`, text: 'Hello.' })
-    }
+    const mails = Array.from({ length: 40 }, (_, index) => ({
+        to: person.address,
+        subject: `Mail ${index + 1}.`,
+        text: 'Hello.',
+    }))
+    await sendAll(server, mails)
     await openMail(page, person)
     await expect(row(page, 'Mail 40.')).toBeVisible()
     await scrollTo(page, 'Mail 1.')
