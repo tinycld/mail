@@ -7,6 +7,7 @@ import {
     type NewMember,
     navigateToPackage,
     PHONE,
+    setPackageAccess,
     test,
 } from '@tinycld/core/e2e-helpers'
 import { withMailbox } from './mail-box'
@@ -240,9 +241,181 @@ test('an open message is read after two seconds, and a read one comes closed', a
     // Now the last one is open, and the other one opens by a press
     await row(page, 'Talk').click()
     await expect(cards(page).first().getByText('The answer.')).toBeVisible()
-    await expect(page.getByText('The first one.')).toHaveCount(0)
-    await page.getByRole('button', { name: /^Show message of / }).click()
+    const closed = page.getByRole('button', { name: /^Show message of .* from writer@/ })
+    await expect(closed).toContainText('writer@example.test')
+    await expect(closed).toContainText('The first one.')
+    await closed.click()
+    await expect(closed).toHaveCount(0)
     await expect(cards(page).last().getByText('The first one.')).toBeVisible()
+})
+
+/** What the page sends that changes a state of a message. */
+function sentMarks(page: Page) {
+    const sent: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => sent.push(String(payload)))
+    )
+    page.on('request', request => sent.push(request.postData() ?? ''))
+    return () => sent.filter(text => text.includes('"update"') && text.includes('mailproto/states'))
+}
+
+test('a person who can only read Mail reads a message, and does not mark it', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, {
+        to: person.address,
+        subject: 'Locked',
+        text: 'Still here.',
+        html: `<p>Still here.</p><img src="${FAR}/picture.png" alt="Remote picture">`,
+    })
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    const marks = sentMarks(page)
+    await page.clock.install()
+    await openMail(page, person)
+    await openThread(page, 'Locked')
+    await expect(body(page).getByText('Still here.')).toBeVisible()
+    await expect
+        .poll(() => widthOf(body(page).getByRole('img', { name: 'Remote picture' })))
+        .toBe(1)
+    await page.clock.runFor(10_000)
+    await button(page, 'Back').click()
+    await expect(row(page, 'Locked').getByRole('img', { name: 'Unread' })).toBeVisible()
+    expect(marks()).toEqual([])
+})
+
+test('a member through a group reads a message and marks it', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    const suffix = person.id.slice(-6).toLowerCase()
+    const box = `Crew ${suffix}`
+    const [group = ''] = await insertRows(server, 'user_groups', [{ name: box }])
+    await insertRows(server, 'group_members', [{ group_id: group, user: person.id }])
+    const mailbox = await makeSharedMailbox(server, box, [{ group_id: group }], 'member')
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: `crew-${suffix}`, domain: domain.id, mailbox },
+    ])
+    await send(server, { to: `crew-${suffix}@example.test`, subject: 'For all', text: 'Hi all.' })
+
+    const marks = sentMarks(page)
+    await openMail(page, person)
+    await openBox(page, box)
+    await openThread(page, 'For all')
+    await expect(page.getByText('Hi all.')).toBeVisible()
+    await expect.poll(() => marks().length).toBeGreaterThan(0)
+    await button(page, 'Back').click()
+    await expect(row(page, 'For all').getByRole('img', { name: 'Unread' })).toHaveCount(0)
+})
+
+// More than the places of a user at the image route, and more than a browser asks of one server at one time
+test('a mail with 40 pictures shows each one, a few at a time', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const names = Array.from({ length: 40 }, (_, at) => `Picture ${at + 1}`)
+    await send(server, {
+        to: person.address,
+        subject: 'Gallery',
+        text: 'Gallery.',
+        html: names
+            .map((name, at) => `<img src="${FAR}/picture-${at}.png" alt="${name}" width="20">`)
+            .join(''),
+    })
+    const open = new Set<unknown>()
+    let most = 0
+    page.on('request', request => {
+        if (!request.url().includes('/api/mail/image')) return
+        open.add(request)
+        most = Math.max(most, open.size)
+    })
+    page.on('requestfinished', request => open.delete(request))
+    page.on('requestfailed', request => open.delete(request))
+    await openMail(page, person)
+    await openThread(page, 'Gallery')
+    const images = body(page).getByRole('img')
+    await expect(images).toHaveCount(40)
+    await expect
+        .poll(() =>
+            images.evaluateAll(
+                all => all.filter(image => (image as HTMLImageElement).naturalWidth === 1).length
+            )
+        )
+        .toBe(40)
+    expect(most).toBeLessThanOrEqual(4)
+})
+
+test('a frame that loads again gets a new address for its pictures', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, {
+        to: person.address,
+        subject: 'Again',
+        text: 'Again.',
+        html: `<p>Again.</p><img src="${FAR}/picture.png" alt="Remote picture">`,
+    })
+    const sent: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => sent.push(String(payload)))
+    )
+    const tokens = () => sent.filter(text => text.includes('mail.imageToken')).length
+    await openMail(page, person)
+    await openThread(page, 'Again')
+    const picture = body(page).getByRole('img', { name: 'Remote picture' })
+    await expect.poll(() => widthOf(picture)).toBe(1)
+    expect(tokens()).toBe(1)
+    // As a browser does with a frame that it loads again
+    await page.locator('iframe[title="Message text"]').evaluate((frame: HTMLIFrameElement) => {
+        const text = frame.srcdoc
+        frame.srcdoc = text
+    })
+    await expect.poll(tokens).toBe(2)
+    await expect.poll(() => widthOf(picture)).toBe(1)
+})
+
+test('an HTML file downloads, and the app does not render it', async ({
+    page,
+    context,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, {
+        to: person.address,
+        subject: 'Page',
+        text: 'A page.',
+        attachments: [
+            { name: 'page.html', type: 'text/html', content: "<script>alert('file')</script>" },
+        ],
+    })
+    const dialogs: string[] = []
+    page.on('dialog', dialog => {
+        dialogs.push(dialog.message())
+        void dialog.dismiss()
+    })
+    await openMail(page, person)
+    await openThread(page, 'Page')
+    await expect(page.getByText('page.html')).toBeVisible()
+    await expect(button(page, 'Preview page.html')).toHaveCount(0)
+    const address = page.url()
+    let opened = 0
+    context.on('page', () => {
+        opened += 1
+    })
+    const download = page.waitForEvent('download')
+    await button(page, 'Download page.html').click()
+    expect((await download).suggestedFilename()).toBe('page.html')
+    expect([page.url(), opened, dialogs]).toEqual([address, 0, []])
 })
 
 // A connection has 100 subscriptions, and each unread message is open
@@ -291,13 +464,7 @@ test('a reader does not mark a message as read', async ({ page, newMember, serve
 
     // The server refuses the write of a reader too, and the row then goes back. So the screen alone does not tell whether
     // the app tried: the test reads what the page sends
-    const sent: string[] = []
-    page.on('websocket', socket =>
-        socket.on('framesent', ({ payload }) => sent.push(String(payload)))
-    )
-    page.on('request', request => sent.push(request.postData() ?? ''))
-    const marks = () =>
-        sent.filter(text => text.includes('"update"') && text.includes('mailproto/states'))
+    const marks = sentMarks(page)
 
     await page.clock.install()
     await openMail(page, person)

@@ -29,7 +29,7 @@ export function useThread(id: string) {
                 })),
         { queryKey: ['mail-thread', id], pageSize: PAGE }
     )
-    // The subject is that of the first message: a thread row has it in lower case
+    // The subject is that of the first message: a thread row has it in lower case. G156: the query gets the full row
     const { data: first } = useLiveQuery({
         queryKey: ['mail-first-of-thread', id],
         query: q =>
