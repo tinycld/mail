@@ -6,9 +6,10 @@
 // a hook of it runs in the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the
 // rule.
 //
-// The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms
-// (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the
-// hook when G217 is done.
+// The hooks of one commit share 100 ms, so another client than the app cannot delete a mailbox with many member rows
+// (measured: 500 rows pass with 63 ms CPU on a development machine, 250 failed on a slow one), and the mailbox stays. The
+// app deletes with `server/delete-mailbox.ts`, where these rows have no entry. This limit goes with the hook when G217 is
+// done.
 import { hooks } from 'ferrobase:server'
 import {
     type AuditDb,
