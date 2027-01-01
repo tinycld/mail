@@ -19,7 +19,7 @@ See [Automation rules](help://core:rules) for how the builder works.
 - **Subject**
 - **Sender** (the email address) and **Sender name**
 - **Has attachments**
-- **Received at address**: your address that got the mail. It is empty for mail to a group or to a catch-all address.
+- **Received at address**: your address that got the mail. For mail to a group, it is the address of the group. It is empty for mail to a catch-all address.
 - **Sender is in my contacts**: only in your own rules. It needs an address book, such as the contacts package. If the server cannot know the answer, the condition matches neither way. **Test against recent items** cannot know it.
 
 ## What a rule can do
@@ -50,8 +50,8 @@ A mail has one folder, one read mark and one star for all members of a mailbox. 
 
 An owner or an admin can make a rule for the organization. It runs one time for each mail that arrives, in each mailbox.
 
-- It changes mail only in a mailbox that its author is a member of, and can write. In other mailboxes the history says **Skipped**.
-- **Privacy:** its history shows owners and admins the subject, the sender and the receiving address of each mail that arrives, also of mailboxes that they are not a member of.
+- It changes only mail that its author may change. For example, Ann is an admin, and a member of the mailbox **Support** but not of the mailbox **Sales**. Ann's rule moves mail with `invoice` in the subject to **archive**. It moves such mail in **Support**. For such mail in **Sales** nothing moves, and the history says **Skipped**.
+- **Privacy:** a rule of the organization on mail shows its author and each admin the subject, the sender and the receiving address of mail in all mailboxes, in the run history and in a webhook or email of the rule. This includes mailboxes that they are not a member of. Members who are not admins do not see this history.
 
 ## Junk mail
 

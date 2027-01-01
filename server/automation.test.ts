@@ -387,7 +387,8 @@ describe('the owners', () => {
         expect(await runsOf(person, rule)).toMatchObject([{ results: [{ status: 'ok' }] }])
         const state = await stateOf(other, word)
         expect(state.folder).toBe('archive')
-        // One entry. The server does not name the person of a write of a job: core's write of an action gives no actor
+        // One entry, with no person: core's write of an action gives the server no actor. This assertion turns when the
+        // change of core that names the author of the rule is merged.
         expect(await auditOf(other, state.id)).toMatchObject([{ actor_kind: 'job', actor: null }])
         const own = await rows(owner, 'core/audit_logs')
         expect(own.filter(row => String(row.resource_type).includes('states'))).toEqual([])
@@ -581,6 +582,123 @@ describe('a right that is lost between the arrival and the run', () => {
     })
 })
 
+describe('what changes between two steps', () => {
+    const NOT_SEEN = 'The message is not there, or the author of this rule may not see it now.'
+
+    // No function deletes one message: only the delete of its mailbox takes it, and IMAP is not there yet. So the test
+    // deletes the row with full authority
+    test('a message that is deleted before the run is skipped', async () => {
+        const person = await newPerson()
+        const word = newWord()
+        let deleted = ''
+        const asked = await between(word, async () => {
+            const arrival = (await rows(person, 'mail/arrivals')).find(row => row.subject === word)
+            deleted = String(arrival?.message)
+            await mail.server.records.delete('mailproto/messages', deleted)
+        })
+        const rule = await makeRule(person, [move('archive')], [about(word)])
+
+        // Not `send`: the arrival of a message can go before the test reads it
+        await deliverMail(person.address, word)
+        await untilPasses(() => asked())
+        await settleJobs(mail.server)
+
+        expect(await mail.server.records.get('mailproto/messages', deleted)).toBeNull()
+        expect(await runsOf(person, rule)).toMatchObject([
+            { error: null, results: [{ status: 'skipped', message: NOT_SEEN }] },
+        ])
+    })
+
+    test('the mailbox is lost between the first action of a run and the next one', async () => {
+        const person = await newPerson()
+        const team = await newShared(person)
+        const word = newWord()
+        const path = `/${word}`
+        onPost.set(path, async () => {
+            const members = await rows(owner, 'mailproto/members')
+            const row = members.find(each => each.mailbox === team.id && each.user === person.id)
+            await owner.connection.write([
+                { op: 'delete', collection: 'mailproto/members', id: String(row?.id) },
+            ])
+        })
+        const rule = await makeRule(
+            person,
+            [move('archive'), post(path), markRead()],
+            [about(word)]
+        )
+
+        await send(team.address, word, owner)
+
+        expect(await resultsOf(person, rule)).toMatchObject([
+            { status: 'ok' },
+            { status: 'ok' },
+            { status: 'skipped', message: NOT_SEEN },
+        ])
+        expect(await stateOf(owner, word)).toMatchObject({ folder: 'archive', seen: false })
+    })
+
+    test('after a removal, the rule of the new owner acts, and not the one of the removed person', async () => {
+        const leaver = await newPerson()
+        const heir = await newPerson()
+        const word = newWord()
+        const ofLeaver = await makeRule(leaver, [move('trash')], [about(word)])
+        const ofHeir = await makeRule(heir, [star()], [about(word)])
+        const profiles = await rows(leaver, 'mailproto/profiles')
+        const mailbox = String(profiles.find(row => row.user === leaver.id)?.inbox)
+        leaver.connection.close()
+        const removal = await owner.fetch(
+            `/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}`,
+            {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
+            }
+        )
+        expect(removal.status).toBe(200)
+        await reconcile()
+
+        // The removal takes the addresses of the person, so new mail needs an address for the mailbox that stays
+        const local = `after-${newId().slice(-8).toLowerCase()}`
+        await insert(owner, 'mailproto/addresses', {
+            id: newId(),
+            local_part: local,
+            domain,
+            mailbox,
+        })
+        await reconcile()
+
+        await send(`${local}@example.test`, word, heir)
+
+        expect(await runsOf(heir, ofHeir)).toMatchObject([{ results: [{ status: 'ok' }] }])
+        expect(await stateOf(heir, word)).toMatchObject({ folder: 'inbox', flagged: true })
+        const runs = await mail.server.records.get('core/rules', ofLeaver)
+        expect(runs?.last_fired_at ?? null).toBeNull()
+    })
+})
+
+// No part of this server finds a virus, so no mail can have this verdict. The test writes the arrival row with full
+// authority, which runs the hooks as the write of the job does. The second row shows that such a write starts the rules
+test('an arrival with the verdict virus starts no rule', async () => {
+    const person = await newPerson()
+    const word = newWord()
+    await send(person.address, word, person)
+    const [found] = (await rows(person, 'mail/arrivals')).filter(row => row.subject === word)
+    const stored = await mail.server.records.get('mail/arrivals', String(found?.id))
+    const rule = await makeRule(person, [star()], [about(word)])
+    const { id, _version, _created, _updated, ...arrival } = stored ?? { id: '' }
+    const writeAs = async (verdict: string) => {
+        await mail.server.records.delete('mail/arrivals', String(id))
+        await mail.server.records.create('mail/arrivals', { ...arrival, id, verdict })
+        await settleJobs(mail.server)
+    }
+
+    await writeAs('virus')
+    expect(await runsOf(person, rule)).toEqual([])
+
+    await writeAs('accept')
+    expect(await runsOf(person, rule)).toMatchObject([{ results: [{ status: 'ok' }] }])
+})
+
 describe('no loop', () => {
     const AUTOMATIC = 'This mail is automatic, so no email is sent.'
 
@@ -618,6 +736,31 @@ describe('no loop', () => {
             { ref: 'core:send-email', status: 'skipped', message: AUTOMATIC },
         ])
         expect(await mail.server.mail({ to })).toEqual([])
+    })
+
+    // The mail of the rule comes back to its own mailbox, with the headers that the server gave it
+    test('a mail of a rule to its own mailbox gives no second mail', async () => {
+        const person = await newPerson()
+        const word = newWord()
+        const to = person.address
+        const rule = await makeRule(
+            person,
+            [action('core:send-email', { to, subject: word, body: 'Thanks.' })],
+            [about(word)]
+        )
+        await send(to, word, person)
+        const [sent, ...others] = await mail.server.mail({ to })
+        expect(others).toEqual([])
+        expect(sent?.headers).toHaveProperty('X-TinyCld-Loop')
+
+        await deliverMail(to, sent?.subject ?? '', { headers: { ...sent?.headers } })
+        await untilPasses(async () => expect(await runsOf(person, rule)).toHaveLength(2))
+        await settleJobs(mail.server)
+
+        const results = await resultsOf(person, rule)
+        expect(results.map(result => result.status).sort()).toEqual(['ok', 'skipped'])
+        expect(results.find(result => result.status === 'skipped')?.message).toBe(AUTOMATIC)
+        expect(await mail.server.mail({ to })).toHaveLength(1)
     })
 
     test('a junk mail starts no rule', async () => {
