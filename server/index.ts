@@ -11,4 +11,6 @@ import './audit'
 
 export const unguardedCollections = {
     'mail/arrivals': 'The rules refuse each write of a user. Only a job writes it.',
+    'mail/notices': 'The schema has no rule, so no user reads or writes it.',
+    'mail/settings': 'A person writes only their own choice, with each access level.',
 }
