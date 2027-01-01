@@ -7,8 +7,6 @@ import { Button, ButtonIcon } from '@tinycld/core/client/ui/button'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     type Control,
-    type FieldErrors,
-    FormErrorSummary,
     MultiSelectInput,
     SelectInput,
     TextInput,
@@ -17,6 +15,7 @@ import {
     useWatch,
     zodResolver,
 } from '@tinycld/core/client/ui/form'
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { useState } from 'react'
@@ -29,6 +28,7 @@ import { asFieldError, takenText } from '../lib/refusals'
 import { ROLE_OPTIONS } from '../lib/roles'
 import { ADD_ROW } from '../lib/shortcuts'
 import { needsCreatorRow, withCreatorAsOwner } from '../shared/creator-owner'
+import { MOST_MEMBERS_IN_A_CREATE } from '../shared/write-limits'
 
 interface CreateProps {
     /** The active domains at the open: each one is chosen at the start. */
@@ -109,11 +109,14 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
     const submit = form.handleSubmit(values => {
         if (!create.isPending) create.mutate(values)
     })
-    // An error of the whole list has no field of its own. With an error in a row too, it is on the list, else in `root`
+    // An error of the whole list has no field of its own. With an error in a row too, it is on the list, else in `root`.
+    // A change of a row does not check the list again, so the count says if the error still holds
     const list = form.formState.errors.members
+    const rows = useWatch({ control: form.control, name: 'members' })
+    const isOverBound = withCreatorAsOwner(rows, user.id).length > MOST_MEMBERS_IN_A_CREATE
     return {
         control: form.control,
-        listError: list?.root?.message ?? list?.message,
+        listError: isOverBound ? (list?.root?.message ?? list?.message) : undefined,
         isDirty: form.formState.isDirty,
         isBusy: create.isPending,
         userId: user.id,
@@ -147,10 +150,13 @@ export function CreateMailboxDialog(props: CreateProps) {
                     emptyText="There is no active domain."
                 />
                 <MemberRows control={control} />
-                <MemberListError message={listError} />
                 <CreatorNote control={control} userId={userId} />
             </Dialog.Body>
             <Dialog.Footer>
+                {/* At the foot, which is in sight at each submit: the list has no field that could take the focus */}
+                <View className="min-w-0 flex-1">
+                    <FieldError message={listError} />
+                </View>
                 <Dialog.CancelButton onPress={close} isDisabled={isBusy} />
                 <Dialog.ActionButton
                     label="Create"
@@ -161,11 +167,6 @@ export function CreateMailboxDialog(props: CreateProps) {
             </Dialog.Footer>
         </Dialog>
     )
-}
-
-function MemberListError({ message }: { message?: string }) {
-    const errors: FieldErrors = message ? { members: { type: 'custom', message } } : {}
-    return <FormErrorSummary errors={errors} title={null} showFieldNames={false} isEnabled />
 }
 
 function CreatorNote({ control, userId }: { control: Control<CreateValues>; userId: string }) {
