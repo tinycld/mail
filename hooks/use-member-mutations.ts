@@ -1,4 +1,4 @@
-import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { isCode } from '../lib/refusals'
 import { removeMember } from '../lib/remove-member'
@@ -29,11 +29,13 @@ export function useMemberMutations() {
     const { members } = useMailCollections()
     const setRole = (id: string, role: Role, isLastOwner: boolean) =>
         explained(isLastOwner, () =>
-            atomic(() => {
-                members.update(id, draft => {
-                    draft.role = role
+            performMutations(function* () {
+                yield atomic(() => {
+                    members.update(id, draft => {
+                        draft.role = role
+                    })
                 })
-            }).when('settled')
+            })
         )
     const changeRole = useMutation({
         mutationFn: ({ id, role, isLastOwner }: Change & { role: Role }) =>
@@ -46,9 +48,11 @@ export function useMemberMutations() {
                 isSelf,
                 demote: () => setRole(id, 'member', isLastOwner),
                 remove: () =>
-                    atomic(() => {
-                        members.delete(id)
-                    }).when('settled'),
+                    performMutations(function* () {
+                        yield atomic(() => {
+                            members.delete(id)
+                        })
+                    }),
             }),
     })
     return { changeRole, remove }

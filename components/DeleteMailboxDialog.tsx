@@ -1,4 +1,4 @@
-import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
+import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     confirmTextSchema,
@@ -54,9 +54,11 @@ function useDeleteMailbox({ mailbox, onClose }: DeleteProps) {
         // The counts of the screen can be old: then the database refuses past its limits, and keeps the mailbox
         mutationFn: async () => {
             try {
-                await atomic(() => {
-                    mailboxes.delete(mailbox.id)
-                }).when('settled')
+                await performMutations(function* () {
+                    yield atomic(() => {
+                        mailboxes.delete(mailbox.id)
+                    })
+                })
             } catch (error) {
                 throw deleteFailure(error)
             }
