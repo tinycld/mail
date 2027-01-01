@@ -99,7 +99,6 @@ Outbound messages are capped at **25 MB total** (including attachments). Larger 
 - **Domain not verified** — the sending domain has to be fully verified (MX, SPF, DKIM, Return-Path). See [Custom domains](help://mail:custom-domains).
 - **Provider not configured** — the deployment has no mail provider yet. Configuring one is an administrator task; where a service provider runs this deployment, it is theirs to fix.
 - **Message size too large** — 25 MB max.
-- **Storage limit exceeded** — storing your Sent copy would push this server over its storage limit. Free space by deleting large threads, or ask an administrator to raise the limit.
 
 ## See also
 
