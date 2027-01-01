@@ -123,44 +123,35 @@ test('an owner writes the members, and a member and a reader do not', async () =
     await insert(boss, MEMBERS, member(box.id, other.id, 'member'))
 })
 
-test('a member and a reader cannot leave', async () => {
+// G219: a person who is no manager cannot remove the own row, so the screen says to ask another owner
+test('a member and a reader cannot leave (G219)', async () => {
     const box = await shared()
     await expect(remove(person, MEMBERS, box.person)).rejects.toMatchObject(denied)
     await expect(remove(reader, MEMBERS, box.reader)).rejects.toMatchObject(denied)
 })
 
-test('an owner row is removed in two writes: another role, then the delete', async () => {
+const ids = async () => (await rows(admin, MEMBERS)).map(row => row.id)
+
+test('an owner row is not deleted: first another role, then the delete', async () => {
     const box = await shared()
     await expect(remove(admin, MEMBERS, box.boss)).rejects.toMatchObject(denied)
-    await boss.connection
-        .write(
-            [
-                { op: 'update', collection: MEMBERS, id: box.boss, set: { role: 'member' } },
-                { op: 'delete', collection: MEMBERS, id: box.boss },
-            ],
-            { jsonFields: new Set<string>() }
-        )
-        .then(
-            () => {
-                throw new Error('an owner who is no manager left the mailbox')
-            },
-            // After the update the caller is no owner, so the delete is refused, and nothing changes
-            error => expect(error).toMatchObject(denied)
-        )
-    expect(await roleOf(box.boss)).toBe('owner')
+    await update(admin, MEMBERS, box.boss, { role: 'member' })
+    await remove(admin, MEMBERS, box.boss)
+    expect(await ids()).not.toContain(box.boss)
+})
 
-    // A manager who is a member does both
-    const mine = (await rows(admin, MEMBERS)).find(
-        row => row.mailbox === box.id && row.user === admin.id
-    )
+// The rules permit the two changes in one write. The screen cannot send it: in one `atomic` of the client, the delete
+// of a row replaces its update
+test('the database takes the change of role and the delete of an owner row in one write', async () => {
+    const box = await shared()
     await admin.connection.write(
         [
-            { op: 'update', collection: MEMBERS, id: String(mine?.id), set: { role: 'member' } },
-            { op: 'delete', collection: MEMBERS, id: String(mine?.id) },
+            { op: 'update', collection: MEMBERS, id: box.boss, set: { role: 'member' } },
+            { op: 'delete', collection: MEMBERS, id: box.boss },
         ],
         { jsonFields: new Set<string>() }
     )
-    expect((await rows(boss, MEMBERS)).map(row => row.id)).not.toContain(mine?.id)
+    expect(await ids()).not.toContain(box.boss)
 })
 
 test('the last owner keeps the role', async () => {
@@ -168,6 +159,35 @@ test('the last owner keeps the role', async () => {
     await insert(admin, MAILBOXES, { id, kind: 'shared', name: 'one' })
     const own = await insert(admin, MEMBERS, member(id, admin.id, 'owner'))
     await expect(update(admin, MEMBERS, own.id, { role: 'member' })).rejects.toMatchObject(denied)
+})
+
+// The rule of an update asks "an owner" and "another owner row" with `exists`, which leaves out the row itself. So a
+// person whose one owner row is the row of the change is no owner to the rule, also with another owner
+test('an owner who is no manager cannot change the own row', async () => {
+    const box = await shared()
+    await expect(update(boss, MEMBERS, box.boss, { role: 'member' })).rejects.toMatchObject(denied)
+    await update(boss, MEMBERS, box.person, { role: 'reader' })
+    expect(await roleOf(box.boss)).toBe('owner')
+})
+
+test('an owner through a group cannot change the row of that group', async () => {
+    const group = newId()
+    await insert(admin, 'user_groups', { id: group, name: `crew ${group}` })
+    const lead = await clients.signIn('member')
+    await insert(admin, 'group_members', { id: newId(), group_id: group, user: lead.id })
+    const box = await shared()
+    const row = await insert(admin, MEMBERS, {
+        id: newId(),
+        mailbox: box.id,
+        group_id: group,
+        role: 'owner',
+    })
+    await expect(update(lead, MEMBERS, row.id, { role: 'member' })).rejects.toMatchObject(denied)
+    await update(lead, MEMBERS, box.person, { role: 'reader' })
+
+    // With a second row that gives the role, the row of the group is a row as each other
+    await insert(admin, MEMBERS, member(box.id, lead.id, 'owner'))
+    await update(lead, MEMBERS, row.id, { role: 'member' })
 })
 
 test('an owner who is no manager makes an address, but not a reserved one', async () => {
