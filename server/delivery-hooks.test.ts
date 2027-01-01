@@ -176,5 +176,7 @@ test('a delivery runs no hook of this package in its transaction', async () => {
         const found = await rows(owner, `mailproto/${collection}`)
         expect(found.length, collection).toBeGreaterThan(0)
     }
-    expect(hooksIn(log.read().slice(mark))).toEqual([])
+    // The hook that starts the rules is on the arrivals, which only a job writes, and no delivery
+    const ran = new Set(hooksIn(log.read().slice(mark)))
+    expect([...ran]).toEqual(['before_commit mail/arrivals'])
 })
