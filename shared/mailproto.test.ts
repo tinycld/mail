@@ -43,6 +43,12 @@ test.each([
     expect(ours(name)).toEqual(theirs(name))
 })
 
+test('the search index of mailproto/messages is that of the pin', () => {
+    const { search } = pinned.collections.messages as unknown as { search: unknown }
+
+    expect(mailproto.compiled.collections.messages?.search).toEqual(search)
+})
+
 // A part of the fields is used
 test.each(['messages'])('each field of mailproto/%s is as in the pin', name => {
     const all = theirs(name)

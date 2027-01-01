@@ -166,6 +166,13 @@ const messages = collection({
         html: file(),
         // The text of the body, for a message with no HTML and for a draft
         body_text: text(),
+        // The text of the files of the message, which a job makes after the delivery. The screens read only its snippet
+        attachment_text: text(),
+    },
+    // The handle of a search needs the index of the collection
+    search: {
+        fields: ['subject', 'from_address', 'from_name', 'to_text', 'body_text', 'attachment_text'],
+        analyzer: 'words',
     },
     rules: {},
 })
