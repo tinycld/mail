@@ -183,12 +183,16 @@ test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
     await button(page, 'Delete mailbox').click()
     const confirm = dialog(page, 'Delete mailbox')
     await expect(confirm).toContainText('All mail of this mailbox is deleted for good')
+    await expect(confirm).toContainText('goes on in the background')
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(confirm).toContainText('Type Passing to confirm')
     await field(page, 'Type Passing to confirm').fill('Passing')
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(confirm).toHaveCount(0)
     await expect(row(page, 'Passing')).toHaveCount(0)
+
+    // The address is free at once
+    await makeMailbox(page, 'Next', 'temporary')
 })
 
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {

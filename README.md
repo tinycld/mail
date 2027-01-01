@@ -8,9 +8,17 @@ A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a 
 
 **No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
 
-So the audit log has no entry for the create, rename or delete of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes (`server/audit.ts`).
+So the audit log has no entry for the create or rename of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes, and one entry for the delete of a mailbox (`server/audit.ts`).
 
-The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the hook when G217 is done.
+The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook when G217 is done.
+
+## Delete of a mailbox
+
+One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `deleted-<id>` and puts a mark in `kv`. A job then deletes the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again.
+
+- The address rows stay to the end: the delete of an address clears `delivered_to` of each message that it took (0.7 s for 5,000 messages; for 49,000 the database refuses the write with `write_too_large`).
+- Until the job ends, a user of mail can read the renamed address rows.
+- The native audit of `mailproto` adds one row for each message state that the job deletes. The server keeps them for `audit.keepDays`, and only a superuser reads them.
 
 ## What it does
 

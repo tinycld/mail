@@ -10,7 +10,14 @@
 // (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the
 // hook when G217 is done.
 import { hooks } from 'ferrobase:server'
-import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
+import {
+    type AuditDb,
+    type AuditHookDb,
+    auditCollection,
+    auditEvent,
+    findNamed,
+    viaOf,
+} from '@tinycld/core/server/audit'
 
 auditCollection({ hooks }, 'mailproto/domains', { label: 'name', typeName: 'Mail domain' })
 
@@ -64,6 +71,25 @@ auditCollection({ hooks }, 'mailproto/members', {
         })
     },
 })
+
+// G217 (interim): the entry of the delete of a mailbox, which `server/delete-mailbox.ts` writes in the transaction that
+// hides the mailbox. No other delete of a mailbox has an entry. Goes with the native audit.
+export function logMailboxDeleted(
+    db: AuditDb,
+    mailbox: { id: string; name: string },
+    call: { user: { id: string }; session: { kind: string } }
+) {
+    return auditEvent(db, {
+        // The function writes it one time for each mark
+        key: null,
+        verb: 'deleted',
+        resourceType: 'mailproto/mailboxes',
+        resourceId: mailbox.id,
+        label: mailbox.name,
+        actor: call.user.id,
+        via: viaOf(call.session),
+    })
+}
 
 auditCollection({ hooks }, 'mailproto/addresses', {
     label: 'local_part',

@@ -96,6 +96,7 @@ const messages = collection({
         mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
         // Null only for a draft
         thread: relation('threads', { onDelete: 'cascade' }),
+        size: int({ required: true }),
         from_address: text(),
         from_name: text(),
         subject: text(),
