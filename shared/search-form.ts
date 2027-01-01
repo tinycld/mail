@@ -185,6 +185,22 @@ function whereOf(form: SearchForm, today: Date): SearchWhere {
     return where
 }
 
+export interface FilterPlan {
+    where: SearchWhere
+    folder: SearchForm['folder']
+}
+
+/**
+ * What to list for a form with filters and no text, or null. Such a list needs no search index: a live query reads it.
+ * A text with signs only is a text, so that the screen says what is wrong with it.
+ */
+export function filterPlan(form: SearchForm, today: Date = new Date()): FilterPlan | null {
+    const parsed = searchFormSchema.safeParse(form)
+    if (!parsed.success || !isSearchOn(parsed.data)) return null
+    if (TEXTS.some(({ name }) => parsed.data[name].trim())) return null
+    return { where: whereOf(parsed.data, today), folder: parsed.data.folder }
+}
+
 const lettersOf = (word: string) => [...word.normalize('NFD').replace(/\p{M}/gu, '')].length
 
 /**

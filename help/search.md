@@ -38,13 +38,13 @@ The search reads the subject, the sender, the recipients, the text of the messag
 
 You can fill at most 2 of the search box, **From**, **To**, **Subject** and **Body** at one time.
 
-The date, folder, mailbox and attachment filters narrow a search for words. Add a word to use them.
+The date, folder, mailbox and attachment filters work with words or with no word. With no word, they list the newest mail that agrees.
 
 ## How many results show
 
 The search shows the newest 10 results. Press **Show more hits** for more, up to 50. To find older mail, add a word.
 
-A folder filter, or two filled text filters, look only at the newest results. The line above the list then says how many the search read. Older mail can match.
+A folder filter with a word, two filled text filters, or a folder with **Has attachment**, look only at the newest results. The line above the list then says how many the search read. Older mail can match.
 
 ## Trash, Spam and drafts
 

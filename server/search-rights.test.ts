@@ -1,7 +1,7 @@
 // What a search of `mailproto/messages` gives to each person, with the request that the screen makes: the rows, their
 // snippets and no count. The screen hides nothing of this; only the rules of the server do.
-import { ferrobaseSearch, newId } from '@ferrobase/client'
-import { createCollection } from '@tanstack/db'
+import { ferrobaseCollection, ferrobaseSearch, newId } from '@ferrobase/client'
+import { createCollection, createLiveQueryCollection, eq, inArray } from '@tanstack/db'
 import {
     insert,
     remove,
@@ -130,6 +130,81 @@ test('a guest with a member row gets no hit', async () => {
     })
 
     expect((await searchOf(person)).toArray).toEqual([])
+})
+
+/** A person with a mailbox of their own, which has one mail with a file. */
+async function ownerOfMail() {
+    const person = await clients.signIn('member')
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const box = newId()
+    const local = box.toLowerCase()
+    await insert(owner, 'mailproto/mailboxes', { id: box, kind: 'shared', name: local })
+    await insert(owner, 'mailproto/members', {
+        id: newId(),
+        mailbox: box,
+        user: person.id,
+        role: 'member',
+    })
+    await insert(owner, 'mailproto/addresses', {
+        id: newId(),
+        local_part: local,
+        domain: String(domain?.id),
+        mailbox: box,
+    })
+    await deliver(mail.smtpPort, {
+        from: 'writer@example.test',
+        to: `${local}@example.test`,
+        subject: 'With a file',
+        text: 'A text.',
+        attachments: [{ name: 'numbers.txt', type: 'text/plain', content: 'data' }],
+    })
+    return { person, box }
+}
+
+/** The lists that the screen reads for filters with no word, with no scope of the device: only the rules hold. */
+async function listedBy(person: SignedInClient, boxes: string[]) {
+    const source = { connection: person.connection, package: 'mailproto' }
+    const messages = createCollection(
+        ferrobaseCollection({ ...source, collection: mailproto.messages })
+    )
+    const states = createCollection(
+        ferrobaseCollection({ ...source, collection: mailproto.states })
+    )
+    const withFiles = createLiveQueryCollection(q =>
+        q
+            .from({ message: messages })
+            .where(({ message }) => inArray(message.mailbox, boxes))
+            .where(({ message }) => eq(message.has_attachments, true))
+            .orderBy(({ message }) => message.received_at, 'desc')
+            .limit(10)
+    )
+    const inFolders = createLiveQueryCollection(q =>
+        q
+            .from({ state: states })
+            .where(({ state }) => inArray(state.mailbox, boxes))
+            .orderBy(({ state }) => state.received_at, 'desc')
+            .limit(10)
+    )
+    open.push(withFiles, inFolders, messages, states)
+    await Promise.all([withFiles.preload(), inFolders.preload()])
+    return {
+        messages: withFiles.toArray.map(row => row.mailbox),
+        states: inFolders.toArray.map(row => row.mailbox),
+    }
+}
+
+test('with a filter and no word, a person gets only own mail', async () => {
+    const first = await ownerOfMail()
+    const second = await ownerOfMail()
+    const both = [first.box, second.box]
+
+    for (const { person, box } of [first, second]) {
+        await untilPasses(async () => {
+            expect(await listedBy(person, both)).toEqual({ messages: [box], states: [box] })
+        })
+    }
+    const outsider = await clients.signIn('member')
+    expect(await listedBy(outsider, both)).toEqual({ messages: [], states: [] })
 })
 
 // G220, G229: the read rules of `mailproto` do not ask the level of a person. This test turns red when they do

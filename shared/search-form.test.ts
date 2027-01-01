@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
     EMPTY_SEARCH,
+    filterPlan,
     hasWordStarting,
     isSearchOn,
     type SearchForm,
@@ -146,6 +147,32 @@ describe('searchFormSchema', () => {
         expect(errorsOf({ within: '1d', date: '2026-02-30' })).toEqual(['date'])
         expect(errorsOf({ within: '1d', date: '' })).toEqual([])
         expect(errorsOf({ date: 'nonsense' })).toEqual([])
+    })
+})
+
+describe('filterPlan', () => {
+    test('a form with a filter and no text is a list', () => {
+        expect(filterPlan(form({ hasFiles: true, mailbox: 'box1' }))).toEqual({
+            where: { hasFiles: true, mailbox: 'box1' },
+            folder: '',
+        })
+        expect(filterPlan(form({ folder: 'trash' }))).toEqual({ where: {}, folder: 'trash' })
+        expect(filterPlan(form({ within: '1d', date: '2026-03-10' }))).toEqual({
+            where: { after: day(2026, 3, 9), before: day(2026, 3, 11, true) },
+            folder: '',
+        })
+    })
+
+    test('a form with any text, or with no filter, is none', () => {
+        expect(filterPlan(EMPTY_SEARCH)).toBeNull()
+        expect(filterPlan(form({ date: '2026-03-10' }))).toBeNull()
+        expect(filterPlan(form({ q: 'word', hasFiles: true }))).toBeNull()
+        expect(filterPlan(form({ q: '@', hasFiles: true }))).toBeNull()
+        expect(filterPlan(form({ from: 'ann', folder: 'sent' }))).toBeNull()
+    })
+
+    test('a form that the schema refuses is none', () => {
+        expect(filterPlan(form({ within: '1d', date: 'nonsense' }))).toBeNull()
     })
 })
 

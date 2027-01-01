@@ -13,8 +13,9 @@ import {
     snippetOf,
 } from '../lib/search-hits'
 import type { SpecialFolder } from '../lib/thread-view'
-import { type SearchForm, searchFormSchema, searchPlan } from '../shared/search-form'
+import { filterPlan, type SearchForm, searchFormSchema, searchPlan } from '../shared/search-form'
 import { useMailSearchStore } from '../stores/mail-search-store'
+import { useFilterHits } from './use-filter-hits'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 import { useSearchSources } from './use-search-sources'
@@ -34,7 +35,8 @@ function hintOf(form: SearchForm) {
     if (issue) return issue.message
     if (searchPlan(form).some(part => part.letter)) return 'Type 2 or more letters or numbers.'
     const typed = [form.q, form.from, form.to, form.subject, form.body]
-    return typed.some(text => text.trim()) ? 'Enter letters or numbers.' : 'Add a word to search.'
+    // A form with no text is a list of its filters, and has no hint
+    return typed.some(text => text.trim()) ? 'Enter letters or numbers.' : null
 }
 
 /** The state rows of the hits, by message. */
@@ -61,13 +63,16 @@ function useHits() {
     const parts = searchPlan(form)
     const sent = parts.filter(part => part.text)
     const found = useSearchSources(parts, limit, attempt)
-    const joined = joinParts(
+    const filter = filterPlan(form)
+    const listed = useFilterHits(filter, limit)
+    const searched = joinParts(
         parts.map(part => ({
             part,
             rows: part.text ? (found[sent.indexOf(part)]?.rows ?? []) : undefined,
         })),
         limit
     )
+    const joined = filter ? listed : searched
     const states = useHitStates(joined.hits.map(hit => hit.id))
     const { list } = useMailboxes()
     const specialOf = new Map(
@@ -98,6 +103,10 @@ function useHits() {
         }
     })
     const failure = found.find(each => each.failure)?.failure
+    // A folder alone is read by the query itself; with the attachment filter, the device reads its window
+    const isWindowNarrowed = filter
+        ? Boolean(filter.folder && filter.where.hasFiles)
+        : Boolean(form.folder) || sent.length > 1 || parts.some(part => part.letter)
     return {
         form,
         rows,
@@ -105,10 +114,14 @@ function useHits() {
         limit,
         pages,
         isFull: joined.isFull,
-        isNarrowed: Boolean(form.folder) || sent.length > 1 || parts.some(part => part.letter),
-        isReady: found.every(each => each.isReady) && states.isReady,
-        failure: failure ?? (states.isError ? 'unknown' : null),
-        retry: () => setAttempt(now => now + 1),
+        isNarrowed: isWindowNarrowed,
+        isListed: Boolean(filter),
+        isReady: found.every(each => each.isReady) && listed.isReady && states.isReady,
+        failure: failure ?? (states.isError || listed.isError ? 'unknown' : null),
+        retry: () => {
+            setAttempt(now => now + 1)
+            if (filter) listed.retry()
+        },
     }
 }
 
@@ -131,7 +144,7 @@ export function useMailSearch() {
     const held = shown.current?.form === hits.form ? shown.current : null
     const canShowMore = hits.isFull && hits.pages < MOST_PAGES
     return {
-        hint: hits.sent.length === 0 ? hintOf(hits.form) : null,
+        hint: hits.sent.length === 0 && !hits.isListed ? hintOf(hits.form) : null,
         errorText: hits.failure ? searchFailure(hits.failure) : null,
         retry: hits.retry,
         rows: held?.rows ?? [],

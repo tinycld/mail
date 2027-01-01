@@ -170,6 +170,31 @@ test('finds mail by word, sender, subject, body, date, attachment and folder', a
     await expectRows(page, 'Files')
     await box(page).fill('zebrafish')
     await expect(noMail(page)).toBeVisible()
+
+    // Filters with no word: a live query reads them, not the search
+    await clear(page)
+    await openPanel(page)
+    await panel(page).getByRole('switch', { name: 'Has attachment' }).click()
+    await runPanel(page)
+    await expectRows(page, 'Files')
+    await openPanel(page)
+    await choose(page, 'Search in', 'Trash')
+    await runPanel(page)
+    await expect(noMail(page)).toBeVisible()
+    await openPanel(page)
+    await panel(page).getByRole('switch', { name: 'Has attachment' }).click()
+    await runPanel(page)
+    await expectRows(page, 'Old stuff')
+    await clear(page)
+    await openPanel(page)
+    await choose(page, 'Date within', '1 day')
+    await field(page, 'Date').fill('2001-01-01')
+    await runPanel(page)
+    await expect(noMail(page)).toBeVisible()
+    await openPanel(page)
+    await field(page, 'Date').fill('')
+    await runPanel(page)
+    await expectRows(page, 'Quarterly plan', 'Lunch', 'Files', 'Old stuff')
 })
 
 test('a hit opens at its message, and Back and a reload keep the results', async ({
@@ -242,6 +267,16 @@ test('shows the newest 10 hits, and more of them on request', async ({
     await expect(note).toHaveCount(0)
     await expect(button(page, 'Show more hits')).toHaveCount(0)
     await expect(row(page, 'Batch 11')).toBeVisible()
+
+    // A folder with no word, which the state rows give
+    await clear(page)
+    await openPanel(page)
+    await choose(page, 'Search in', 'Inbox')
+    await runPanel(page)
+    await expect(note).toBeVisible()
+    await expect(rows(page)).toHaveCount(10)
+    await button(page, 'Show more hits').click()
+    await expect(rows(page)).toHaveCount(11)
 })
 
 test('on a phone, the filters are a sheet and a hit has a way back', async ({
