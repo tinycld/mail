@@ -1,0 +1,407 @@
+// The settings screens "Shared mailboxes" and "My email", against a server with `mailproto` active
+import {
+    expect,
+    expectTouchSize,
+    login,
+    loginAs,
+    openSettingsItem,
+    ownerOf,
+    PHONE,
+    setPackageAccess,
+    test,
+} from '@tinycld/core/e2e-helpers'
+import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
+import { E2E_MAIL_SERVER } from './mail-server'
+
+test.use(E2E_MAIL_SERVER)
+
+type Page = Parameters<typeof login>[0]
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
+const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
+const text = (page: Page, value: string) => page.getByText(value, { exact: true })
+const row = (page: Page, name: string) => page.getByTestId(`mailbox-row-${name}`)
+const member = (page: Page, name: string) => page.getByTestId(`mailbox-member-${name}`)
+const address = (page: Page, value: string) => page.getByTestId(`mailbox-address-${value}`)
+
+async function openMailboxes(page: Page) {
+    await openSettingsItem(page, 'Shared mailboxes', 'mail')
+    await expect(page.getByTestId('shared-mailboxes')).toBeVisible()
+}
+
+/** Picks a choice of a select. The trigger has the label of the field as its name. */
+async function pick(page: Page, label: string, choice: string | RegExp) {
+    await page.getByRole('button', { name: new RegExp(`^${label}`) }).click()
+    await page.getByRole('menuitem', { name: choice }).click()
+}
+
+async function fillNewMailbox(page: Page, name: string, local: string) {
+    await button(page, 'New shared mailbox').click()
+    await expect(field(page, 'Name')).toBeFocused()
+    await field(page, 'Name').fill(name)
+    await field(page, 'Address before the @').fill(local)
+}
+
+async function addRow(page: Page, index: number, choice: string | RegExp, role: string) {
+    await button(page, 'Add a person or a group').click()
+    await pick(page, `Member ${index}`, choice)
+    await pick(page, `Role of member ${index}`, role)
+}
+
+/** Makes the profile and the personal mailbox of a new account now, not within the hour. */
+async function reconcile(server: Parameters<typeof ownerOf>[0]) {
+    const owner = await ownerOf(server)
+    // raw write: no screen starts the reconcile; the server does it by itself each hour
+    const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
+    expect(response.status).toBe(200)
+}
+
+async function makeMailbox(page: Page, name: string, local: string) {
+    await fillNewMailbox(page, name, local)
+    await button(page, 'Create').click()
+    await expect(row(page, name)).toBeVisible()
+}
+
+test('an admin makes a mailbox, and its owner takes care of it', async ({
+    page,
+    newMember,
+    browser,
+}) => {
+    const admin = await newMember('admin')
+    const owner = await newMember()
+    const reader = await newMember()
+    await loginAs(page, admin.email, admin.password)
+
+    await openSettingsItem(page, 'Groups')
+    await button(page, 'New group').click()
+    await field(page, 'Name').fill('Night crew')
+    await button(page, 'Save').click()
+    await expect(dialog(page, 'Night crew')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await openMailboxes(page)
+    await fillNewMailbox(page, 'Sales', 'sales')
+    await expect(text(page, 'You become an owner of this mailbox.')).toBeVisible()
+    await addRow(page, 1, new RegExp(owner.email), 'Owner')
+    await addRow(page, 2, new RegExp(reader.email), 'Reader')
+    await addRow(page, 3, 'Group: Night crew', 'Member')
+    await button(page, 'Create').click()
+    await expect(row(page, 'Sales')).toContainText('sales@example.test')
+    await expect(row(page, 'Sales')).toContainText('4 members')
+
+    // The same address again
+    await fillNewMailbox(page, 'Sales two', 'sales')
+    await button(page, 'Create').click()
+    await expect(text(page, 'sales@example.test exists already')).toBeVisible()
+    await button(page, 'Cancel').click()
+    await expect(row(page, 'Sales two')).toHaveCount(0)
+
+    await row(page, 'Sales').click()
+    const drawer = dialog(page, 'Sales')
+    await expect(member(page, reader.email)).toContainText('Reader')
+    await expect(member(page, 'Night crew')).toContainText('Member')
+    await expect(address(page, 'sales@example.test')).toBeVisible()
+
+    // The owner, who is no admin
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await loginAs(other, owner.email, owner.password)
+    await openMailboxes(other)
+    await expect(button(other, 'New shared mailbox')).toHaveCount(0)
+    await row(other, 'Sales').click()
+    await expect(button(other, 'Rename')).toHaveCount(0)
+    await expect(button(other, 'Delete mailbox')).toHaveCount(0)
+    // G219: a person who is no admin cannot remove the own row
+    await expect(
+        text(other, 'To leave this mailbox, ask another owner to remove you.')
+    ).toBeVisible()
+    // The rules refuse each change of the one row that makes this person an owner
+    await expect(member(other, owner.email)).toContainText('Owner')
+    await expect(other.getByRole('button', { name: `Role of ${owner.email}` })).toHaveCount(0)
+    await expect(button(other, `Remove ${owner.email}`)).toHaveCount(0)
+
+    await button(other, 'Add address').click()
+    await field(other, 'Address before the @').fill('postmaster')
+    await button(other, 'Add').click()
+    await expect(text(other, 'Only an admin can make this address')).toBeVisible()
+    await field(other, 'Address before the @').fill('sales')
+    await button(other, 'Add').click()
+    await expect(text(other, 'sales@example.test exists already')).toBeVisible()
+    await field(other, 'Address before the @').fill('orders')
+    await button(other, 'Add').click()
+    await expect(address(other, 'orders@example.test')).toBeVisible()
+    await button(other, 'Remove orders@example.test').click()
+    await dialog(other, 'Remove address')
+        .getByRole('button', { name: 'Remove', exact: true })
+        .click()
+    await expect(address(other, 'orders@example.test')).toHaveCount(0)
+
+    await pick(other, `Role of ${admin.email}`, 'Member')
+    await expect(member(other, admin.email)).toContainText('Member')
+
+    await button(other, `Remove ${reader.email}`).click()
+    await dialog(other, 'Remove member')
+        .getByRole('button', { name: 'Remove', exact: true })
+        .click()
+    await expect(member(other, reader.email)).toHaveCount(0)
+
+    await button(other, 'Add member').click()
+    await pick(other, 'Person or group', new RegExp(reader.email))
+    await button(other, 'Add').click()
+    await expect(member(other, reader.email)).toContainText('Member')
+    await context.close()
+
+    // The admin is a member now, and leaves. The owner of the screen is the other person
+    await expect(member(page, admin.email)).toContainText('Member')
+    await drawer.getByRole('button', { name: 'Leave mailbox', exact: true }).click()
+    await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
+    await expect(row(page, 'Sales')).toHaveCount(0)
+})
+
+test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await makeMailbox(page, 'Temporary', 'temporary')
+
+    await row(page, 'Temporary').click()
+    await button(page, 'Rename').click()
+    await field(page, 'Name').fill('Passing')
+    await button(page, 'Save').click()
+    await expect(dialog(page, 'Passing')).toBeVisible()
+
+    // The one owner
+    await pick(page, `Role of ${admin.email}`, 'Member')
+    await expect(
+        text(
+            page,
+            'Not changed. A mailbox must always have an owner. Make another person or group an owner first.'
+        )
+    ).toBeVisible()
+    await expect(member(page, admin.email)).toContainText('Owner')
+
+    await button(page, 'Delete mailbox').click()
+    const confirm = dialog(page, 'Delete mailbox')
+    await expect(confirm).toContainText('All mail of this mailbox is deleted for good')
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(confirm).toContainText('Type Passing to confirm')
+    await field(page, 'Type Passing to confirm').fill('Passing')
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(row(page, 'Passing')).toHaveCount(0)
+})
+
+test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
+    const admin = await newMember('admin')
+    const owner = await newMember()
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await fillNewMailbox(page, 'Desk', 'desk')
+    await addRow(page, 1, new RegExp(owner.email), 'Owner')
+    await button(page, 'Create').click()
+    await row(page, 'Desk').click()
+
+    await button(page, `Remove ${owner.email}`).click()
+    await dialog(page, 'Remove member').getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(member(page, owner.email)).toHaveCount(0)
+
+    await button(page, 'Add member').click()
+    await pick(page, 'Person or group', new RegExp(owner.email))
+    // The drawer below has a "Role of …" of each member
+    await dialog(page, 'Add member').getByRole('button', { name: /^Role/ }).click()
+    await page.getByRole('menuitem', { name: 'Owner' }).click()
+    await button(page, 'Add').click()
+    await expect(member(page, owner.email)).toContainText('Owner')
+
+    await button(page, 'Leave mailbox').click()
+    await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
+    await expect(row(page, 'Desk')).toHaveCount(0)
+})
+
+test('an owner through a group sees where the access comes from', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const lead = await newMember()
+    const name = 'Early crew'
+    const [group = ''] = await insertRows(server, 'user_groups', [{ name }])
+    await insertRows(server, 'group_members', [{ group_id: group, user: lead.id }])
+    await makeSharedMailbox(server, 'Gate', [{ group_id: group }])
+
+    await loginAs(page, lead.email, lead.password)
+    await openMailboxes(page)
+    await row(page, 'Gate').click()
+    await expect(
+        text(page, 'Your access comes from the group Early crew. An owner can remove the group.')
+    ).toBeVisible()
+    await expect(text(page, 'To leave this mailbox, ask another owner to remove you.')).toHaveCount(
+        0
+    )
+    await expect(member(page, name)).toContainText('Owner')
+    await expect(page.getByRole('button', { name: `Role of ${name}` })).toHaveCount(0)
+    await expect(button(page, `Remove ${name}`)).toHaveCount(0)
+})
+
+test('an owner through two groups is not told of one', async ({ page, newMember, server }) => {
+    const lead = await newMember()
+    const groups = await insertRows(server, 'user_groups', [
+        { name: 'Day crew' },
+        { name: 'Late crew' },
+    ])
+    await insertRows(
+        server,
+        'group_members',
+        groups.map(group_id => ({ group_id, user: lead.id }))
+    )
+    await makeSharedMailbox(
+        server,
+        'Dock',
+        groups.map(group_id => ({ group_id }))
+    )
+
+    await loginAs(page, lead.email, lead.password)
+    await openMailboxes(page)
+    await row(page, 'Dock').click()
+    await expect(
+        text(page, 'Your access comes from your groups. An owner can remove them.')
+    ).toBeVisible()
+})
+
+test('an open dialog of a mailbox goes when the level becomes readonly', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    await makeSharedMailbox(server, 'Shut', [{ user: person.id }])
+    await loginAs(page, person.email, person.password)
+    await openMailboxes(page)
+    await row(page, 'Shut').click()
+    await button(page, 'Add address').click()
+    await expect(dialog(page, 'Add address')).toBeVisible()
+
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await expect(dialog(page, 'Add address')).toHaveCount(0)
+    await expect(dialog(page, 'Shut')).toBeVisible()
+})
+
+test('the dialog of "My email" goes when the level becomes readonly', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    await reconcile(server)
+    await loginAs(page, person.email, person.password)
+    await openSettingsItem(page, 'My email', 'mail')
+    await page.getByRole('button', { name: /^Change the name for / }).click()
+    await expect(dialog(page, 'Name for this address')).toBeVisible()
+
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await expect(dialog(page, 'Name for this address')).toHaveCount(0)
+})
+
+test('a mailbox with too many members is not deleted', async ({ page, newMember, server }) => {
+    const admin = await newMember('admin')
+    // Rows of one person, which the database takes: 501 persons would cost an account each
+    const rows = Array.from({ length: 501 }, () => ({ user: admin.id }))
+    await makeSharedMailbox(server, 'Crowd', rows)
+
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await row(page, 'Crowd').click()
+    await button(page, 'Delete mailbox').click()
+    await expect(dialog(page, 'Delete mailbox')).toContainText(
+        'This mailbox has more than 500 members.'
+    )
+    await expect(page.getByRole('textbox', { name: /to confirm/ })).toHaveCount(0)
+})
+
+// The level lowers what the screens offer. The rules of `mailproto` do not read it: `server/mailboxes.test.ts`
+test('a person with the level readonly gets no control that writes', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    await makeSharedMailbox(server, 'Quiet', [{ user: person.id }])
+    await setPackageAccess(server, person.id, 'mail', 'readonly')
+    await reconcile(server)
+
+    await loginAs(page, person.email, person.password)
+    await openMailboxes(page)
+    await row(page, 'Quiet').click()
+    await expect(member(page, person.email)).toContainText('Owner')
+    for (const name of ['Add member', 'Add address', 'Rename', 'Delete mailbox', 'Leave mailbox']) {
+        await expect(button(page, name)).toHaveCount(0)
+    }
+    await expect(page.getByRole('button', { name: /^(Role of|Remove) / })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await openSettingsItem(page, 'My email', 'mail')
+    await expect(page.getByTestId(/^own-address-/).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Change the name|Set )/ })).toHaveCount(0)
+})
+
+test('a person sets another address as the default', async ({ page, newMember, server }) => {
+    const person = await newMember()
+    await reconcile(server)
+    const profile = await findRow(server, 'mailproto/profiles', 'user', person.id)
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    const second = `second.${person.id.toLowerCase()}`
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: second, domain: domain.id, mailbox: profile.inbox },
+    ])
+
+    await loginAs(page, person.email, person.password)
+    await openSettingsItem(page, 'My email', 'mail')
+    const added = page.getByTestId(`own-address-${second}@example.test`)
+    await expect(added).not.toContainText('Default')
+    await button(page, `Set ${second}@example.test as the default`).click()
+    await expect(added).toContainText('Default')
+    // The mark alone: the button "Set as default" of another row has the same word
+    const marked = page.getByTestId(/^own-address-/).filter({ has: text(page, 'Default') })
+    await expect(marked).toHaveCount(1)
+})
+
+test('a person sets the display name of the own address', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'My email', 'mail')
+    const own = page.getByTestId(/^own-address-/)
+    await expect(own.first()).toContainText('@example.test')
+    await expect(own.first()).toContainText('Default')
+
+    await page
+        .getByRole('button', { name: /^Change the name for / })
+        .first()
+        .click()
+    await field(page, 'Name on the mail that you send').fill('Front desk')
+    await button(page, 'Save').click()
+    await expect(own.first()).toContainText('Front desk')
+    await expect(own.first()).toContainText('Default')
+})
+
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('the list and the drawer of a mailbox', async ({ page, newMember }) => {
+        const admin = await newMember('admin')
+        await loginAs(page, admin.email, admin.password)
+        await openMailboxes(page)
+        await expectTouchSize(button(page, 'New shared mailbox'))
+        await makeMailbox(page, 'Pocket', 'pocket')
+
+        await expectTouchSize(row(page, 'Pocket'))
+        await row(page, 'Pocket').click()
+        await expect(address(page, 'pocket@example.test')).toBeVisible()
+        await expectTouchSize(button(page, 'Add member'))
+        await expectTouchSize(button(page, 'Add address'))
+        await expectTouchSize(button(page, 'Rename'))
+        await expectTouchSize(button(page, 'Delete mailbox'))
+        await expectTouchSize(button(page, 'Leave mailbox'))
+        await expectTouchSize(button(page, 'Remove pocket@example.test'))
+        await expectTouchSize(page.getByRole('button', { name: `Role of ${admin.email}` }))
+    })
+})

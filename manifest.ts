@@ -10,5 +10,10 @@ export default defineManifest({
     client: {
         nav: { label: 'Mail', icon: 'mail', order: 5 },
         slots: { 'core.packageKey': 'client/package-key' },
+        // `account-`: each person who is not a guest opens them. The rules of `mailproto` say what each one can change
+        settings: [
+            { id: 'account-email', label: 'My email', component: 'settings/email' },
+            { id: 'account-mailboxes', label: 'Shared mailboxes', component: 'settings/mailboxes' },
+        ],
     },
 })
