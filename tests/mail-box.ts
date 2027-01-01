@@ -17,6 +17,7 @@ export type Person = NewMember & { address: string }
 /** Makes the profile and the personal mailbox of a new account now, not within the hour (G203). */
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
     const owner = await ownerOf(server)
+    // raw write: no screen runs the reconciler, which else runs once an hour
     const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
     expect(response.status).toBe(200)
     const profile = await findRow(server, 'mailproto/profiles', 'user', member.id)
@@ -58,6 +59,7 @@ export async function store(
         'Content-Type: text/plain; charset=utf-8',
     ]
     const query = draft ? '?direction=draft' : ''
+    // raw write: a setup of many messages or of a draft. No screen writes a message yet
     const response = await fetch(`${server.url}/api/mailproto/_test/deliver/${person.id}${query}`, {
         method: 'POST',
         body: `${headers.join('\r\n')}\r\n\r\n${text}\r\n`,
@@ -69,6 +71,7 @@ export async function store(
 type Auth = Awaited<ReturnType<typeof signInOnDevice>>
 
 async function ask(auth: Auth, path: 'query' | 'write', body: unknown) {
+    // raw write: the state of a message, as the person. The screens have no action on a message yet
     const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
@@ -112,7 +115,6 @@ export async function change(
           })
         : undefined
     const set = moved ? { ...flags, folder: moved.id } : flags
-    // A raw write as the person: the screens have no action on a message yet
     await ask(auth, 'write', {
         ops: [{ op: 'update', collection: 'mailproto/states', id: state.id, set }],
     })
