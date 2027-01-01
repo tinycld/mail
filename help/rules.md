@@ -51,7 +51,7 @@ A mail has one folder, one read mark and one star for all members of a mailbox. 
 An owner or an admin can make a rule for the organization. It runs one time for each mail that arrives, in each mailbox.
 
 - It changes only mail that its author may change. For example, Ann is an admin, and a member of the mailbox **Support** but not of the mailbox **Sales**. Ann's rule moves mail with `invoice` in the subject to **archive**. It moves such mail in **Support**. For such mail in **Sales** nothing moves, and the history says **Skipped**.
-- **Privacy:** a rule of the organization on mail shows its author and each admin the subject, the sender and the receiving address of mail in all mailboxes, in the run history and in a webhook or email of the rule. This includes mailboxes that they are not a member of. Members who are not admins do not see this history.
+- **Privacy:** a rule of the organization on mail shows its author, each owner and each admin of the organization the subject, the sender, the sender name, the receiving address and if there are attachments, of mail in all mailboxes, in the run history and in a webhook or email of the rule. This includes mailboxes that they are not a member of. Members who are not admins do not see this history.
 
 ## Junk mail
 

@@ -5,8 +5,11 @@
 // holds the other rules back, and the test makes its change there.
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { globSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import {
     insert,
@@ -22,6 +25,7 @@ import {
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
+import { serverLog } from '../tests/server-log'
 import { deliver, type Mail } from '../tests/smtp'
 
 const SENDER = 'ann@example.test'
@@ -43,6 +47,21 @@ const web = createServer(async (request, response) => {
     response.end()
 })
 
+const log = serverLog()
+
+/** Reads the database file: only the author of a rule of a person reads its runs, and this one can be removed. */
+function runCount(rule: string) {
+    const [path = ''] = globSync(join(log.directory, 'tinycld-jobs-*/*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    try {
+        database.exec('PRAGMA busy_timeout = 20000')
+        const sql = 'SELECT count(*) AS n FROM core_rule_runs WHERE rule = ?'
+        return Number(database.prepare(sql).get(rule)?.n)
+    } finally {
+        database.close()
+    }
+}
+
 beforeAll(async () => {
     web.listen(0, '127.0.0.1')
     await once(web, 'listening')
@@ -50,7 +69,7 @@ beforeAll(async () => {
     process.env.FERROBASE_FETCH_ALLOW_CIDR = '127.0.0.1/32'
     try {
         mail = await startMailServer(settings =>
-            startWithJobs(() => startCoreServer('test', settings))
+            log.capture(() => startWithJobs(() => startCoreServer('test', settings)))
         )
     } finally {
         if (before === undefined) delete process.env.FERROBASE_FETCH_ALLOW_CIDR
@@ -68,6 +87,7 @@ afterAll(async () => {
     clients?.close()
     await mail?.stop()
     web.close()
+    log.remove()
 })
 
 async function reconcile() {
@@ -585,8 +605,8 @@ describe('a right that is lost between the arrival and the run', () => {
 describe('what changes between two steps', () => {
     const NOT_SEEN = 'The message is not there, or the author of this rule may not see it now.'
 
-    // No function deletes one message: only the delete of its mailbox takes it, and IMAP is not there yet. So the test
-    // deletes the row with full authority
+    // G206: no function deletes one message for good, only the delete of its mailbox takes it. So the test deletes the
+    // row with full authority
     test('a message that is deleted before the run is skipped', async () => {
         const person = await newPerson()
         const word = newWord()
@@ -671,8 +691,8 @@ describe('what changes between two steps', () => {
 
         expect(await runsOf(heir, ofHeir)).toMatchObject([{ results: [{ status: 'ok' }] }])
         expect(await stateOf(heir, word)).toMatchObject({ folder: 'inbox', flagged: true })
-        const runs = await mail.server.records.get('core/rules', ofLeaver)
-        expect(runs?.last_fired_at ?? null).toBeNull()
+        expect(runCount(ofHeir)).toBe(1)
+        expect(runCount(ofLeaver)).toBe(0)
     })
 })
 
