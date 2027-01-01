@@ -7,7 +7,7 @@ order: 40
 
 ## Opening a thread
 
-To open a conversation, press its row in the list. The newest message is first. Each unread message and the newest one are open. A closed message shows its date: press it to open it. Press the top of an open message to close it.
+To open a conversation, press its row in the list. The newest message is first. Each unread message and the newest one are open. A closed message shows its sender, its date and the start of its text: press it to open it. Press the top of an open message to close it.
 
 A long conversation shows 25 messages. To see more, press **Show older messages**.
 
@@ -15,13 +15,13 @@ A long conversation shows 25 messages. To see more, press **Show older messages*
 
 ## Read and unread
 
-An open message becomes read after two seconds with the app in front. In a mailbox where you are a reader, and when you can only read Mail, nothing changes.
+An open message becomes read after two seconds with the app in front, also when it is further down than the part of the conversation that you see. In a mailbox where you are a reader, and when you can only read Mail, nothing changes.
 
 ## The text of a message
 
 A message runs no script and sends no form, and it loads no style or font from another site. A link opens outside the app.
 
-Pictures always show. Our server gets them for you, so the sender does not see your address or your browser. See [Privacy and pictures](help://mail:privacy).
+Pictures always show. Our server gets them for you, so the sender does not see your address or your browser. A message with many pictures gets some at a time. A picture that does not come shows its description, or nothing. See [Privacy and pictures](help://mail:privacy).
 
 ## Files
 

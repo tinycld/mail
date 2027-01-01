@@ -1,8 +1,9 @@
 import { Text } from 'react-native'
+import type { Delivery } from '../hooks/use-messages'
 import { deliveryText } from '../lib/delivery-text'
 
 /** The state of the delivery of a sent message, from its rows for each recipient. */
-export function DeliveryBadge({ rows }: { rows: readonly { status: string }[] }) {
+export function DeliveryBadge({ rows }: { rows: Delivery[] }) {
     const delivery = deliveryText(rows)
     if (!delivery) return null
     const color = delivery.isFailed ? 'text-danger' : 'text-muted-foreground'

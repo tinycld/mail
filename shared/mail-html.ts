@@ -66,9 +66,14 @@ export function inlinePartIds(html: string, message: string): string[] {
     return [...new Set(ids)]
 }
 
+// The frame of the screen loads these at most some at a time, so that a mail with many pictures does not ask for all of
+// them at one time: `imagesAtOnce` of `HtmlSurface` of core
+const QUEUED = 'data-surface-src'
+const SOURCES = ['src', 'data-src', QUEUED]
+
 /**
  * `html` with the address of `addressOf` on each image. An image with no address keeps no source, so nothing but these
- * addresses can load. A `data:` image stays.
+ * addresses can load. A `data:` image stays. A remote image gets its address for the queue of the frame.
  */
 export function rewriteImages(
     html: string,
@@ -80,10 +85,11 @@ export function rewriteImages(
         const source = sourceOf(attributes)
         const address = addressFor(source, addressOf)
         const kept = attributes
-            .filter(a => a.name !== 'src' && a.name !== 'data-src')
+            .filter(a => !SOURCES.includes(a.name))
             .map(a => a.whole)
             .join('')
-        const src = address === null ? '' : ` src="${encode(address)}"`
+        const name = source.kind === 'remote' ? QUEUED : 'src'
+        const src = address === null ? '' : ` ${name}="${encode(address)}"`
         return `<img${kept}${src}>`
     })
 }

@@ -16,19 +16,22 @@ export function ThreadView({ id }: { id: string }) {
     return (
         <View className="flex-1 bg-background">
             <SubjectHeader row={subject} />
-            <Messages thread={thread} canMarkRead={canMarkRead} />
+            <Messages key={id} id={id} thread={thread} canMarkRead={canMarkRead} />
         </View>
     )
 }
 
 interface MessagesProps {
+    id: string
     thread: ReturnType<typeof useThread>
     canMarkRead: boolean
 }
 
-function Messages({ thread, canMarkRead }: MessagesProps) {
+function Messages({ id, thread, canMarkRead }: MessagesProps) {
     const open = useOpenCards(thread.rows)
     const messages = useMessages(
+        id,
+        thread.rows.map(row => row.message),
         thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message)
     )
     if (thread.isError) {

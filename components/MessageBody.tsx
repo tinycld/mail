@@ -12,21 +12,35 @@ img { max-width: 100%; height: auto }
 pre { white-space: pre-wrap }
 `
 
+// Fewer than the 6 requests that a browser sends to one server at one time, so the rest of the app does not wait, and
+// fewer than the places of one user at the image route
+const PICTURES_AT_ONCE = 4
+
 /** The text of a message and its files. */
 export function MessageBody({ message }: { message: Message }) {
     const { body, isError, retry } = useMessageBody(message)
-    if (isError) return <Failed retry={retry} message={message} />
+    // A load that fails for a body that is here already keeps that body
+    if (isError && !body) return <Failed retry={retry} message={message} />
     if (!body) return <LoadingState />
     return (
         <>
-            <BodyText html={body.html} text={message.body_text} />
+            <BodyText html={body.html} text={message.body_text} onLoadAgain={retry} />
             <AttachmentStrip message={message} shown={body.shown} />
         </>
     )
 }
 
 // The frame has no script of the mail and no origin, and loads images of this server only: see `HtmlSurface` of core
-function BodyText({ html, text }: { html: string | null; text?: string | null }) {
+function BodyText({
+    html,
+    text,
+    onLoadAgain,
+}: {
+    html: string | null
+    text?: string | null
+    /** The token of the pictures can be at its end then, so the body loads again with a new one. */
+    onLoadAgain: () => void
+}) {
     if (html === null) {
         return (
             <Text selectable className="p-3 text-sm text-foreground">
@@ -34,7 +48,15 @@ function BodyText({ html, text }: { html: string | null; text?: string | null })
             </Text>
         )
     }
-    return <HtmlSurface html={html} css={CSS} ariaLabel="Message text" />
+    return (
+        <HtmlSurface
+            html={html}
+            css={CSS}
+            ariaLabel="Message text"
+            imagesAtOnce={PICTURES_AT_ONCE}
+            onLoadAgain={onLoadAgain}
+        />
+    )
 }
 
 function Failed({ retry, message }: { retry: () => void; message: Message }) {

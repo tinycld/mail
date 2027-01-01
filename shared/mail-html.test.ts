@@ -32,8 +32,13 @@ test('each image gets the address that the caller gives, and no other one', () =
         return image.kind === 'part' && image.part === '2' ? 'data:image/gif;base64,BB==' : null
     })
     expect(out).toBe(
-        '<img alt="A" src="/proxy?u=https%3A%2F%2Fexample.test%2Fa%3Fb%26c&amp;t=&quot;"><img width="5" src="data:image/gif;base64,BB=="><img src="data:image/png;base64,AA=="><img><img>'
+        '<img alt="A" data-surface-src="/proxy?u=https%3A%2F%2Fexample.test%2Fa%3Fb%26c&amp;t=&quot;"><img width="5" src="data:image/gif;base64,BB=="><img src="data:image/png;base64,AA=="><img><img>'
     )
+})
+
+test('an address that the sender wrote for the queue of the frame goes away', () => {
+    const html = '<img data-surface-src="https://example.test/direct" alt="x">'
+    expect(rewriteImages(html, () => 'changed')).toBe('<img alt="x">')
 })
 
 test('an image that the caller has no address for keeps no source', () => {

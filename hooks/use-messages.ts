@@ -1,10 +1,14 @@
-import { inArray, or } from '@tanstack/db'
-import { useLiveQuery } from '@tanstack/react-db'
+import { eq, inArray, or } from '@tanstack/db'
+import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { reloadList } from '../lib/reload-lists'
+import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
+
+/** G156: a message row comes with its text, so a page is small. */
+const PAGE = 10
 
 const listsOf = (ids: string[]) =>
     Array.from({ length: Math.ceil(ids.length / MOST_IN_LIST) }, (_, at) =>
@@ -12,23 +16,32 @@ const listsOf = (ids: string[]) =>
     )
 
 /**
- * The message rows of the open cards, with their texts, and the deliveries of those that went out. One query for all
- * cards: each live query is a subscription, and a connection has 100 of them.
+ * The message rows of a thread, newest first, until each card of `wanted` has its row, and the deliveries of `open`.
+ * One list for all cards: each live query is a subscription, and a connection has 100 of them.
  */
-export function useMessages(ids: string[]) {
+export function useMessages(thread: string, wanted: string[], open: string[]) {
     const { messages, deliveries } = useMailCollections()
+    const query = useLiveInfiniteQuery(
+        q =>
+            q
+                .from({ message: messages })
+                .where(({ message }) => eq(message.thread, thread))
+                .orderBy(({ message }) => message.received_at, 'desc')
+                .orderBy(({ message }) => message.id, 'desc'),
+        { queryKey: ['mail-messages', thread], pageSize: PAGE }
+    )
+    const pages = useListPages(query, PAGE)
+    const byId = new Map(query.data.map(row => [row.id, row]))
+    const isShort = wanted.some(id => !byId.has(id))
+    const wantsPage = isShort && query.isReady && pages.hasMore && !pages.isAsked
+    const { fetch } = pages
+    useEffect(() => {
+        if (wantsPage) fetch()
+    }, [wantsPage, fetch])
+
     // A list of no id still names one, so that the query reads no row
-    const [first = [''], ...more] = listsOf(ids.toSorted())
+    const [first = [''], ...more] = listsOf(open.toSorted())
     const lists = [first, ...more]
-    const query = useLiveQuery({
-        queryKey: ['mail-messages', lists.join(' ')],
-        query: q =>
-            q.from({ message: messages }).where(({ message }) => {
-                const [one, two, ...rest] = lists.map(list => inArray(message.id, list))
-                if (!one) return inArray(message.id, first)
-                return two ? or(one, two, ...rest) : one
-            }),
-    })
     const sent = useLiveQuery({
         queryKey: ['mail-deliveries', lists.join(' ')],
         query: q =>
@@ -38,13 +51,14 @@ export function useMessages(ids: string[]) {
                 return two ? or(one, two, ...rest) : one
             }),
     })
-    const rows = useKept(query.data ?? [], query.isReady)
     return {
-        byId: new Map(rows.map(row => [row.id, row])),
+        byId,
         deliveriesOf: (id: string) => (sent.data ?? []).filter(row => row.message === id),
-        isReady: query.isReady,
-        isError: query.isLoadingError || query.isCrashed,
+        /** False while a row of a card can still come. */
+        isReady: query.isReady && !(isShort && pages.hasMore),
+        isError: query.isLoadingError || query.isCrashed || pages.isNextFailed,
         retry: () => {
+            if (pages.isNextFailed) return pages.fetch()
             reloadList([messages], query.collection).catch(error =>
                 logFailure('mail.messages', error)
             )
@@ -52,14 +66,5 @@ export function useMessages(ids: string[]) {
     }
 }
 
-/** While the query for another set of cards loads, the rows of the cards that stay open are still there. */
-function useKept<Row extends { id: string }>(rows: Row[], isReady: boolean): Row[] {
-    const [kept, setKept] = useState<Row[]>([])
-    const isSame = kept.length === rows.length && rows.every((row, at) => row === kept[at])
-    if (isReady && !isSame) setKept(rows)
-    if (isReady) return rows
-    const here = new Set(rows.map(row => row.id))
-    return [...rows, ...kept.filter(row => !here.has(row.id))]
-}
-
 export type Message = NonNullable<ReturnType<ReturnType<typeof useMessages>['byId']['get']>>
+export type Delivery = ReturnType<ReturnType<typeof useMessages>['deliveriesOf']>[number]

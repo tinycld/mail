@@ -21,7 +21,12 @@ interface CardProps {
 export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead }: CardProps) {
     return (
         <View role="article" className="border-b border-border">
-            <ClosedCard isVisible={!isOpen} row={row} onPress={() => onToggle(true)} />
+            <ClosedCard
+                isVisible={!isOpen}
+                row={row}
+                message={messages.byId.get(row.message)}
+                onPress={() => onToggle(true)}
+            />
             <OpenCard
                 isVisible={isOpen}
                 row={row}
@@ -36,23 +41,38 @@ export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead }: Ca
 interface ClosedProps {
     isVisible: boolean
     row: ThreadMessage
+    /** Undefined until the row comes: the card then has the date only. */
+    message?: Message
     onPress: () => void
 }
 
-// A closed card reads no message row, so it has the date only
-function ClosedCard({ isVisible, row, onPress }: ClosedProps) {
+const senderOf = (message?: Message) => message?.from_name || message?.from_address || ''
+
+function ClosedCard({ isVisible, row, message, onPress }: ClosedProps) {
     const touchTarget = useTouchTarget()
     if (!isVisible) return null
     const date = formatDateTime(row.receivedAt)
+    const sender = senderOf(message)
+    const from = sender ? ` from ${sender}` : ''
     return (
         <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Show message of ${date}`}
+            accessibilityLabel={`Show message of ${date}${from}`}
             onPress={onPress}
             className={`flex-row items-center gap-2 px-3 py-2 md:px-6 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget}`}
         >
             <UnreadMark isVisible={!row.seen} />
-            <Text className="text-sm text-muted-foreground">{date}</Text>
+            <View className="min-w-0 flex-1">
+                <View className="flex-row justify-between gap-2">
+                    <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
+                        {sender}
+                    </Text>
+                    <Text className="text-xs text-muted-foreground">{date}</Text>
+                </View>
+                <Text numberOfLines={1} className="text-xs text-muted-foreground">
+                    {message?.snippet}
+                </Text>
+            </View>
         </Pressable>
     )
 }
