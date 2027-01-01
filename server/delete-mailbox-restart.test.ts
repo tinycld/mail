@@ -113,6 +113,40 @@ const jobsOf = (mailbox: string) =>
             .all(mailbox)
     )
 
+// The messages of each mailbox. A job is one part: it takes 100 and asks for its next run 250 ms later
+// (`server/delete-mailbox.ts`). So the jobs of the mailboxes take turns, and no delete of so many ends in less than
+// 25 s, also on a fast machine
+const MESSAGES = 10_000
+
+/** Leaves `count` messages of the mailbox, and the threads that have one. */
+function keep(database: DatabaseSync, mailbox: string, count: number) {
+    database
+        .prepare(
+            `DELETE FROM mailproto_messages WHERE mailbox = ? AND id NOT IN
+            (SELECT id FROM mailproto_messages WHERE mailbox = ? LIMIT ?)`
+        )
+        .run(mailbox, mailbox, count)
+    database
+        .prepare(
+            `DELETE FROM mailproto_threads WHERE mailbox = ? AND id NOT IN
+            (SELECT thread FROM mailproto_messages WHERE mailbox = ?)`
+        )
+        .run(mailbox, mailbox)
+}
+
+/**
+ * A delete of message rows leaves the summary of a thread with no message. `mailproto` can remove it at the next start,
+ * so the rows of a mailbox are compared without it.
+ */
+function dropStaleSummaries(database: DatabaseSync, mailbox: string) {
+    database
+        .prepare(
+            `DELETE FROM mailproto_thread_states WHERE mailbox = ? AND thread NOT IN
+            (SELECT thread FROM mailproto_states WHERE mailbox = ?)`
+        )
+        .run(mailbox, mailbox)
+}
+
 test('a delete goes on after a stop, and a delete with no mark does nothing', async () => {
     // The first start makes the tables
     await (await serve()).stop()
@@ -133,10 +167,10 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
         )
         member.run(newId(), box, admin)
         member.run(newId(), cancelled, admin)
-        fillMailbox(database, box, 4000)
-        fillMailbox(database, cancelled, 4000)
+        fillMailbox(database, box, MESSAGES)
+        fillMailbox(database, cancelled, MESSAGES)
         member.run(newId(), emptied, admin)
-        fillMailbox(database, emptied, 100)
+        fillMailbox(database, emptied, MESSAGES)
     })
 
     const first = await serve()
@@ -157,30 +191,35 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     await connection.call('mail.deleteMailbox', { mailbox: box, name: 'Big' })
     await connection.call('mail.deleteMailbox', { mailbox: cancelled, name: 'Cancelled' })
     await connection.call('mail.deleteMailbox', { mailbox: emptied, name: 'Emptied' })
+    // The first part of `box` is done
+    await untilPasses(() => expect(rowsOf(box).mailproto_messages).toBeLessThan(MESSAGES))
     connection.close()
     await first.stop()
 
+    // No delete can have ended, in whatever order their jobs ran and however fast: each one takes `MESSAGES` rows
+    for (const mailbox of [box, cancelled, emptied]) {
+        const left = rowsOf(mailbox)
+        expect(left.mailproto_mailboxes).toBe(1)
+        expect(left.mailproto_messages).toBeGreaterThan(0)
+    }
     // A stop in the middle of the parts
-    const left = rowsOf(box)
-    expect(left.mailproto_mailboxes).toBe(1)
-    expect(left.mailproto_messages).toBeGreaterThan(0)
-    // A stop just before the last step: nothing is left but the mailbox and its mark. The jobs run one at a time, so this
-    // one did not start. A stop between the last part and the last step cannot be timed, so the test makes the state
-    expect(rowsOf(emptied)).toMatchObject({ mailproto_mailboxes: 1, mailproto_messages: 100 })
+    expect(rowsOf(box).mailproto_messages).toBeLessThan(MESSAGES)
+    // A stop just before the last step: nothing is left but the mailbox and its mark. A stop between the last part and the
+    // last step cannot be timed, so the test makes the state. The rows of `box` that stay are few, so its end is soon
     withDatabase(database => {
-        database.prepare('DELETE FROM mailproto_messages WHERE mailbox = ?').run(emptied)
-        database.prepare('DELETE FROM mailproto_threads WHERE mailbox = ?').run(emptied)
+        keep(database, emptied, 0)
+        keep(database, box, 200)
+        dropStaleSummaries(database, cancelled)
+        database
+            .prepare("DELETE FROM _kv WHERE package = 'mail' AND key = ?")
+            .run(`delete:${cancelled}`)
     })
     expect(rowsOf(emptied)).toMatchObject({
         mailproto_mailboxes: 1,
         mailproto_messages: 0,
         mailproto_threads: 0,
     })
-    withDatabase(database =>
-        database
-            .prepare("DELETE FROM _kv WHERE package = 'mail' AND key = ?")
-            .run(`delete:${cancelled}`)
-    )
+    expect(rowsOf(box)).toMatchObject({ mailproto_mailboxes: 1, mailproto_messages: 200 })
     const cancelledRows = rowsOf(cancelled)
 
     await serve()
