@@ -18,11 +18,16 @@ const MOST_BYTES = 10 * 1024 * 1024
 const MOST_REDIRECTS = 3
 const FETCH_MS = 8_000
 
-// The pictures that one user has at one time. Each one holds its bytes and one of the route calls of the server, which all
-// users share. A browser asks one server for at most 6 things at one time over HTTP/1.1
-const PLACES = 6
-// A place that nobody frees ends after this time
+// The pictures at one time. Each one holds its bytes and one of the route calls of the server, which all users and all
+// routes share: about 18 with one thread. So all users together stay below that. A browser asks one server for at most 6
+// things at one time over HTTP/1.1
+const USER_PLACES = 6
+const ALL_PLACES = 12
+// A place that nobody frees ends after this time. The route cannot see that a client went away (`request.signal` of a
+// route never aborts), so the place of such a request stays until the far request ends, at most `FETCH_MS`
 const PLACE_MS = 30_000
+// An address that gave no picture is not asked again for this time, so it takes no place for `FETCH_MS` each time
+const DEAD_MS = 30_000
 
 const imageArgs = z.object({ message: z.string().min(1).max(64) })
 
@@ -78,16 +83,33 @@ async function holds(
     return remoteImageUrls(html).includes(url)
 }
 
-/**
- * One of the places of the user, or null when all are taken. No wait: a request that waits holds a route call, so one
- * user could stop the routes of all users.
- */
-async function takePlace(user: string): Promise<string | null> {
-    for (let place = 0; place < PLACES; place += 1) {
-        const key = `image:${user}:${place}`
+/** One of the `count` places of `name`, or null when all are taken. */
+async function takeOne(name: string, count: number): Promise<string | null> {
+    for (let place = 0; place < count; place += 1) {
+        const key = `image:${name}:${place}`
         if (await kv.set(key, true, { ifAbsent: true, ttl: PLACE_MS })) return key
     }
     return null
+}
+
+/**
+ * A place of the user and one of all users, or null when one of them has none. No wait: a request that waits holds a route
+ * call, so a few users could stop the routes of all users.
+ */
+async function takePlaces(user: string): Promise<string[] | null> {
+    const own = await takeOne(`user:${user}`, USER_PLACES)
+    if (!own) return null
+    const shared = await takeOne('all', ALL_PLACES)
+    if (shared) return [own, shared]
+    await kv.delete(own)
+    return null
+}
+
+/** The key of the mark of a dead address: a hash, because a URL of a mail can name its reader. */
+async function deadMark(url: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', await new Blob([url]).arrayBuffer())
+    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'))
+    return `image:dead:${hex.join('')}`
 }
 
 const busy = () =>
@@ -190,16 +212,27 @@ async function pictureFrom(answer: Response): Promise<Response | null> {
 // One answer for each failure of the far side: the cause would tell which inside names exist
 const failed = () => refusal(502, 'image_not_loaded')
 
+/** The picture of the far address, or null. */
+async function fetched(target: string): Promise<Response | null> {
+    try {
+        const answer = await farAnswer(target)
+        return answer && (await pictureFrom(answer))
+    } catch {
+        // No line in the log: the error of `fetch` names the host
+        return null
+    }
+}
+
+// Call it only after `holds`: else the time of an answer would tell which addresses other people asked for
 async function picture(url: string): Promise<Response> {
     const target = permitted(url, extraPort())
     if (target === null) return failed()
-    try {
-        const answer = await farAnswer(target)
-        return (answer && (await pictureFrom(answer))) || failed()
-    } catch {
-        // No line in the log: the error of `fetch` names the host
-        return failed()
-    }
+    const mark = await deadMark(url)
+    if (await kv.get(mark)) return failed()
+    const found = await fetched(target)
+    if (found) return found
+    await kv.set(mark, true, { ttl: DEAD_MS })
+    return failed()
 }
 
 // `IMAGE_PATH` of `shared/mail-html`: a route path starts after `/api/mail`
@@ -211,15 +244,15 @@ routes.get(
         const claim = await claimFrom(query.get('t') ?? '')
         if (!claim) return refusal(403, 'bad_token')
         const url = query.get('u') ?? ''
-        const place = await takePlace(claim.user)
+        const places = await takePlaces(claim.user)
         // Before this line, only the check of the token: a request with no place costs the server nearly nothing
-        if (!place) return busy()
+        if (!places) return busy()
         try {
             // At each picture: a person who left the mailbox gets nothing with a token that is still valid
             if (!(await holds(ctx.admin.db, claim, url))) return refusal(404, 'not_found')
             return await picture(url)
         } finally {
-            await kv.delete(place)
+            await Promise.all(places.map(place => kv.delete(place)))
         }
     },
     { public: true }

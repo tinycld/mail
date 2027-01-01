@@ -60,7 +60,7 @@ function answerFar(request: IncomingMessage, response: ServerResponse) {
     // A server that lies about the type of its bytes
     if (kind === 'liar') return send(200, png, SVG)
     if (kind === 'octet') return send(200, { 'Content-Type': 'application/octet-stream' }, PNG)
-    if (kind === 'missing') return send(404, png, PNG)
+    if (kind === 'missing' || kind === 'flaky') return send(404, png, PNG)
     const large = Buffer.concat([PNG, Buffer.alloc(10 * MiB)])
     if (kind === 'large')
         return send(200, { ...png, 'Content-Length': String(large.length) }, large)
@@ -136,6 +136,7 @@ function urlsOfTheMail() {
         chunked: farUrl('chunked'),
         threeRedirects: farUrl('redirect/3'),
         fourRedirects: farUrl('redirect/4'),
+        flaky: farUrl('flaky'),
         toPrivate: to(`http://[::1]:${port}/f/ok`),
         toOtherPort: to(`http://127.0.0.1:${otherPort.port}/f/ok`),
         toScheme: to('ftp://example.test/x'),
@@ -378,14 +379,21 @@ test('one user has 6 pictures at one time, and the route refuses the others at o
     const token = await tokenOf(person, message)
     mostHeld = 0
     const refused: Response[] = []
+    const times: number[] = []
     const answers = Array.from({ length: 12 }, async (_, at) => {
+        const start = Date.now()
         const answer = await picture(token, urls[`hold${at}`] ?? '')
-        if (answer.status === 429) refused.push(answer)
+        if (answer.status === 429) {
+            times.push(Date.now() - start)
+            refused.push(answer)
+        }
         return answer.status
     })
     // The refused ones have their answers while the others still hold their places
     await untilPasses(() => expect([held.length, refused.length]).toEqual([6, 6]))
     expect(refused.map(answer => answer.headers.get('retry-after'))).toEqual(Array(6).fill('1'))
+    // With no wait for a place: the far server ends none of the held ones before this line
+    expect(Math.max(...times)).toBeLessThan(3_000)
 
     // Another user has places of their own
     const { client } = await newPerson()
@@ -401,6 +409,49 @@ test('one user has 6 pictures at one time, and the route refuses the others at o
     expect(mostHeld).toBe(6)
     // The places are free again
     expect(await statusOf(token, urls.ok ?? '')).toBe(200)
+})
+
+test('all users together have 12 pictures at one time', async () => {
+    const urls = urlsOfTheMail() as Record<string, string>
+    const tokensOfThree = await Promise.all(
+        [1, 2, 3].map(async () => tokenOf((await newPerson()).client, message))
+    )
+    mostHeld = 0
+    const statuses: number[] = []
+    const answers = tokensOfThree.flatMap(token =>
+        [0, 1, 2, 3, 4, 5].map(async at => {
+            statuses.push(await statusOf(token, urls[`hold${at}`] ?? ''))
+        })
+    )
+    await untilPasses(() => expect([held.length, statuses.length]).toEqual([12, 6]))
+    expect(statuses).toEqual(Array(6).fill(429))
+
+    for (const response of held.splice(0)) {
+        response.writeHead(200, { 'Content-Type': 'image/png' })
+        response.end(PNG)
+    }
+    await Promise.all(answers)
+    expect(statuses.filter(status => status === 200)).toHaveLength(12)
+    expect(mostHeld).toBe(12)
+})
+
+test('a far address that gave no picture is not asked again for 30 seconds', async () => {
+    const url = farUrl('flaky')
+    const token = await tokenOf(person, message)
+    const before = far.seen.length
+    expect(await statusOf(token, url)).toBe(502)
+    expect(await statusOf(token, url)).toBe(502)
+    expect(far.seen).toHaveLength(before + 1)
+    // The mark is of the address, so it is there for each user who has the message
+    const other = await tokenOf((await newPerson()).client, message)
+    expect(await statusOf(other, url)).toBe(502)
+    expect(far.seen).toHaveLength(before + 1)
+    // A message that does not hold the URL learns nothing from the mark
+    const without = await tokenOf(person, await messageOf(person, 'another'))
+    expect(await statusOf(without, url)).toBe(404)
+    await mail.server.clock.advance(31_000)
+    expect(await statusOf(token, url)).toBe(502)
+    expect(far.seen).toHaveLength(before + 2)
 })
 
 test('a person who left the mailbox gets no picture with a token that is still valid', async () => {
