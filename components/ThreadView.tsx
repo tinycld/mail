@@ -9,26 +9,34 @@ import { useThread } from '../hooks/use-thread'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 
-export function ThreadView({ id }: { id: string }) {
+/** `message`: the id of a message that starts open. */
+export function ThreadView({ id, message }: { id: string; message?: string }) {
     const thread = useThread(id)
     const canMarkRead = useCanMarkRead(thread.mailbox)
     const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
             <SubjectHeader row={subject} />
-            <Messages key={id} id={id} thread={thread} canMarkRead={canMarkRead} />
+            <Messages
+                key={id}
+                id={id}
+                message={message}
+                thread={thread}
+                canMarkRead={canMarkRead}
+            />
         </View>
     )
 }
 
 interface MessagesProps {
     id: string
+    message?: string
     thread: ReturnType<typeof useThread>
     canMarkRead: boolean
 }
 
-function Messages({ id, thread, canMarkRead }: MessagesProps) {
-    const open = useOpenCards(thread.rows)
+function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
+    const open = useOpenCards(thread.rows, message)
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),

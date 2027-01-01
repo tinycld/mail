@@ -16,9 +16,11 @@ export function openList(params: MailParams, action: 'navigate' | 'replace' = 'n
     openPage(href, { action })
 }
 
-export function openThread(id: string) {
+/** `message`: the message of the thread that starts open, as a hit of a search has. */
+export function openThread(id: string, message?: string) {
     choose()
-    openPage(`${packageHref('mail')}/${id}` as Href)
+    const query = message ? `?message=${message}` : ''
+    openPage(`${packageHref('mail')}/${id}${query}` as Href)
 }
 
 export function openDraft(id: string) {
