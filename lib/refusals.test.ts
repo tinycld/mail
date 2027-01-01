@@ -4,7 +4,7 @@ import { deleteFailure, takenText } from './refusals'
 
 describe('deleteFailure', () => {
     it('says that a delete past a limit of the server kept the mailbox', () => {
-        for (const code of ['hook_timeout', 'write_too_large', 'timeout']) {
+        for (const code of ['hook_timeout', 'write_too_large']) {
             expect(deleteFailure(new FerrobaseError(code, 'x'))).toMatchObject({
                 name: 'UserError',
                 message: 'The mailbox was not deleted. It is too large to delete here.',

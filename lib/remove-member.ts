@@ -1,4 +1,9 @@
+import { isSessionEnd, isUnreached } from '@tinycld/core/client/lib/errors'
 import { UserError } from '@tinycld/core/client/lib/user-error'
+import { isCode } from './refusals'
+
+const isUnanswered = (error: unknown) =>
+    isCode(error, 'unknown_outcome') || isUnreached(error) || isSessionEnd(error)
 
 interface Removal {
     role: 'owner' | 'member' | 'reader'
@@ -21,6 +26,8 @@ export async function removeMember({ role, isSelf, demote, remove }: Removal) {
     try {
         await remove()
     } catch (error) {
+        // With no answer of the server the row can be gone, so only a refusal says that it is there
+        if (isUnanswered(error)) throw error
         const text = isSelf
             ? 'You are now a member of this mailbox and did not leave it. Try again.'
             : 'This owner is now a member and is not removed. Try again.'

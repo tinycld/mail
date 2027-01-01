@@ -22,7 +22,7 @@ export function takenText(localPart: string, domainNames: readonly string[]) {
 
 // The limits of one write. A delete of a mailbox removes all its rows in one, and the database keeps all of them when it
 // passes a limit
-const DELETE_LIMITS = ['hook_timeout', 'write_too_large', 'timeout']
+const DELETE_LIMITS = ['hook_timeout', 'write_too_large']
 
 /** The error of a delete of a mailbox, with a text for the user when the mailbox is past a limit. */
 export function deleteFailure(error: unknown) {

@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { describe, expect, it } from 'vitest'
 import { removeMember } from './remove-member'
 
@@ -32,6 +33,19 @@ describe('removeMember', () => {
         await expect(run('owner', { isSelf: true, fails: 'remove' }).done).rejects.toMatchObject({
             message: 'You are now a member of this mailbox and did not leave it. Try again.',
         })
+    })
+
+    it('gives on an error that does not say that the row is there', async () => {
+        for (const code of ['unknown_outcome', 'offline', 'closed']) {
+            const error = new FerrobaseError(code, 'x')
+            const done = removeMember({
+                role: 'owner',
+                isSelf: false,
+                demote: async () => {},
+                remove: () => Promise.reject(error),
+            })
+            await expect(done).rejects.toBe(error)
+        }
     })
 
     it('gives on the error of the first write, and of the delete of another row', async () => {
