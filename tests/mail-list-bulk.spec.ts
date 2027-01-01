@@ -11,15 +11,10 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { change, mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { E2E_DRAFTS_SERVER, repeatMail } from './mail-draft-rows'
 import { button, folder, heading, openBox, row, rows, scrollBack, scrollTo } from './mail-page'
 import { deliverAll } from './smtp'
 
-// The second one puts the database of the server where `repeatMail` finds it
-test.use({
-    serverSettings: E2E_SMTP_SERVER.serverSettings,
-    serverEnv: E2E_DRAFTS_SERVER.serverEnv,
-})
+test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
 test.afterAll(stopDns)
 
@@ -94,8 +89,7 @@ test('a list of more than 1,000 messages is read to its end and stays live', asy
     const person = await withMailbox(server, await newMember())
     const older = numbered(30, n => `Older ${n}.`)
     await sendAll(server, person, older)
-    await sendAll(server, person, ['Long talk'])
-    repeatMail('Long talk', 999)
+    await talk(server, person, 'Long talk', 999)
 
     await openMail(page, person)
     await expect(row(page, 'Long talk')).toContainText('1000')
