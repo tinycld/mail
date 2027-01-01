@@ -32,6 +32,8 @@ When an admin or an owner of the workspace removes a person and chooses a new ow
 
 A person with a very large mailbox cannot be removed yet. Disable the account: it keeps its mail and cannot sign in.
 
+Within an hour, the storage of the mailbox counts for the new owner. An inherited mailbox stays with the person named first, while that person can use it. If that person can no longer use the mailbox, it counts for another owner: the one who was added first. A guest does not count. With no owner who is still here, the storage counts only for the organization.
+
 ## Make a shared mailbox
 
 Only an admin or an owner of the workspace can make a mailbox.

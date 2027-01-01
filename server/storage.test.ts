@@ -149,7 +149,8 @@ test('the mail counts at the recount, for its person and for the total', async (
     expect(counters()['mail:']).toBe(allBytes())
     expect(counters()['mail:']).toBeLessThan(withShared)
 
-    // The mailbox of a removed person keeps that person as its owner, so the bytes stay under that person
+    // The mailbox of a removed person keeps that person as its owner, but its bytes count for the new owner
+    // (`storage-owners.test.ts` has each case)
     const heir = await clients.signIn('member')
     const kept = usedBytes(personal)
     person.connection.close()
@@ -164,6 +165,8 @@ test('the mail counts at the recount, for its person and for the total', async (
     })
     expect(removal.status).toBe(200)
     await recount()
-    expect(counters()[`mail:${person.id}`]).toBe(kept)
-    expect(counters()[`mail:${heir.id}`] ?? 0).toBe(0)
+    expect(counters()[`mail:${person.id}`] ?? 0).toBe(0)
+    const after = await rows(heir, 'mailproto/profiles')
+    const ofHeir = String(after.find(row => row.user === heir.id)?.inbox)
+    expect(counters()[`mail:${heir.id}`]).toBe(kept + usedBytes(ofHeir))
 })
