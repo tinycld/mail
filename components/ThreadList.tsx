@@ -1,5 +1,6 @@
 import { type ThreadRowData, useThreadList } from '../hooks/use-thread-list'
 import { openThread } from '../lib/mail-href'
+import { rowText } from '../lib/row-text'
 import type { ThreadListView } from '../lib/thread-view'
 import { ListBody } from './ListBody'
 import { MailRow } from './MailRow'
@@ -13,19 +14,22 @@ interface ThreadListProps {
 
 export function ThreadList({ view, emptyText, mailboxOf }: ThreadListProps) {
     const { rows, ...state } = useThreadList(view)
-    const renderRow = (row: ThreadRowData) => (
-        <MailRow
-            who={(row.participants ?? '').split(',').filter(Boolean).join(', ')}
-            subject={row.subject ?? ''}
-            snippet={row.snippet ?? ''}
-            receivedAt={row.receivedAt}
-            isUnread={row.isUnread}
-            isStarred={row.isStarred}
-            hasAttachments={row.hasAttachments ?? false}
-            messages={row.messages ?? 1}
-            mailbox={mailboxOf(row.mailbox)}
-            onPress={() => openThread(row.thread)}
-        />
-    )
+    const renderRow = (row: ThreadRowData) => {
+        const { subject, sender } = rowText(row)
+        return (
+            <MailRow
+                who={sender}
+                subject={subject}
+                snippet={row.snippet ?? ''}
+                receivedAt={row.receivedAt}
+                isUnread={row.isUnread}
+                isStarred={row.isStarred}
+                hasAttachments={row.hasAttachments ?? false}
+                messages={row.messages ?? 1}
+                mailbox={mailboxOf(row.mailbox)}
+                onPress={() => openThread(row.thread)}
+            />
+        )
+    }
     return <ListBody rows={rows} state={state} emptyText={emptyText} renderRow={renderRow} />
 }
