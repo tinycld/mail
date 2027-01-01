@@ -32,7 +32,7 @@ When an admin or an owner of the workspace removes a person, they can choose a n
 
 With no new owner, or with a guest as the new owner, these mailboxes stay as they are. A removal with a guest as the new owner is refused when the removed person is the last owner of a shared mailbox.
 
-Within an hour, the storage of the mailbox of a removed person counts for one of its owners. With two or more owners, it counts for the one who was added to the mailbox first. This can be another person than the new owner. A guest does not count. With no owner who is still here, the storage counts only for the organization.
+Within an hour, the storage of the mailbox counts for the new owner. If the new owner can no longer use the mailbox, it counts for another owner: the one who was added first. A guest does not count. With no owner who is still here, the storage counts only for the organization.
 
 ## Make a shared mailbox
 

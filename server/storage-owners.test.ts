@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import {
     insert,
+    rows,
     type SignedInClient,
     settleJobs,
     startCoreServer,
@@ -13,6 +14,7 @@ import {
     type TestServer,
     testClients,
     untilPasses,
+    update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
@@ -277,6 +279,109 @@ test('an inherited mailbox is counted after more than 100 other owner rows', asy
     await recount()
 
     expect(countedFor(holder)).toBe(holder.bytes + gone.bytes)
+})
+
+const namedHeirOf = (mailbox: string) =>
+    inDatabase('SELECT user FROM mail_heirs WHERE mailbox = ?', mailbox).map(row => row.user)
+
+/** A person whose mailbox has an `owner` row of an admin, which is older than each row of a later removal. */
+async function withAdmin() {
+    const leaver = await person()
+    const admin = await person()
+    await addMember(leaver.mailbox, admin, 'owner')
+    return { leaver, admin }
+}
+
+test('the bytes count for the new owner of the removal, not for an admin who was an owner before', async () => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    await remove(leaver, heir)
+    await recount()
+
+    expect(countedFor(heir)).toBe(heir.bytes + leaver.bytes)
+    expect(countedFor(admin)).toBe(admin.bytes)
+    expect(namedHeirOf(leaver.mailbox)).toEqual([heir.id])
+})
+
+test('a new owner who was an owner of the mailbox already gets the bytes', async () => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    await addMember(leaver.mailbox, heir, 'owner')
+    await remove(leaver, heir)
+    await recount()
+
+    expect(countedFor(heir)).toBe(heir.bytes + leaver.bytes)
+    expect(countedFor(admin)).toBe(admin.bytes)
+})
+
+test('the removal of another owner does not move the bytes from the new owner', async () => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    const successor = await person()
+    await remove(leaver, heir)
+    await remove(admin, successor)
+    await recount()
+
+    expect(countedFor(heir)).toBe(heir.bytes + leaver.bytes)
+    expect(countedFor(successor)).toBe(successor.bytes + admin.bytes)
+})
+
+test('a second hand-over names the next new owner', async () => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    const third = await person()
+    await remove(leaver, heir)
+    await remove(heir, third)
+    await recount()
+
+    expect(countedFor(third)).toBe(third.bytes + heir.bytes + leaver.bytes)
+    expect(countedFor(admin)).toBe(admin.bytes)
+    expect(namedHeirOf(leaver.mailbox)).toEqual([third.id])
+})
+
+interface Lost {
+    mailbox: string
+    heir: SignedInClient
+    admin: SignedInClient
+}
+
+test.each([
+    [
+        'is a reader now',
+        async ({ mailbox, heir, admin }: Lost) => {
+            const [row] = inDatabase(
+                'SELECT id FROM mailproto_members WHERE mailbox = ? AND user = ?',
+                mailbox,
+                heir.id
+            )
+            // Only a member of the mailbox writes its rows
+            await update(admin, MEMBERS, String(row?.id), { role: 'reader' })
+        },
+    ],
+    ['is a guest now', ({ heir }: Lost) => change(heir, { role: 'guest' })],
+    ['was removed with no new owner', ({ heir }: Lost) => remove(heir)],
+])('when the named owner %s, the oldest owner row decides', async (_, lose) => {
+    const { leaver, admin } = await withAdmin()
+    const heir = await person()
+    await remove(leaver, heir)
+    await lose({ mailbox: leaver.mailbox, heir, admin })
+    await recount()
+
+    expect(countedFor(admin)).toBe(admin.bytes + leaver.bytes)
+})
+
+// Only the server reads and writes the collection
+test('no user reads or writes the named owners', async () => {
+    const leaver = await person()
+    const heir = await person()
+    await remove(leaver, heir)
+    expect(namedHeirOf(leaver.mailbox)).toEqual([heir.id])
+
+    for (const client of [owner, heir]) {
+        expect(await rows(client, 'mail/heirs')).toEqual([])
+    }
+    const row = { id: newId(), mailbox: newId(), user: owner.id }
+    await expect(insert(owner, 'mail/heirs', row)).rejects.toMatchObject({ code: 'rule_denied' })
 })
 
 test('a member and a reader of the mailbox of a removed person count nothing', async () => {

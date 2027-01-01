@@ -6,19 +6,13 @@
 // For one person, the owner field of a mailbox is not enough: a removed person stays the owner of the personal mailbox,
 // also after the hand-over (`offboard.ts`). So a personal mailbox counts for:
 // - its owner, while that person is not deleted (a disabled person or a guest too);
-// - after that, the user of the first direct `owner` row, by id, who is not deleted and not a guest. With none, nobody.
+// - after that, the user whom the removal named as the new owner (`heirs.ts`), while that user is not deleted, not a
+//   guest and has a direct `owner` row. Else the user of the first direct `owner` row, by id, who is not deleted and not
+//   a guest. With none, nobody.
 // A shared mailbox, a `member` or a `reader` row, and a row of a group count for nobody.
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
 import { type BytesDb, registerStorageSources } from '@tinycld/core/server/quota/storage-source'
-
-// The most values in one list of a filter, and so the size of each part
-const PAGE = 100
-
-function* chunksOf(values: readonly string[]) {
-    for (let start = 0; start < values.length; start += PAGE) {
-        yield values.slice(start, start + PAGE)
-    }
-}
+import { chunksOf, heirsAmong, namedHeirsOf, PAGE } from './heirs'
 
 /** All rows of a read, in pages by id. `read` gives the next `PAGE` rows after an id. */
 async function* pagesOf<Row extends { id: string }>(read: (after: string) => Promise<Row[]>) {
@@ -46,22 +40,12 @@ async function usersOf(db: BytesDb, ids: readonly string[], { deleted }: { delet
     return found
 }
 
-/** Those of `ids` who can read mail that another person left: not deleted, and not a guest, who reads no mailbox. */
-async function heirsAmong(db: BytesDb, ids: readonly string[]) {
-    const found = new Set<string>()
-    for (const part of chunksOf([...new Set(ids)])) {
-        const users = await db.find('users', {
-            where: { id: { _in: part }, deleted: { _eq: false }, role: { _neq: 'guest' } },
-            fields: ['role'],
-            limit: PAGE,
-        })
-        for (const { id } of users) found.add(id)
-    }
-    return found
-}
-
-/** For each mailbox, the user of its first direct `owner` row, by id, who can be its heir. */
+/**
+ * For each mailbox, at most `PAGE`: the user whom a removal named, when that user can be its heir and has a direct
+ * `owner` row. Else the user of the first such row, by id.
+ */
 async function heirsOf(db: BytesDb, mailboxes: readonly string[]) {
+    const named = await namedHeirsOf(db, mailboxes)
     const heirs = new Map<string, string>()
     const pages = pagesOf(after =>
         db.find('mailproto/members', {
@@ -75,7 +59,8 @@ async function heirsOf(db: BytesDb, mailboxes: readonly string[]) {
         const users = rows.flatMap(row => row.user ?? [])
         const able = await heirsAmong(db, users)
         for (const { mailbox, user } of rows) {
-            if (user && able.has(user) && !heirs.has(mailbox)) heirs.set(mailbox, user)
+            if (!user || !able.has(user)) continue
+            if (user === named.get(mailbox) || !heirs.has(mailbox)) heirs.set(mailbox, user)
         }
     }
     return heirs

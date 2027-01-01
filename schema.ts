@@ -9,6 +9,7 @@ import {
     inList,
     or,
     peerCollection,
+    relation,
     text,
     user,
 } from '@ferrobase/client/schema'
@@ -73,4 +74,20 @@ const arrivals = collection({
     },
 })
 
-export default defineSchema({ arrivals })
+/**
+ * The person whom a removal named as the new owner of a personal mailbox, for the storage limit (`server/storage.ts`):
+ * the member rows of `mailproto` do not say which `owner` row a removal made. Only the offboard writes it. With no rule,
+ * no user reads or writes a row.
+ */
+const heirs = collection({
+    fields: {
+        // A text for the reason above (G212)
+        mailbox: text({ required: true }),
+        // The delete of a user keeps the row: the read asks if the user can still be the heir
+        user: relation('users', { required: true, onDelete: 'cascade' }),
+    },
+    indexes: [{ fields: ['mailbox'], unique: true }],
+    rules: {},
+})
+
+export default defineSchema({ arrivals, heirs })
