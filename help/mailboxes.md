@@ -17,6 +17,8 @@ Guests have no mailbox.
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
+When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner, or with a guest as the new owner, these mailboxes stay as they are. A removal with a guest as the new owner is refused when the removed person is the last owner of a shared mailbox.
+
 ## Make a shared mailbox
 
 Only an admin or an owner of the workspace can make a mailbox.
