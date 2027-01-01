@@ -37,7 +37,7 @@ async function inParallel(subjects: string[], send: (subject: string) => Promise
 async function talk(server: Server, person: Person, subject: string, replies: number) {
     const port = server.listeners['mailproto.smtp']?.port
     if (port === undefined) throw new Error('the server has no SMTP listener')
-    const root = `<talk-${person.id}@example.test>`
+    const root = `<talk-${person.id}-${subject.replaceAll(/\W/g, '')}@example.test>`
     const send = (title: string, headers: Record<string, string>) =>
         deliver(port, {
             from: 'writer@example.test',
@@ -73,8 +73,6 @@ test('a thread of 300 messages does not hide the threads below it', async ({
 
     await openMail(page, person)
     await expect(row(page, 'Long talk')).toContainText('300')
-    // The first step reads 3 pages, which are all of the long thread, and one row cannot scroll
-    await button(page, 'Show older mail').click()
     await expect(row(page, 'Older 30.')).toBeVisible()
     await scrollTo(page, 'Older 1.')
 })
@@ -98,6 +96,22 @@ test('a draft is a row of its own', async ({ page }) => {
 test.describe('on a phone', () => {
     // With a finger, each button is 44 px high
     test.use({ viewport: PHONE, hasTouch: true })
+
+    // 360 messages are more than 3 pages, and 12 rows are fewer than 20
+    test('12 long threads are all there with no press', async ({ page, newMember, server }) => {
+        const person = await withMailbox(server, await newMember())
+        // One after the other: the first one is the oldest, on the last page
+        for (const subject of numbered(12, n => `Long ${n}.`)) {
+            await talk(server, person, subject, 29)
+        }
+        // The link to Mail is in the rail of a wide window
+        await page.setViewportSize({ width: 1280, height: 720 })
+        await openMail(page, person)
+        await page.setViewportSize(PHONE)
+        await expect(row(page, 'Long 12.')).toBeVisible()
+        await scrollTo(page, 'Long 1.')
+        await expect(button(page, 'Show older mail')).toHaveCount(0)
+    })
 
     test('the drawer opens a folder, and the list reads its pages by scroll', async ({
         page,

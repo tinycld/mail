@@ -10,6 +10,7 @@ import {
 import { withMailbox } from './mail-box'
 import { E2E_DRAFTS_SERVER, putDrafts } from './mail-draft-rows'
 import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
+import { removeMember } from './mail-remove'
 import { findRow, makeSharedMailbox } from './mail-rows'
 
 test.use(E2E_DRAFTS_SERVER)
@@ -85,4 +86,28 @@ test('a draft of another member has the name of that member', async ({
     await expect(row(page, 'From the other one.')).toContainText(`Draft of ${name}`)
     await expect(row(page, 'From me.')).toBeVisible()
     await expect(row(page, 'From me.')).not.toContainText('Draft of')
+})
+
+test('a draft of a removed person keeps their name', async ({
+    page,
+    newMember,
+    browser,
+    server,
+}) => {
+    const reader = await newMember()
+    const writer = await newMember()
+    const box = `Left ${reader.id.slice(-6)}`
+    const mailbox = await makeSharedMailbox(server, box, [{ user: reader.id }, { user: writer.id }])
+    await withMailbox(server, reader)
+    const name = `Gone ${writer.id.slice(-6)}`
+    await renameElsewhere(server, writer, name)
+    putDrafts({ mailbox, author: writer.id, subjects: ['Left unsent.'] })
+
+    await removeMember(page, { email: writer.email, name }, reader.email)
+
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await openDrafts(other, reader, box)
+    await expect(row(other, 'Left unsent.')).toContainText(`Draft of ${name}`)
+    await context.close()
 })

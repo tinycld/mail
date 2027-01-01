@@ -1,10 +1,10 @@
-// Drafts, written straight into the database of the test server. No function at the pin writes a draft: `mailproto` has
-// no IMAP and no submission, SMTP gives only mail that came in, and a write of a `messages` row is the server's own. Each
-// draft is a copy of the one draft of the seed of `mailproto`, with its own id, mailbox, texts, author and time.
+// Drafts, written straight into the database of the test server. No function of our binary writes a draft: `mailproto`
+// has no IMAP and no submission, SMTP gives only mail that came in, a write of a `messages` row is the server's own, and
+// the test route of `mailproto` needs a build with `test-support`, which our binary is not. Each draft is a copy of the one draft of the seed of `mailproto`, with its own id, mailbox, texts, author and time.
 // The rows go in before any client reads them. `test-server` has no option for its data directory: it makes one below
 // its temporary directory, which is one that this file gives it
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
@@ -12,6 +12,8 @@ import { E2E_MAIL_SERVER } from './mail-server'
 
 const TEMP = join(tmpdir(), `tinycld-mail-drafts-${process.pid}`)
 mkdirSync(TEMP, { recursive: true })
+// At the end of the process, which is after the stop of the server of the worker
+process.once('exit', () => rmSync(TEMP, { recursive: true, force: true }))
 
 /** For `test.use` of the spec: `mailproto` is active, and no mail comes by SMTP. */
 export const E2E_DRAFTS_SERVER = {

@@ -2,17 +2,16 @@
 // person. The mail comes by SMTP. `mail-list-bulk.spec.ts` has the pages and the drafts
 import {
     expect,
-    findMember,
     login,
     loginAs,
     navigateToPackage,
-    openMembers,
     renameElsewhere,
     test,
 } from '@tinycld/core/e2e-helpers'
 import { change, mail, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, folder, heading, openBox, row, rows } from './mail-page'
+import { removeMember } from './mail-remove'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
 
 test.use(E2E_SMTP_SERVER)
@@ -108,14 +107,33 @@ test('All Inboxes has the mail of each mailbox, with live numbers and an unread 
     await expect(row(page, 'For me')).toBeVisible()
 })
 
-test('a lost mailbox is said, and the address loses its name', async ({ page, server }) => {
+test('a lost mailbox is said until the next view, and not in the address', async ({ page }) => {
+    const notice = page.getByText('That mailbox is not there any more.')
+    await login(page)
+    await navigateToPackage(page, 'mail')
+    await expect(heading(page, 'All Inboxes')).toBeVisible()
+    // The build gives the path of the package, and only the app can read it
+    const home = page.url().split('?')[0]
+    const lost = `${home}?mailbox=01NOTTHERE&folder=sent`
     // full load: an address of a mailbox that the person does not read, as an old link has it
-    await login(page, { startAt: `${server.url}/mail?mailbox=01NOTTHERE&folder=sent` })
-    await expect(page.getByText('That mailbox is not there any more.')).toBeVisible()
+    await page.goto(lost)
+    await expect(notice).toBeVisible()
     await expect(heading(page, 'Sent')).toBeVisible()
-    // the address is the subject: the view and the address agree
-    await expect(page).not.toHaveURL(/mailbox=/)
-    await expect(page.getByText('That mailbox is not there any more.')).toBeVisible()
+    // the address is the subject: it has the folder of the view, and no mailbox and no notice
+    await expect(page).toHaveURL(`${home}?folder=sent`)
+    await folder(page, 'Personal', 'Inbox').click()
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(notice).toHaveCount(0)
+
+    // full load: the old link again
+    await page.goto(lost)
+    await expect(notice).toBeVisible()
+    // the address is the subject: the notice shows before the address changes
+    await expect(page).toHaveURL(`${home}?folder=sent`)
+    // full load: a reload of the address that the view has now
+    await page.reload()
+    await expect(heading(page, 'Sent')).toBeVisible()
+    await expect(notice).toHaveCount(0)
 })
 
 test('the new owner of a removed person reads their mailbox under their name', async ({
@@ -130,16 +148,7 @@ test('the new owner of a removed person reads their mailbox under their name', a
     await renameElsewhere(server, leaver, name)
     await mail(server, leaver.address, 'Left behind')
 
-    await login(page)
-    await openMembers(page)
-    await (await findMember(page, leaver.email)).click()
-    await page.getByTestId('member-remove').click()
-    await page.getByTestId('member-remove-name').fill(name)
-    await page.getByTestId('work-give').click()
-    await page.getByRole('textbox', { name: 'Find the new owner', exact: true }).fill(heir.email)
-    await page.getByTestId(`heir-${heir.email}`).click()
-    await page.getByTestId('member-remove-confirm').click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await removeMember(page, { email: leaver.email, name }, heir.email)
 
     const context = await browser.newContext()
     const other = await context.newPage()
