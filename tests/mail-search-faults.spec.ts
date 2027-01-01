@@ -293,17 +293,17 @@ test('the next person does not get the search of the one before', async ({
     const second = await withMailbox(server, await newMember())
     await openMail(page, first)
     await box(page).fill('axolotl')
-    // the address is the subject: it has the search, which the sign-out keeps
+    // the address is the subject: it has the search, and the history of the browser keeps it
     await expect(page).toHaveURL(/q=axolotl/)
+    const older = page.url()
 
     await button(page, 'User menu').click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
     await signInWith(page, second.email, second.password)
 
     await expect(box(page)).toHaveValue('')
-    // The sign-in form takes the place of the page, and the browser keeps the address: a reload reads it
-    // full load: the search of the address is what a reload reads
-    await page.reload()
+    // full load: an older address, as Back or the history of the browser gives it
+    await page.goto(older)
     await expect(box(page)).toBeVisible()
     // the address is the subject: it must lose the search of the other person
     await expect(page).not.toHaveURL(/axolotl/)

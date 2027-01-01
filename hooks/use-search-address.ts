@@ -15,7 +15,7 @@ const isSame = (a: Search, b: Search) =>
 
 /**
  * Keeps the search and the parameters of the list page in step. `params` are those of this page. The address says in `by`
- * whose search it is: a sign-out keeps the address, and the next person must not get the search of the one before.
+ * whose search it is: an older address stays in the history of a browser, and the next person must not get its search.
  */
 export function useSearchAddress(params: Record<string, string | undefined>) {
     const { user } = useAuth()

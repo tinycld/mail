@@ -4,18 +4,51 @@ import {
     expect,
     expectTouchSize,
     login,
+    loginAs,
     navigateToPackage,
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, withMailbox } from './mail-box'
+import { deliverOnFew, fromOutside, mail, type Person, smtpPort, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
-import { numbered, openMail, sendAll, talk } from './mail-send'
+import type { Mail } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
 test.afterAll(stopDns)
+
+type Page = Parameters<typeof login>[0]
+type Server = Parameters<typeof mail>[0]
+
+const numbered = (count: number, subject: (n: number) => string) =>
+    Array.from({ length: count }, (_, index) => subject(index + 1))
+
+const numberedMails = (person: Person, count: number, subject: (n: number) => string) =>
+    numbered(count, subject).map(title => fromOutside(person.address, title))
+
+/** The first mail of a thread and its replies. */
+function talk(person: Person, subject: string, replies: number): [Mail, Mail[]] {
+    const root = `<talk-${person.id}-${subject.replaceAll(/\W/g, '')}@example.test>`
+    const first = { ...fromOutside(person.address, subject), headers: { 'Message-ID': root } }
+    const reply = {
+        ...fromOutside(person.address, `Re: ${subject}`),
+        headers: { 'In-Reply-To': root, References: root },
+    }
+    return [first, Array.from({ length: replies }, () => reply)]
+}
+
+/** Delivers one thread: the replies come after the first mail, so each one finds it. */
+async function deliverTalk(server: Server, person: Person, subject: string, replies: number) {
+    const [first, rest] = talk(person, subject, replies)
+    await deliverOnFew(smtpPort(server), [first])
+    await deliverOnFew(smtpPort(server), rest)
+}
+
+async function openMail(page: Page, person: Person) {
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail')
+}
 
 // A page of the list is 99 messages (G201: the list reads messages and groups them)
 test('a thread of 300 messages does not hide the threads below it', async ({
@@ -24,9 +57,11 @@ test('a thread of 300 messages does not hide the threads below it', async ({
     server,
 }) => {
     const person = await withMailbox(server, await newMember())
-    const older = numbered(30, n => `Older ${n}.`)
-    await sendAll(server, person, older)
-    await talk(server, person, 'Long talk', 299)
+    await deliverOnFew(
+        smtpPort(server),
+        numberedMails(person, 30, n => `Older ${n}.`)
+    )
+    await deliverTalk(server, person, 'Long talk', 299)
 
     await openMail(page, person)
     await expect(row(page, 'Long talk')).toContainText('300')
@@ -59,7 +94,7 @@ test.describe('on a phone', () => {
         const person = await withMailbox(server, await newMember())
         // One after the other: the first one is the oldest, on the last page
         for (const subject of numbered(12, n => `Long ${n}.`)) {
-            await talk(server, person, subject, 29)
+            await deliverTalk(server, person, subject, 29)
         }
         // The link to Mail is in the rail of a wide window
         await page.setViewportSize({ width: 1280, height: 720 })
@@ -77,8 +112,10 @@ test.describe('on a phone', () => {
     }) => {
         const person = await withMailbox(server, await newMember())
         await mail(server, person.address, 'Mail 0.')
-        const newer = numbered(129, n => `Mail ${n}.`)
-        await sendAll(server, person, newer)
+        await deliverOnFew(
+            smtpPort(server),
+            numberedMails(person, 129, n => `Mail ${n}.`)
+        )
         // The link to Mail is in the rail of a wide window
         await page.setViewportSize({ width: 1280, height: 720 })
         await openMail(page, person)
