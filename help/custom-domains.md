@@ -80,7 +80,7 @@ Each domain has a setting **Who gets an address here?**:
 
 - **Everyone** — each person gets their email name on this domain. For example, if Nathan's email name is `nathan`, Nathan gets `nathan@` on this domain. People who join later also get it.
 - **Members of these groups** — only members of the groups that you choose get their email name on this domain. When a person joins one of the groups, the person gets the address. When the person leaves all of the groups, the address stops receiving mail.
-- **Only people I add** — nobody gets an address automatically. To add an address for a person, open **Settings → Members**, click the person, and use the **Email** section. To add an address for a shared inbox, use **Settings → Mail → Shared inboxes**.
+- **Only people I add** — nobody gets an address automatically.
 
 To make groups, go to **Settings → Groups**. When you remove a person from a group, the confirm message shows the addresses that the person loses.
 
