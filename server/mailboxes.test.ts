@@ -112,9 +112,9 @@ test('an owner writes the members, and a member and a reader do not', async () =
     const box = await shared()
     const other = await clients.signIn('member')
     for (const as of [person, reader]) {
-        await expect(
-            insert(as, MEMBERS, member(box.id, other.id, 'member'))
-        ).rejects.toMatchObject(denied)
+        await expect(insert(as, MEMBERS, member(box.id, other.id, 'member'))).rejects.toMatchObject(
+            denied
+        )
         await expect(update(as, MEMBERS, box.boss, { role: 'reader' })).rejects.toMatchObject(
             denied
         )
@@ -132,19 +132,21 @@ test('a member and a reader cannot leave', async () => {
 test('an owner row is removed in two writes: another role, then the delete', async () => {
     const box = await shared()
     await expect(remove(admin, MEMBERS, box.boss)).rejects.toMatchObject(denied)
-    await boss.connection.write(
-        [
-            { op: 'update', collection: MEMBERS, id: box.boss, set: { role: 'member' } },
-            { op: 'delete', collection: MEMBERS, id: box.boss },
-        ],
-        { jsonFields: new Set<string>() }
-    ).then(
-        () => {
-            throw new Error('an owner who is no manager left the mailbox')
-        },
-        // After the update the caller is no owner, so the delete is refused, and nothing changes
-        error => expect(error).toMatchObject(denied)
-    )
+    await boss.connection
+        .write(
+            [
+                { op: 'update', collection: MEMBERS, id: box.boss, set: { role: 'member' } },
+                { op: 'delete', collection: MEMBERS, id: box.boss },
+            ],
+            { jsonFields: new Set<string>() }
+        )
+        .then(
+            () => {
+                throw new Error('an owner who is no manager left the mailbox')
+            },
+            // After the update the caller is no owner, so the delete is refused, and nothing changes
+            error => expect(error).toMatchObject(denied)
+        )
     expect(await roleOf(box.boss)).toBe('owner')
 
     // A manager who is a member does both
@@ -184,9 +186,9 @@ test('an owner who is no manager makes an address, but not a reserved one', asyn
 
 test('an address of a domain that is not there is refused', async () => {
     const box = await shared()
-    await expect(
-        insert(boss, ADDRESSES, address('gone', box.id, newId()))
-    ).rejects.toMatchObject({ code: expect.stringMatching(/^(invalid_row|rule_denied)$/) })
+    await expect(insert(boss, ADDRESSES, address('gone', box.id, newId()))).rejects.toMatchObject({
+        code: expect.stringMatching(/^(invalid_row|rule_denied)$/),
+    })
 })
 
 // The rules do not read the status of the domain, so only the screen keeps it out of the choice

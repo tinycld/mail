@@ -27,12 +27,16 @@ const ours = (name: string) =>
 const theirs = (name: string) => withoutWrite(pinned.collections[name]?.fields ?? {})
 
 // A screen writes and reads these, so each field is here
-test.each(['domains', 'mailboxes', 'members', 'addresses', 'profiles', 'identities'])(
-    'mailproto/%s has each field of the pin',
-    name => {
-        expect(ours(name)).toEqual(theirs(name))
-    }
-)
+test.each([
+    'domains',
+    'mailboxes',
+    'members',
+    'addresses',
+    'profiles',
+    'identities',
+])('mailproto/%s has each field of the pin', name => {
+    expect(ours(name)).toEqual(theirs(name))
+})
 
 // The server code reads a part of these
 test.each(['threads', 'messages'])('each field of mailproto/%s is as in the pin', name => {
