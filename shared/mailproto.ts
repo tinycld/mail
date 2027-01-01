@@ -85,12 +85,60 @@ const identities = collection({
     rules: {},
 })
 
-// Only the server code reads these two, and only these fields
-const threads = collection({
-    fields: { mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }) },
+const folders = collection({
+    fields: {
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        name: text({ required: true }),
+        special: enumOf(['inbox', 'sent', 'drafts', 'archive', 'junk', 'trash']),
+    },
     rules: {},
 })
 
+const threads = collection({
+    fields: {
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        subject: text(),
+        snippet: text(),
+        latest_at: date(),
+        message_count: int({ required: true, default: 0 }),
+        has_attachments: bool({ required: true, default: false }),
+        participants: text(),
+    },
+    rules: {},
+})
+
+const thread_states = collection({
+    fields: {
+        thread: relation('threads', { required: true, onDelete: 'cascade' }),
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        latest_at: date(),
+        unread: int({ required: true, default: 0 }),
+        total: int({ required: true, default: 0 }),
+        flagged: int({ required: true, default: 0 }),
+        folders: text({ required: true, default: '' }),
+    },
+    rules: {},
+})
+
+const states = collection({
+    fields: {
+        message: relation('messages', { required: true, onDelete: 'cascade' }),
+        mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
+        // Null exactly for a draft
+        thread: relation('threads', { onDelete: 'cascade' }),
+        folder: relation('folders', { required: true, onDelete: 'cascade' }),
+        seen: bool({ required: true, default: false }),
+        flagged: bool({ required: true, default: false }),
+        answered: bool({ required: true, default: false }),
+        draft: bool({ required: true, default: false }),
+        deleted: bool({ required: true, default: false }),
+        keywords: text({ required: true, default: '' }),
+        received_at: date({ required: true }),
+    },
+    rules: {},
+})
+
+// A part of the fields. A live query still gets each field of a row (G156)
 const messages = collection({
     fields: {
         mailbox: relation('mailboxes', { required: true, onDelete: 'cascade' }),
@@ -98,6 +146,8 @@ const messages = collection({
         thread: relation('threads', { onDelete: 'cascade' }),
         from_address: text(),
         from_name: text(),
+        to_text: text(),
+        snippet: text(),
         subject: text(),
         has_attachments: bool({ required: true, default: false }),
         reasons: text(),
@@ -116,7 +166,10 @@ const mailproto = defineSchema({
     addresses,
     profiles,
     identities,
+    folders,
     threads,
+    thread_states,
+    states,
     messages,
 })
 

@@ -34,12 +34,16 @@ test.each([
     'addresses',
     'profiles',
     'identities',
+    'folders',
+    'threads',
+    'thread_states',
+    'states',
 ])('mailproto/%s has each field of the pin', name => {
     expect(ours(name)).toEqual(theirs(name))
 })
 
-// The server code reads a part of these
-test.each(['threads', 'messages'])('each field of mailproto/%s is as in the pin', name => {
+// A part of the fields is used
+test.each(['messages'])('each field of mailproto/%s is as in the pin', name => {
     const all = theirs(name)
     const fields = ours(name)
     expect(Object.keys(fields).length).toBeGreaterThan(0)
