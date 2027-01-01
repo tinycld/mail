@@ -398,7 +398,8 @@ test('no member and no address goes to a mailbox in delete', async () => {
         () => update(admin, ADDRESSES, box.address, { mailbox: null, group_id: group }),
         () => remove(admin, ADDRESSES, box.address),
     ]
-    for (const way of ways) await expect(way()).rejects.toMatchObject(beingDeleted)    // Another mailbox takes both
+    for (const way of ways) await expect(way()).rejects.toMatchObject(beingDeleted)
+    // Another mailbox takes both
     await address('open-too', next.id)
 
     await mail.server.cron.run('mail', 'mail-mailbox-delete-retry')
