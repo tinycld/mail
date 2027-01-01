@@ -4,6 +4,7 @@ import { globSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import {
     insert,
     rows,
@@ -206,15 +207,8 @@ test('a guest as the new owner gets no member row, and the log has no name and n
     expect(done.status).toBe(200)
     expect(done.body.packages.mail).toBeUndefined()
     expect(membersOf(leaver.mailbox)).toEqual(before)
-    let lines: string[] = []
-    await untilPasses(async () => {
-        lines = log
-            .read()
-            .split('\n')
-            .filter(line => line.includes('mail.offboard'))
-        expect(lines).toHaveLength(1)
-    })
-    expect(lines[0]).toContain(leaver.mailbox)
+    await untilPasses(async () => expect(guestLines(leaver.mailbox)).toHaveLength(1))
+    const lines = guestLines(leaver.mailbox)
     expect(lines[0]).not.toContain('Gone Leaver')
     expect(lines[0]).not.toContain('@')
 })
@@ -284,4 +278,141 @@ test('a guest cannot take over from the last owner of a shared mailbox', async (
         reason: 'mail_target_guest',
     })
     expect(roles(leaver.mailbox)).toEqual({ [leaver.id]: 'owner' })
+})
+
+/** A mailbox of a removed person, which `holder` got at the removal. */
+async function inherited(name: string, holder: SignedInClient) {
+    const gone = await person(name)
+    expect((await remove(gone, holder)).status).toBe(200)
+    return gone
+}
+
+const guestLines = (mailbox: string) =>
+    log
+        .read()
+        .split('\n')
+        .filter(line => line.includes('mail.offboard') && line.includes(mailbox))
+
+test('a mailbox that a person inherited goes on to the next owner, with its old mail', async () => {
+    const first = await person('Ada First')
+    const second = await person('Ben Second')
+    const third = await person('Cleo Third')
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: first.address,
+        subject: 'old mail of the first',
+        text: 'A text.',
+    })
+    await untilPasses(async () => {
+        const arrived = await rows(first, 'mail/arrivals')
+        expect(arrived.map(row => row.subject)).toContain('old mail of the first')
+    })
+    expect((await remove(first, second)).status).toBe(200)
+
+    const done = await remove(second, third)
+
+    expect(done.status).toBe(200)
+    expect(done.body.packages.mail).toEqual({ personalMailboxesHandedOver: 2 })
+    expect(roles(first.mailbox)[third.id]).toBe('owner')
+    expect(roles(second.mailbox)[third.id]).toBe('owner')
+    const messages = await rows(third, 'mailproto/messages')
+    expect(messages.map(row => row.subject)).toContain('old mail of the first')
+    // The label has the person of the mailbox, and not the one who leaves now
+    expect(await entries('Cleo Third: Ada First')).toHaveLength(1)
+    expect(await entries('Cleo Third: Ben Second')).toHaveLength(1)
+})
+
+test('access to the mailbox of a live person does not go on to the next owner', async () => {
+    const live = await person('Live Person')
+    const helper = await person('Helping Admin')
+    const heir = await person('Heir of the admin')
+    await insert(owner, MEMBERS, {
+        id: newId(),
+        mailbox: live.mailbox,
+        user: helper.id,
+        role: 'owner',
+    })
+    const before = membersOf(live.mailbox)
+
+    const done = await remove(helper, heir)
+
+    expect(done.body.packages.mail).toEqual({ personalMailboxesHandedOver: 1 })
+    expect(membersOf(live.mailbox)).toEqual(before)
+    const seen = await rows(heir, MAILBOXES)
+    expect(seen.map(row => row.id)).not.toContain(live.mailbox)
+})
+
+test('an inherited mailbox goes to no guest, and stays with no new owner', async () => {
+    const toGuest = await person('Holder before a guest')
+    const first = await inherited('Gone before a guest', toGuest)
+    const alone = await person('Holder with no heir')
+    const second = await inherited('Gone before nobody', alone)
+    const before = [membersOf(first.mailbox), membersOf(second.mailbox)]
+    const guest = await clients.signIn('guest')
+
+    expect((await remove(toGuest, guest)).status).toBe(200)
+    expect((await remove(alone)).status).toBe(200)
+
+    expect([membersOf(first.mailbox), membersOf(second.mailbox)]).toEqual(before)
+    await untilPasses(async () => expect(guestLines(first.mailbox)).toHaveLength(1))
+    expect(guestLines(second.mailbox)).toHaveLength(0)
+})
+
+test('a new owner who has a row of an inherited mailbox gets no second row', async () => {
+    const holder = await person('Holder')
+    const heir = await person('Reading Heir')
+    const gone = await inherited('Gone Long Ago', holder)
+    const row = newId()
+    await insert(owner, MEMBERS, { id: row, mailbox: gone.mailbox, user: heir.id, role: 'reader' })
+
+    expect((await remove(holder, heir)).status).toBe(200)
+
+    expect(membersOf(gone.mailbox).filter(({ user }) => user === heir.id)).toEqual([
+        { id: row, user: heir.id, role: 'owner' },
+    ])
+})
+
+// The rows of the leaver are read in pages, and the inherited mailbox is after the first one
+test('an inherited mailbox is found after many other member rows', async () => {
+    const holder = await person('Busy Holder')
+    const heir = await person('Busy Heir')
+    const boxes = Array.from({ length: 120 }, () => newId())
+    const insertOp = (collection: string, row: Row) => ({
+        op: 'insert' as const,
+        collection,
+        row: { id: newId(), ...row },
+    })
+    await owner.connection.write(
+        boxes.flatMap((id, at) => [
+            insertOp(MAILBOXES, { id, kind: 'shared', name: `busy ${at}` }),
+            insertOp(MEMBERS, { mailbox: id, user: holder.id, role: 'member' }),
+        ]),
+        { jsonFields: new Set<string>() }
+    )
+    const gone = await inherited('Gone after the many', holder)
+
+    expect((await remove(holder, heir)).status).toBe(200)
+
+    expect(roles(gone.mailbox)[heir.id]).toBe('owner')
+})
+
+test('a person who deletes the own account gives no access to anybody', async () => {
+    const email = 'user@tinycld.org'
+    const password = 'TestUser1234!'
+    const own = createAuth({
+        url: mail.server.url,
+        storage: memoryStorage(),
+        plainStorage: memoryStorage(),
+    })
+    await own.signIn(email, password)
+    await own.reauth({ password })
+    await reconcile()
+    const id = own.user?.id ?? ''
+    const gone = await inherited('Gone before a self-delete', { id } as SignedInClient)
+    const before = membersOf(gone.mailbox)
+
+    const done = await own.deleteAccount()
+
+    expect(done.packages.mail).toBeUndefined()
+    expect(membersOf(gone.mailbox)).toEqual(before)
 })

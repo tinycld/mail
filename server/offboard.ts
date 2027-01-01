@@ -1,5 +1,5 @@
-// At the removal of a person, the one who takes over the data becomes an owner of the personal mailbox. With no new
-// owner it stays as it is. Nothing here deletes mail. `mailproto` does its own step after this one: the addresses, the
+// At the removal of a person, the one who takes over the data becomes an owner of the personal mailbox, and of each
+// personal mailbox that the removed person got in this way. With no new owner they stay as they are. Nothing here deletes mail. `mailproto` does its own step after this one: the addresses, the
 // identities and the shared mailboxes with no other owner.
 //
 // `owner`, and not `member`: the row of the removed person counts as no owner, and only an owner or a manager writes the
@@ -19,6 +19,57 @@ async function personalMailboxesOf(db: Tx, user: string) {
         limit: 100,
     })
     return found.map(({ id }) => id)
+}
+
+/** A personal mailbox to hand over, with the name of its person: the name of the mailbox in the log. */
+interface Personal {
+    id: string
+    person: string
+}
+
+// The most values in one list of a filter
+const PAGE = 100
+
+/**
+ * The personal mailboxes of removed people that the leaver has an own member row of, such as one that the leaver got at an
+ * earlier removal. They go on to the next owner.
+ *
+ * SECURITY: the owner of the mailbox must be a deleted user. An admin or a helper can have a row in the personal mailbox
+ * of a LIVE person, and that access is not theirs to pass on: never take out this condition.
+ */
+async function inheritedMailboxesOf(db: Tx, leaver: string): Promise<Personal[]> {
+    const inherited: Personal[] = []
+    let last = ''
+    while (true) {
+        const rows = await db.find(MEMBERS, {
+            where: { user: { _eq: leaver }, id: { _gt: last } },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['mailbox'],
+            limit: PAGE,
+        })
+        const boxes = await db.find('mailproto/mailboxes', {
+            where: {
+                id: { _in: rows.map(row => row.mailbox) },
+                kind: { _eq: 'personal' },
+                owner: { _neq: leaver },
+            },
+            fields: ['owner'],
+            limit: PAGE,
+        })
+        const gone = await db.find('users', {
+            where: { id: { _in: boxes.map(box => box.owner ?? '') }, deleted: { _eq: true } },
+            fields: ['name'],
+            limit: PAGE,
+        })
+        const names = new Map(gone.map(({ id, name }) => [id, name]))
+        for (const { id, owner } of boxes) {
+            const person = names.get(owner ?? '')
+            if (person !== undefined) inherited.push({ id, person })
+        }
+        const end = rows.at(-1)
+        if (!end || rows.length < PAGE) return inherited
+        last = end.id
+    }
 }
 
 /**
@@ -48,8 +99,9 @@ async function makeOwner(db: Tx, mailbox: string, to: Heir) {
 // G217: a delete of a user runs no `beforeCommit` hook, so the audit hook of `audit.ts` does not see the row. This is the
 // one entry of the hand-over. The native audit of `mailproto` takes its place.
 async function logHandOver(
-    { db, user, to, actor }: OffboardContext,
-    written: NonNullable<Awaited<ReturnType<typeof makeOwner>>>
+    { db, to, actor }: OffboardContext,
+    written: NonNullable<Awaited<ReturnType<typeof makeOwner>>>,
+    person: string
 ) {
     await auditEvent(db, {
         // The delete and this entry are one transaction, which does not run again
@@ -58,7 +110,7 @@ async function logHandOver(
         resourceType: MEMBERS,
         resourceId: written.id,
         // The form of `audit.ts`: who got the right, and the mailbox, which has the name of its person
-        label: [to?.name, user.name].filter(Boolean).join(': '),
+        label: [to?.name, person].filter(Boolean).join(': '),
         actor: actor?.id ?? null,
         via: viaOf(actor?.session ?? null),
         metadata: written.metadata,
@@ -68,19 +120,23 @@ async function logHandOver(
 hooks.offboard(async context => {
     const { user, to, db } = context
     if (to === null) return
-    const mailboxes = await personalMailboxesOf(db, user.id)
+    const own = await personalMailboxesOf(db, user.id)
+    const mailboxes: Personal[] = [
+        ...own.map(id => ({ id, person: user.name })),
+        ...(await inheritedMailboxesOf(db, user.id)),
+    ]
     // A guest reads no mailbox, also with a member row
     if (to.role === 'guest') {
-        for (const mailbox of mailboxes) {
+        for (const { id: mailbox } of mailboxes) {
             log.warn('mail.offboard', 'a guest does not get the personal mailbox', { mailbox })
         }
         return
     }
     let handedOver = 0
-    for (const mailbox of mailboxes) {
-        const written = await makeOwner(db, mailbox, to)
+    for (const { id, person } of mailboxes) {
+        const written = await makeOwner(db, id, to)
         if (written === null) continue
-        await logHandOver(context, written)
+        await logHandOver(context, written, person)
         handedOver += 1
     }
     // The dialog of the removal shows this count with its name as words
