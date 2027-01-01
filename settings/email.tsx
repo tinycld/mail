@@ -4,6 +4,7 @@ import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { DisplayNameDialog } from '../components/DisplayNameDialog'
+import { useCanWriteMail } from '../hooks/use-can-write-mail'
 import { type OwnAddress, useOwnEmail, useSetDefault } from '../hooks/use-own-email'
 
 export default function MyEmail() {
@@ -19,12 +20,14 @@ const Note = ({ text }: { text: string }) => (
 
 function OwnAddresses() {
     const { rows, profileId, isReady } = useOwnEmail()
+    const canWrite = useCanWriteMail()
     const setDefault = useSetDefault(profileId)
     const [named, setNamed] = useState<OwnAddress | null>(null)
     const items = rows.map(address => (
         <AddressRow
             key={address.addressId}
             address={address}
+            canWrite={canWrite}
             onDefault={() => setDefault.mutate(address)}
             onName={() => setNamed(address)}
         />
@@ -53,11 +56,12 @@ function NameDialog({ address, onClose }: { address: OwnAddress | null; onClose:
 
 interface AddressRowProps {
     address: OwnAddress
+    canWrite: boolean
     onDefault: () => void
     onName: () => void
 }
 
-function AddressRow({ address, onDefault, onName }: AddressRowProps) {
+function AddressRow({ address, canWrite, onDefault, onName }: AddressRowProps) {
     return (
         <View
             testID={`own-address-${address.email}`}
@@ -68,21 +72,38 @@ function AddressRow({ address, onDefault, onName }: AddressRowProps) {
                 <DefaultMark isVisible={address.isDefault} />
             </View>
             <DisplayName name={address.displayName} />
-            <View className="flex-row flex-wrap gap-2">
-                <Button
-                    variant="outline"
-                    size="sm"
-                    accessibilityLabel={`Change the name for ${address.email}`}
-                    onPress={onName}
-                >
-                    <ButtonText>Change name</ButtonText>
-                </Button>
-                <MakeDefault
-                    isVisible={address.canBeDefault}
-                    email={address.email}
-                    onPress={onDefault}
-                />
-            </View>
+            <AddressActions
+                isVisible={canWrite}
+                address={address}
+                onDefault={onDefault}
+                onName={onName}
+            />
+        </View>
+    )
+}
+
+function AddressActions({
+    isVisible,
+    address,
+    onDefault,
+    onName,
+}: Omit<AddressRowProps, 'canWrite'> & { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View className="flex-row flex-wrap gap-2">
+            <Button
+                variant="outline"
+                size="sm"
+                accessibilityLabel={`Change the name for ${address.email}`}
+                onPress={onName}
+            >
+                <ButtonText>Change name</ButtonText>
+            </Button>
+            <MakeDefault
+                isVisible={address.canBeDefault}
+                email={address.email}
+                onPress={onDefault}
+            />
         </View>
     )
 }

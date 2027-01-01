@@ -7,6 +7,7 @@ import { Text, View } from 'react-native'
 import { CreateMailboxDialog } from '../components/CreateMailboxDialog'
 import { MailboxDrawer } from '../components/MailboxDrawer'
 import { MailboxList } from '../components/MailboxList'
+import { useCanWriteMail } from '../hooks/use-can-write-mail'
 import { useDomains } from '../hooks/use-domains'
 import { useSharedMailboxes } from '../hooks/use-shared-mailboxes'
 import { NEW_MAILBOX } from '../lib/shortcuts'
@@ -22,6 +23,7 @@ export default function SharedMailboxes() {
 
 function useMailboxScreen() {
     const { isAdmin } = useCurrentRole()
+    const canWrite = useCanWriteMail()
     const list = useSharedMailboxes()
     const domains = useDomains()
     const [openedId, setOpenedId] = useState<string | null>(null)
@@ -30,7 +32,7 @@ function useMailboxScreen() {
     return {
         list,
         domains,
-        canCreate: isAdmin,
+        canCreate: canWrite && isAdmin,
         // From the live rows: the drawer closes when the mailbox goes away
         opened: list.mailboxes.find(mailbox => mailbox.id === openedId),
         open: setOpenedId,

@@ -6,7 +6,7 @@ import { SelectInput, TextInput, useForm, zodResolver } from '@tinycld/core/clie
 import { useAddressRules } from '../hooks/use-address-rules'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { type AddressValues, addressSchema } from '../lib/address-schema'
-import { asFieldError } from '../lib/refusals'
+import { asFieldError, takenText } from '../lib/refusals'
 
 interface AddAddressProps {
     mailboxId: string
@@ -15,7 +15,6 @@ interface AddAddressProps {
 }
 
 const REFUSALS: Record<string, [string, string]> = {
-    conflict: ['local_part', 'This address exists already'],
     // Only the server knows the email names of the people
     rule_denied: [
         'local_part',
@@ -45,13 +44,14 @@ function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
             })
         },
         onSuccess: onClose,
-        onError: error => {
+        onError: (error, { local_part, domain }) => {
             const showError = handleMutationErrorsWithForm({
                 setError: form.setError,
                 getValues: form.getValues,
                 operation: 'mail.address.add',
             })
-            showError(asFieldError(error, REFUSALS))
+            const taken = takenText(local_part, [rules.domains.get(domain) ?? ''])
+            showError(asFieldError(error, { ...REFUSALS, conflict: ['local_part', taken] }))
         },
     })
     const submit = form.handleSubmit(values => {

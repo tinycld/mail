@@ -5,7 +5,8 @@ import { materialize, useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
-import { viewerRole } from '../shared/viewer-role'
+import { onlyOwnerRow, viewerRole } from '../shared/viewer-role'
+import { useCanWriteMail } from './use-can-write-mail'
 import { useMailCollections } from './use-mail-collections'
 import { usePrincipals } from './use-principals'
 
@@ -16,6 +17,7 @@ export function useMailboxMembers(mailboxId: string) {
     const memberships = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
     const { user } = useAuth()
     const { isAdmin } = useCurrentRole()
+    const canWrite = useCanWriteMail()
     const { emails, groupNames } = usePrincipals()
     const { data } = useLiveQuery({
         queryKey: ['mail-mailbox-members', mailboxId],
@@ -55,12 +57,30 @@ export function useMailboxMembers(mailboxId: string) {
             isSelf: row.user === user.id,
         }
     })
-    const role = viewerRole(rows, user.id, new Set((own ?? []).map(g => g.group_id)))
+    const groupIds = new Set((own ?? []).map(g => g.group_id))
+    const role = viewerRole(rows, user.id, groupIds)
+    // The rule lets a manager change each row
+    const locked = isAdmin ? null : onlyOwnerRow(rows, user.id, groupIds)
+    const owners = rows.filter(row => row.role === 'owner')
+    const ownRow = rows.find(row => row.isSelf)
+    const sorted = rows
+        .map(row => ({
+            ...row,
+            /** The person cannot change this row. */
+            isLocked: row.id === locked?.id,
+            isLastOwner: owners.length === 1 && owners[0]?.id === row.id,
+        }))
+        .toSorted((a, b) => a.name.localeCompare(b.name))
     return {
-        rows: rows.toSorted((a, b) => a.name.localeCompare(b.name)),
-        isManager: isAdmin,
-        canManage: isAdmin || role === 'owner',
-        ownRow: rows.find(row => row.isSelf),
+        rows: sorted,
+        isAdmin,
+        canRename: canWrite && isAdmin,
+        canManage: canWrite && (isAdmin || role === 'owner'),
+        ownRow: sorted.find(row => row.id === ownRow?.id),
+        /** The name of the group that gives the access, for a person with no row of their own. */
+        accessGroup: ownRow
+            ? null
+            : (rows.find(row => row.group_id && groupIds.has(row.group_id))?.name ?? null),
     }
 }
 

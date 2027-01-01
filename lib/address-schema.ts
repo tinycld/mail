@@ -1,6 +1,7 @@
-// The rules of the forms that make an address and a shared mailbox. The database has the same refusals and stays the
-// authority; these catch the common cases before the save. It does not refuse a domain that is not active, and it keeps
-// the email names of the people from an owner who is no admin: only the server can know these.
+// The rules of the forms that make an address and a shared mailbox, to catch the common cases before the save. The
+// database is the authority, with one exception: it takes an address of a domain that is not active, which only this
+// schema refuses. Only the database refuses an address that exists, and the email name of a person for an owner who is
+// no admin.
 import { z } from '@tinycld/core/client/ui/form'
 import { withCreatorAsOwner } from '../shared/creator-owner'
 
@@ -9,8 +10,6 @@ export interface AddressRules {
     /** The name of each domain by its id. */
     domains: ReadonlyMap<string, string>
     activeDomains: ReadonlySet<string>
-    /** `<local part>@<domain id>` of each address that exists. */
-    taken: ReadonlySet<string>
 }
 
 const RESERVED = new Set(['*', 'postmaster', 'abuse'])
@@ -27,16 +26,14 @@ type Issue = { field: 'local_part' | 'domain'; message: string }
 
 function addressIssue(rules: AddressRules, local: string, domain: string): Issue | null {
     if (!domain) return { field: 'domain', message: 'Choose a domain' }
-    const name = rules.domains.get(domain)
-    if (name === undefined) return { field: 'domain', message: 'This domain does not exist' }
+    if (!rules.domains.has(domain)) {
+        return { field: 'domain', message: 'This domain does not exist' }
+    }
     if (!rules.activeDomains.has(domain)) {
         return { field: 'domain', message: 'This domain is not active' }
     }
     if (RESERVED.has(local) && !rules.isManager) {
         return { field: 'local_part', message: 'Only an admin can make this address' }
-    }
-    if (rules.taken.has(`${local}@${domain}`)) {
-        return { field: 'local_part', message: `${local}@${name} exists already` }
     }
     return null
 }

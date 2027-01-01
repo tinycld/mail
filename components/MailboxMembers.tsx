@@ -22,6 +22,7 @@ export function MailboxMembers({ rows, ...props }: MembersProps) {
 type MemberRowProps = Omit<MembersProps, 'rows'> & { member: MailboxMember }
 
 function MemberRow({ member, canManage, onRole, onRemove }: MemberRowProps) {
+    const canChange = canManage && !member.isLocked
     return (
         <View
             testID={`mailbox-member-${member.key}`}
@@ -39,11 +40,11 @@ function MemberRow({ member, canManage, onRole, onRemove }: MemberRowProps) {
                 </Text>
                 <MemberDetail member={member} />
             </View>
-            <RoleControl member={member} canManage={canManage} onRole={onRole} />
+            <RoleControl member={member} canManage={canChange} onRole={onRole} />
             <RemoveButton
                 member={member}
                 // A person leaves with "Leave mailbox", which only an admin can do for the own row
-                isVisible={canManage && !member.isSelf}
+                isVisible={canChange && !member.isSelf}
                 onRemove={onRemove}
             />
         </View>

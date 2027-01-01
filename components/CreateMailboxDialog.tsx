@@ -23,7 +23,7 @@ import { useAddressRules } from '../hooks/use-address-rules'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { principalColumns, usePrincipals } from '../hooks/use-principals'
 import { type CreateValues, createSchema } from '../lib/address-schema'
-import { asFieldError } from '../lib/refusals'
+import { asFieldError, takenText } from '../lib/refusals'
 import { ROLE_OPTIONS } from '../lib/roles'
 import { ADD_ROW } from '../lib/shortcuts'
 import { needsCreatorRow, withCreatorAsOwner } from '../shared/creator-owner'
@@ -91,17 +91,17 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
             })
         },
         onSuccess: onClose,
-        onError: error => {
+        onError: (error, values) => {
             const showError = handleMutationErrorsWithForm({
                 setError: form.setError,
                 getValues: form.getValues,
                 operation: 'mail.mailbox.create',
             })
-            showError(
-                asFieldError(error, {
-                    conflict: ['local_part', 'This address exists already'],
-                })
+            const taken = takenText(
+                values.local_part,
+                values.domains.map(domain => rules.domains.get(domain) ?? '')
             )
+            showError(asFieldError(error, { conflict: ['local_part', taken] }))
         },
     })
     const submit = form.handleSubmit(values => {

@@ -10,6 +10,7 @@ import {
 import { Text } from 'react-native'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import type { SharedMailbox } from '../hooks/use-shared-mailboxes'
+import { deleteFailure } from '../lib/refusals'
 import { deleteRefusal } from '../shared/delete-limits'
 
 type ConfirmValues = z.infer<ReturnType<typeof confirmTextSchema>>
@@ -50,10 +51,16 @@ function useDeleteMailbox({ mailbox, onClose }: DeleteProps) {
         defaultValues: { confirm: '' },
     })
     const remove = useMutation({
-        mutationFn: () =>
-            atomic(() => {
-                mailboxes.delete(mailbox.id)
-            }),
+        // The counts of the screen can be old: then the database refuses past its limits, and keeps the mailbox
+        mutationFn: async () => {
+            try {
+                await atomic(() => {
+                    mailboxes.delete(mailbox.id)
+                }).when('settled')
+            } catch (error) {
+                throw deleteFailure(error)
+            }
+        },
         onSuccess: onClose,
     })
     const submit = handleSubmit(() => {

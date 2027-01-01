@@ -8,7 +8,6 @@ const rules: AddressRules = {
         ['off', 'pending.example.test'],
     ]),
     activeDomains: new Set(['on']),
-    taken: new Set(['team@on']),
 }
 
 const manager = { ...rules, isManager: true }
@@ -31,10 +30,6 @@ describe('addressSchema', () => {
         expect(address('a b')[0]).toMatch(/^local_part: Use only/)
         expect(address('a+b')[0]).toMatch(/^local_part: Use only/)
         expect(address('')).toContain('local_part: Enter an address')
-    })
-
-    it('refuses an address that exists', () => {
-        expect(address('team')).toEqual(['local_part: team@example.test exists already'])
     })
 
     it('keeps the role names and the catch-all for an admin', () => {
@@ -73,12 +68,6 @@ describe('createSchema', () => {
     it('needs a name and a domain', () => {
         expect(errors({ name: ' ' })).toEqual(['name: Enter a name'])
         expect(errors({ domains: [] })).toEqual(['domains: Choose at least one domain'])
-    })
-
-    it('names the address that exists', () => {
-        expect(errors({ local_part: 'team' })).toEqual([
-            'local_part: team@example.test exists already',
-        ])
     })
 
     it('needs a person or a group in each row, one time', () => {

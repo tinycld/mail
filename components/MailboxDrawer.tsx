@@ -55,7 +55,9 @@ function OpenedMailbox({ mailbox }: { mailbox: SharedMailbox | undefined }) {
 
 function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
     const [opened, setOpened] = useState<Opened | null>(null)
-    const { rows, isManager, canManage, ownRow } = useMailboxMembers(mailbox.id)
+    const { rows, isAdmin, canRename, canManage, ownRow, accessGroup } = useMailboxMembers(
+        mailbox.id
+    )
     const { changeRole, remove } = useMemberMutations()
     const scopeOwner = useShortcutScope('modal')
     const close = () => setOpened(null)
@@ -78,7 +80,9 @@ function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
                         <MailboxMembers
                             rows={rows}
                             canManage={canManage}
-                            onRole={({ id }, role) => changeRole.mutate({ id, role })}
+                            onRole={({ id, isLastOwner }, role) =>
+                                changeRole.mutate({ id, role, isLastOwner })
+                            }
                             onRemove={member => setOpened({ kind: 'remove-member', member })}
                         />
                         <SectionButton
@@ -88,7 +92,8 @@ function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
                             scopeOwner={scopeOwner}
                             onPress={() => setOpened({ kind: 'member' })}
                         />
-                        <LeaveNote isVisible={!isManager} />
+                        <LeaveNote isAdmin={isAdmin} isMember={ownRow !== undefined} />
+                        <GroupNote group={accessGroup} />
                     </View>
                     <View className="gap-3">
                         <SectionTitle text="Addresses" />
@@ -109,21 +114,21 @@ function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
             </DrawerBody>
             <DrawerFooter className="flex-row flex-wrap justify-between border-t border-border sm:justify-between">
                 <SectionButton
-                    isVisible={isManager}
+                    isVisible={canRename}
                     label="Rename"
                     shortcut={RENAME}
                     scopeOwner={scopeOwner}
                     onPress={() => setOpened({ kind: 'rename' })}
                 />
                 <SectionButton
-                    isVisible={isManager && ownRow !== undefined}
+                    isVisible={canRename && ownRow !== undefined}
                     label="Leave mailbox"
                     shortcut={LEAVE}
                     scopeOwner={scopeOwner}
                     onPress={() => setOpened({ kind: 'leave' })}
                 />
                 <SectionButton
-                    isVisible={isManager}
+                    isVisible={canRename}
                     label="Delete mailbox"
                     shortcut={DELETE_MAILBOX}
                     scopeOwner={scopeOwner}
@@ -135,7 +140,9 @@ function MailboxContent({ mailbox }: { mailbox: SharedMailbox }) {
                 mailbox={mailbox}
                 members={rows}
                 onClose={close}
-                onRemove={({ id, role }) => remove.mutate({ id, role }, { onSettled: close })}
+                onRemove={({ id, role, isLastOwner, isSelf }) =>
+                    remove.mutate({ id, role, isLastOwner, isSelf }, { onSettled: close })
+                }
                 isRemoving={remove.isPending}
                 ownRow={ownRow}
             />
@@ -162,12 +169,20 @@ function SectionButton({ isVisible, ...props }: SectionButtonProps) {
     return <ShortcutButton {...props} variant="outline" size="sm" className="self-start" />
 }
 
-function LeaveNote({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
+const Note = ({ text }: { text: string }) => (
+    <Text className="text-sm text-muted-foreground">{text}</Text>
+)
+
+// G219: a person who is no admin cannot remove the own member row, so they ask another owner
+function LeaveNote({ isAdmin, isMember }: { isAdmin: boolean; isMember: boolean }) {
+    if (isAdmin || !isMember) return null
+    return <Note text="To leave this mailbox, ask another owner to remove you." />
+}
+
+function GroupNote({ group }: { group: string | null }) {
+    if (!group) return null
     return (
-        <Text className="text-sm text-muted-foreground">
-            To leave this mailbox, ask another owner to remove you.
-        </Text>
+        <Note text={`Your access comes from the group ${group}. An owner can remove the group.`} />
     )
 }
 
