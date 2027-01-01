@@ -5,6 +5,10 @@
 // mailboxes. No hook of this package can be on `mailproto/mailboxes`: each delivery writes the counters of the mailbox, so
 // a hook of it runs in the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the
 // rule.
+//
+// The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms
+// (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the
+// hook when G217 is done.
 import { hooks } from 'ferrobase:server'
 import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
 
@@ -15,17 +19,23 @@ const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 // The server takes at most 100 values in one list of a filter
 const MOST_IN_LIST = 100
 
-/** The name and the owner of these mailboxes by their ids. One that is gone is not in it. */
+interface Mailbox {
+    kind: string
+    name: string | null
+    owner: string | null
+}
+
+/** These mailboxes by their ids. One that is gone is not in it. */
 async function findMailboxes(db: AuditHookDb, ids: readonly string[]) {
     const all = [...new Set(ids)]
-    const found = new Map<string, { name: string | null; owner: string | null }>()
+    const found = new Map<string, Mailbox>()
     for (let at = 0; at < all.length; at += MOST_IN_LIST) {
         const part = await db.find('mailproto/mailboxes', {
             where: { id: { _in: all.slice(at, at + MOST_IN_LIST) } },
-            fields: ['name', 'owner'],
+            fields: ['kind', 'name', 'owner'],
             limit: MOST_IN_LIST,
         })
-        for (const { id, name, owner } of part) found.set(id, { name, owner })
+        for (const { id, kind, name, owner } of part) found.set(id, { kind, name, owner })
     }
     return found
 }
@@ -41,10 +51,11 @@ auditCollection({ hooks }, 'mailproto/members', {
         const owners = [...mailboxes.values()].map(({ owner }) => textOf(owner)).filter(Boolean)
         const people = await findNamed(db, 'users', [...ids('user'), ...owners])
         const groups = await findNamed(db, 'user_groups', ids('group_id'))
-        // A personal mailbox can have no name: then the name of its owner says which one it is
+        // A personal mailbox has the name of its owner: a person can change the name of the mailbox, and the log must still
+        // say whose mail it is
         const mailboxName = (id: string) => {
             const mailbox = mailboxes.get(id)
-            return mailbox?.name || people.get(textOf(mailbox?.owner))
+            return mailbox?.kind === 'personal' ? people.get(textOf(mailbox.owner)) : mailbox?.name
         }
         return records.map(({ user, group_id, mailbox }) => {
             const who = people.get(textOf(user)) ?? groups.get(textOf(group_id))

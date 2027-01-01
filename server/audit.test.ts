@@ -164,7 +164,7 @@ test('the member row of a group has the name of the group and of the mailbox', a
     expect(await logOf(row)).toEqual({ created: made(members, 'Crew: crew') })
 })
 
-test('a mailbox with no name has the name of its owner', async () => {
+test('a personal mailbox has the name of its owner, also after a rename', async () => {
     const holder = await clients.signIn('member')
     const admin = await clients.signIn('admin')
     await named(holder, 'Holly')
@@ -177,13 +177,13 @@ test('a mailbox with no name has the name of its owner', async () => {
         expect(own).toBeDefined()
         mailbox = String(own?.id)
     })
+    // A person can change the name of a mailbox, and the log must still say whose mailbox it is
+    await insert(owner, members, { id: newId(), mailbox, user: owner.id, role: 'reader' })
+    await update(owner, 'mailproto/mailboxes', mailbox, { name: 'Somebody else' })
     const row = newId()
     await insert(admin, members, { id: row, mailbox, user: admin.id, role: 'reader' })
-    await update(admin, 'mailproto/mailboxes', mailbox, { name: '' })
-    await update(admin, members, row, { role: 'member' })
 
-    const entries = await logOf(row)
-    expect(entries.updated.resource_label).toBe('Ada: Holly')
+    expect(await logOf(row)).toEqual({ created: made(members, 'Ada: Holly') })
 })
 
 // The hooks of one delete share 100 ms

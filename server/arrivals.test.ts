@@ -361,6 +361,29 @@ describe('who reads and writes an arrival', () => {
         expect((await deleted.fetch('/api/auth/me')).status).toBe(401)
     })
 
+    // No client can show the read rule for this user, who has no session. So the test shows what the database keeps: the
+    // delete takes the membership of the group, which was the only right of the user
+    test('a deleted user who was a member through a group keeps no right', async () => {
+        const { id } = await theArrival()
+        const deleted = await clients.signIn('member')
+        const crew = await group(deleted.id)
+        await addMember({ group_id: crew }, 'member')
+        const ofDeleted = async () =>
+            (await rows(owner, 'group_members')).filter(row => row.user === deleted.id)
+        expect(await ofDeleted()).toHaveLength(1)
+        expect(await rows(deleted, 'mail/arrivals')).toContainEqual(expect.objectContaining({ id }))
+        deleted.connection.close()
+
+        const answer = await owner.fetch(`/api/auth/admin/users/${deleted.id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+        })
+
+        expect(answer.ok, await answer.text()).toBe(true)
+        await untilPasses(async () => expect(await ofDeleted()).toEqual([]))
+        expect((await deleted.fetch('/api/auth/me')).status).toBe(401)
+    })
+
     // A row that says another mailbox than its message does: only the members of the mailbox of the message can be right
     test('a row is not read when its message is in another mailbox', async () => {
         const [other] = await arrived(await send())
@@ -445,7 +468,7 @@ test('an admin can add themself to a personal mailbox, and the audit log names t
         entry => entry.resource_id === row
     )
     expect(entries).toMatchObject([
-        { actor: admin.id, verb: 'created', resource_label: `Ada: ${personal?.name || 'Holly'}` },
+        { actor: admin.id, verb: 'created', resource_label: 'Ada: Holly' },
     ])
 })
 

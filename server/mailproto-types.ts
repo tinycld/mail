@@ -21,7 +21,14 @@ const mailproto = defineSchema({
         rules: {},
     }),
     // `owner` is a relation to `users`
-    mailboxes: collection({ fields: { name: text(), owner: text() }, rules: {} }),
+    mailboxes: collection({
+        fields: {
+            kind: enumOf(['personal', 'shared'], { required: true }),
+            name: text(),
+            owner: text(),
+        },
+        rules: {},
+    }),
     addresses: collection({
         fields: { local_part: text({ required: true }), domain: text({ required: true }) },
         rules: {},
