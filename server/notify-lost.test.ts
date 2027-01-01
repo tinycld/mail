@@ -6,6 +6,7 @@ import {
     type LostStore,
     lostJob,
     mayLose,
+    type OrphanStore,
     removeOrphans,
     withdrawLost,
 } from './notify-lost'
@@ -106,36 +107,70 @@ test('a row that nobody is left in goes', async () => {
     expect(users.size).toBe(0)
 })
 
+/** The daily pass on rows and a queue in memory. Only `stays` reads the mailbox, and nobody another one. */
+function daily(rows: { id: string; mailbox: string; users: string[] }[], gone: string[] = []) {
+    const taken: string[] = []
+    const waiting = new Map<string, string>()
+    const store: OrphanStore = {
+        rows: async (after, most) => rows.filter(row => row.id > after).slice(0, most),
+        found: async (_, wanted) => new Set(wanted.filter(id => !gone.includes(id))),
+        readers: async mailbox => new Set(mailbox === MAILBOX ? ['stays'] : []),
+        transaction: run =>
+            run({
+                withdraw: async (record, users) => {
+                    taken.push(`${record.collection}:${record.id}:${users?.join() ?? 'all'}`)
+                },
+                setUsers: async (id, users) => {
+                    taken.push(`users:${id}:${users.join()}`)
+                },
+                remove: async id => {
+                    taken.push(`row:${id}`)
+                },
+                enqueue: async (after, key) => {
+                    if (!waiting.has(key)) waiting.set(key, after)
+                },
+            }),
+    }
+    return { store, taken, waiting }
+}
+
 // No function deletes one message for good while its mailbox stays, so the daily pass is tested here
 test('the daily pass takes the notification and the row of a record that is gone', async () => {
-    const rows = [
-        { id: 'gone', mailbox: MAILBOX },
-        { id: 'here', mailbox: MAILBOX },
-        { id: 'oldbox', mailbox: 'oldbox' },
-    ]
-    const taken: string[] = []
-    await removeOrphans(
-        {
-            rows: async after => rows.filter(row => row.id > after),
-            found: async (collection, ids) =>
-                new Set(ids.filter(id => collection === 'mailproto/messages' && id === 'here')),
-            transaction: run =>
-                run({
-                    withdraw: async record => {
-                        taken.push(`${record.collection}:${record.id}`)
-                    },
-                    remove: async id => {
-                        taken.push(`row:${id}`)
-                    },
-                    goOn: async () => {},
-                }),
-        },
-        ''
+    const { store, taken } = daily(
+        [
+            { id: 'gone', mailbox: MAILBOX, users: ['stays'] },
+            { id: 'here', mailbox: MAILBOX, users: ['stays'] },
+        ],
+        ['gone']
     )
+    await removeOrphans(store, '')
+    expect(taken).toEqual(['mailproto/messages:gone:all', 'row:gone'])
+})
+
+// The job of a person who lost the mailbox can fail for good
+test('the daily pass takes the notifications of a person who no longer reads the mailbox', async () => {
+    const { store, taken } = daily([
+        { id: 'both', mailbox: MAILBOX, users: ['stays', 'lost'] },
+        { id: 'only', mailbox: MAILBOX, users: ['lost'] },
+        { id: 'oldbox', mailbox: 'oldbox', users: ['stays'] },
+    ])
+    await removeOrphans(store, '')
     expect(taken).toEqual([
-        'mailproto/messages:gone',
-        'row:gone',
-        'mailproto/mailboxes:oldbox',
+        'mailproto/messages:both:lost',
+        'users:both:stays',
+        'mailproto/messages:only:lost',
+        'row:only',
+        'mailproto/mailboxes:oldbox:stays',
         'row:oldbox',
     ])
+})
+
+test('a part of the daily pass that waits does not take the place of a later part', async () => {
+    const rows = ids.map(id => ({ id, mailbox: MAILBOX, users: ['stays'] }))
+    const { store, waiting } = daily(rows)
+    await removeOrphans(store, '')
+    // The pass of the next day starts while the second part of this day waits, and its rows are other ones
+    rows.splice(0, 50)
+    await removeOrphans(store, '')
+    expect([...waiting.values()]).toEqual([ids[99], ids[149]])
 })

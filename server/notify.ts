@@ -92,8 +92,8 @@ async function allRows<R extends { id: string }>(read: (after: string) => Promis
 
 const byId = [{ field: 'id', direction: 'asc' }] as const
 
-/** The people who get the mail of a mailbox now: members, direct or by a group, who are no guest and not disabled. */
-async function peopleOf(db: Db, mailbox: string) {
+/** The members of a mailbox, direct or by a group. A person can be in the list two times. */
+async function memberIds(db: Db, mailbox: string) {
     const members = await allRows(after =>
         db.find('mailproto/members', {
             where: { mailbox: { _eq: mailbox }, id: { _gt: after } },
@@ -115,7 +115,12 @@ async function peopleOf(db: Db, mailbox: string) {
         )
         ids.push(...rows.map(({ user }) => user))
     }
-    return inParts(ids, part =>
+    return ids
+}
+
+/** The people who get the mail of a mailbox now: members who are no guest and not disabled. */
+async function peopleOf(db: Db, mailbox: string) {
+    return inParts(await memberIds(db, mailbox), part =>
         db.find('users', {
             where: {
                 id: { _in: part },
@@ -359,7 +364,8 @@ jobs.define<z.infer<typeof importantSchema>>(
 
 const lostSchema = z.object({ mailbox: z.string().min(1), after: z.string().optional() })
 
-jobs.define<LostJob>(LOST_JOB, async ({ payload, db }) => {
+/** A person who lost the mailbox keeps sender and subject until it ends, so it tries long. */
+const runLost: Parameters<typeof jobs.define<LostJob>>[1] = async ({ payload, db }) => {
     const job = lostSchema.parse(payload)
     const { mailbox } = job
     const store = {
@@ -393,7 +399,9 @@ jobs.define<LostJob>(LOST_JOB, async ({ payload, db }) => {
         },
         job
     )
-})
+}
+
+jobs.define<LostJob>(LOST_JOB, runLost, { attempts: 10 })
 
 function checkAccess(mailbox: string) {
     const { job, key } = lostJob(mailbox)
@@ -421,19 +429,27 @@ hooks.after('group_members', 'delete', async ({ record, db }) => {
 })
 
 // A deleted mailbox loses its members first, so the job of a lost mailbox takes its notifications. This daily pass takes
-// those of a message that is gone
+// those of a message that is gone, and those that such a job did not take. It asks for the members, and not for the role:
+// a person who becomes a guest keeps the notifications
 const orphanSchema = z.object({ after: z.string().optional() }).nullable()
 
 jobs.define<{ after?: string } | null>(ORPHAN_JOB, async ({ payload, db }) => {
     await removeOrphans(
         {
-            rows: async (after, most) =>
-                await db.find('mail/notices', {
+            rows: async (after, most) => {
+                const rows = await db.find('mail/notices', {
                     where: { sent: { _eq: true }, id: { _gt: after } },
                     orderBy: byId,
-                    fields: ['mailbox'],
+                    fields: ['mailbox', 'users'],
                     limit: most,
-                }),
+                })
+                return rows.map(({ id, mailbox, users }) => ({
+                    id,
+                    mailbox,
+                    users: userList.parse(users),
+                }))
+            },
+            readers: async mailbox => new Set(await memberIds(db, mailbox)),
             found: async (collection, ids) => {
                 const name =
                     collection === 'mailproto/mailboxes'
@@ -450,11 +466,13 @@ jobs.define<{ after?: string } | null>(ORPHAN_JOB, async ({ payload, db }) => {
                 db.transaction(tx =>
                     run({
                         withdraw: withdrawNotifications,
+                        setUsers: async (id, users) => {
+                            await tx.update('mail/notices', id, { users }, { record: false })
+                        },
                         remove: async id => {
                             await tx.delete('mail/notices', id)
                         },
-                        goOn: after =>
-                            jobs.enqueue(ORPHAN_JOB, { after }, { key: `${ORPHAN_JOB}.next` }),
+                        enqueue: (after, key) => jobs.enqueue(ORPHAN_JOB, { after }, { key }),
                     })
                 ),
         },
