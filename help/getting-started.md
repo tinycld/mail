@@ -20,7 +20,7 @@ An **inbox** is a complete email account — an address like `you@example.com` p
 - **A personal inbox** — automatically created the moment your account is created. See [Your email addresses](help://mail:addresses).
 - **Shared inboxes** — like `support@` or `sales@`. Multiple people can read and send from one inbox, with `owner` and `member` roles.
 
-Inside each inbox there are **folders** that group threads: Inbox, Starred, Sent, Drafts, All Mail, Spam, Trash, Archive. Folders are per-user — what *you* mark as starred or move to Archive doesn't affect other members of a shared inbox.
+Inside each inbox there are **folders** that group threads: Inbox, Starred, Sent, Drafts, All Mail, Spam, Trash, Archive. The members of a shared inbox share its folders and marks: a move or a star of one member shows for each. See [Organize mail](help://mail:organizing-mail).
 
 ## The sidebar
 

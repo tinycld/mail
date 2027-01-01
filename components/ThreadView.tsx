@@ -5,17 +5,22 @@ import { ScrollView, Text, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useMessages } from '../hooks/use-messages'
 import { useOpenCards } from '../hooks/use-open-cards'
+import { usePageActions } from '../hooks/use-page-actions'
 import { useThread } from '../hooks/use-thread'
+import type { ViewFolder } from '../lib/thread-view'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
+import { ThreadToolbar } from './ThreadToolbar'
 
-export function ThreadView({ id }: { id: string }) {
+export function ThreadView({ id, folder }: { id: string; folder: ViewFolder }) {
     const thread = useThread(id)
     const canMarkRead = useCanMarkRead(thread.mailbox)
+    const page = usePageActions({ id, folder, rows: thread.rows, canWrite: canMarkRead })
     const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
             <SubjectHeader row={subject} />
+            <ThreadToolbar isVisible={page.isShown} actions={page.offered} onAction={page.act} />
             <Messages key={id} id={id} thread={thread} canMarkRead={canMarkRead} />
         </View>
     )

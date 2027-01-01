@@ -3,7 +3,7 @@ import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import type { Href } from 'one'
 import { useMailNoticeStore } from '../stores/mail-notice-store'
 import { useMailPlaceStore } from '../stores/mail-place-store'
-import type { MailParams } from './thread-view'
+import { type MailParams, segmentOf, type ViewFolder } from './thread-view'
 
 // A choice of the person ends what the last address had to say
 const choose = () => useMailNoticeStore.getState().setMailboxLost(false)
@@ -16,9 +16,10 @@ export function openList(params: MailParams, action: 'navigate' | 'replace' = 'n
     openPage(href, { action })
 }
 
-export function openThread(id: string) {
+/** `from` is the folder of the list: the actions of the page change the messages that the folder has. */
+export function openThread(id: string, from: ViewFolder) {
     choose()
-    openPage(`${packageHref('mail')}/${id}` as Href)
+    openPage(`${packageHref('mail')}/${id}?in=${segmentOf(from)}` as Href)
 }
 
 export function openDraft(id: string) {
