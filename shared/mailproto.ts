@@ -146,6 +146,8 @@ const messages = collection({
         // Null only for a draft
         thread: relation('threads', { onDelete: 'cascade' }),
         size: int({ required: true }),
+        // The message as it came. Only the seed writes it here
+        raw: file({ required: true }),
         // Who wrote a message of the app, such as a draft
         sent_by: relation('users', { onDelete: 'setNull' }),
         from_address: text(),

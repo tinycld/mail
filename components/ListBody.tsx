@@ -1,8 +1,8 @@
-import { FlashList } from '@shopify/flash-list'
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import type { ReactElement } from 'react'
+import { type ReactElement, type RefObject, useEffect } from 'react'
 import { Text, View } from 'react-native'
 import { useListPlace } from '../hooks/use-list-place'
 import { ListNotice } from './ListNotice'
@@ -33,6 +33,10 @@ interface ListBodyProps<Row> {
     renderRow: (row: Row, onOpen: () => void) => ReactElement
     /** How near the end the list asks for more, in heights of the list. */
     endThreshold?: number
+    /** The row of the keys, or -1. */
+    focusIndex: number
+    /** Changes when a row must draw itself again with the same data. */
+    drawn?: string
 }
 
 export function ListBody<Row extends { id: string }>({
@@ -42,8 +46,11 @@ export function ListBody<Row extends { id: string }>({
     emptyText,
     renderRow,
     endThreshold = 1,
+    focusIndex,
+    drawn,
 }: ListBodyProps<Row>) {
     const place = useListPlace(list, rows, state)
+    useShowFocus(place.ref, focusIndex)
     if (state.isError) {
         return (
             <EmptyState
@@ -80,6 +87,7 @@ export function ListBody<Row extends { id: string }>({
                 ref={place.ref}
                 onLoad={place.onLoad}
                 data={rows}
+                extraData={drawn}
                 keyExtractor={row => row.id}
                 onEndReached={loadNextPage}
                 onEndReachedThreshold={endThreshold}
@@ -88,6 +96,17 @@ export function ListBody<Row extends { id: string }>({
             />
         </View>
     )
+}
+
+/** Scrolls to the row that the keys moved to, when it is outside the view. */
+function useShowFocus<Row>(ref: RefObject<FlashListRef<Row> | null>, index: number) {
+    useEffect(() => {
+        const list = ref.current
+        if (!list || index < 0) return
+        const { startIndex, endIndex } = list.computeVisibleIndices()
+        if (index > startIndex && index < endIndex) return
+        void list.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
+    }, [ref, index])
 }
 
 // With long threads, a page can show too few rows to scroll, so the next one also has a button

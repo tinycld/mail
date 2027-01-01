@@ -3,7 +3,7 @@
 import { expect, loginAs, navigateToPackage, test } from '@tinycld/core/e2e-helpers'
 import { mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, heading, row } from './mail-page'
+import { button, heading, row, scrollTo } from './mail-page'
 import { deliverAll } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
@@ -82,6 +82,14 @@ async function openMail(page: Page, person: Person) {
 const notice = (page: Page) => page.getByTestId('mail-list-full')
 const stale = (page: Page) => page.getByTestId('mail-list-stale')
 const reload = (page: Page) => button(page, 'Load the list again')
+const selectAll = (page: Page) => page.getByRole('checkbox', { name: 'Select all' })
+const selected = (page: Page, count: number) => page.getByText(`${count} selected`, { exact: true })
+
+/** Selects each row that the list has loaded. */
+async function selectLoaded(page: Page, subject: string) {
+    await page.getByRole('checkbox', { name: new RegExp(`^Select ${subject}$`, 'i') }).click()
+    await selectAll(page).click()
+}
 
 /** Turns the wheel over the list until it asked for its next page and the refusal shows. */
 async function scrollUntilFull(page: Page) {
@@ -106,13 +114,20 @@ test('a full connection says that new mail does not show, and the list loads aga
     await openMail(page, person)
     await expect(row(page, 'Mail 110.')).toBeVisible()
 
+    // The first page only
+    await selectLoaded(page, 'Mail 110\\.')
+    await expect(selected(page, 99)).toBeVisible()
+
     socket.fill()
     await scrollUntilFull(page)
     await expect(notice(page)).toContainText('The app cannot load older mail now')
+    await expect(selected(page, 99)).toBeVisible()
 
     // The connection is still full: the list that loads again takes the place of the old one
     await reload(page).click()
     await expect(notice(page)).toHaveCount(0)
+    await expect(selected(page, 99)).toBeVisible()
+    await button(page, 'Cancel').click()
     await mail(server, person.address, 'Fresh one.')
     await expect(row(page, 'Fresh one.')).toBeVisible()
 })
@@ -128,13 +143,41 @@ test('after the server ends a subscription, the list says that mail may be missi
     await openMail(page, person)
     await expect(row(page, 'Mail 3.')).toBeVisible()
 
+    await selectLoaded(page, 'Mail 3\\.')
+    await expect(selected(page, 3)).toBeVisible()
+
     socket.end('mailproto/states')
     await expect(stale(page)).toContainText('New mail may be missing')
     await expect(notice(page)).toHaveCount(0)
+    await expect(selected(page, 3)).toBeVisible()
     await reload(page).click()
     await expect(stale(page)).toHaveCount(0)
+    await expect(selected(page, 3)).toBeVisible()
     await mail(server, person.address, 'Fresh one.')
     await expect(row(page, 'Fresh one.')).toBeVisible()
+    // The new row is not one of the selection
+    await expect(selected(page, 3)).toBeVisible()
+    await expect(selectAll(page)).toHaveAttribute('aria-checked', 'mixed')
+})
+
+test('"Select all" takes the loaded rows, and the count stays true when more load', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    // More than one page of 99 messages
+    await personWithMail(server, person, 110)
+    await openMail(page, person)
+    await selectLoaded(page, 'Mail 110\\.')
+    await expect(selected(page, 99)).toBeVisible()
+    await expect(selectAll(page)).toHaveAttribute('aria-checked', 'true')
+
+    await scrollTo(page, 'Mail 1.')
+    await expect(selected(page, 99)).toBeVisible()
+    await expect(selectAll(page)).toHaveAttribute('aria-checked', 'mixed')
+    await selectAll(page).click()
+    await expect(selected(page, 110)).toBeVisible()
 })
 
 test('a thread says the same when only its messages are ended', async ({

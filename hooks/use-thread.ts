@@ -26,6 +26,8 @@ export function useThread(id: string) {
                     id: state.id,
                     message: state.message,
                     mailbox: state.mailbox,
+                    folder: state.folder,
+                    flagged: state.flagged,
                     seen: state.seen,
                     receivedAt: state.received_at,
                 })),
