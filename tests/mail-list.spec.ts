@@ -108,6 +108,16 @@ test('All Inboxes has the mail of each mailbox, with live numbers and an unread 
     await expect(row(page, 'For me')).toBeVisible()
 })
 
+test('a lost mailbox is said, and the address loses its name', async ({ page, server }) => {
+    // full load: an address of a mailbox that the person does not read, as an old link has it
+    await login(page, { startAt: `${server.url}/mail?mailbox=01NOTTHERE&folder=sent` })
+    await expect(page.getByText('That mailbox is not there any more.')).toBeVisible()
+    await expect(heading(page, 'Sent')).toBeVisible()
+    // the address is the subject: the view and the address agree
+    await expect(page).not.toHaveURL(/mailbox=/)
+    await expect(page.getByText('That mailbox is not there any more.')).toBeVisible()
+})
+
 test('the new owner of a removed person reads their mailbox under their name', async ({
     page,
     newMember,

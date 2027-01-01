@@ -4,8 +4,9 @@ import { type NoDns, startNoDns } from './dns'
 import { E2E_MAIL_SERVER, settingsFor } from './mail-server'
 
 // The server of a worker has its settings before any test runs, so the port is known before the DNS server is there.
-// By the process, so that two workers and two runs on one machine do not take one port
-const PORT = 20_000 + (process.pid % 20_000)
+// By the process, so that two workers and two runs on one machine do not take one port. Below 32768, where no system
+// gives a port of its own choice
+const PORT = 20_000 + (process.pid % 12_000)
 
 /** For `test.use` of the spec. */
 export const E2E_SMTP_SERVER = {

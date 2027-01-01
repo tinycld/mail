@@ -25,9 +25,13 @@ export async function openBox(page: Page, mailbox: string) {
 export async function scrollTo(page: Page, subject: string) {
     await rows(page).first().hover()
     await expect
-        .poll(async () => {
-            await page.mouse.wheel(0, 3000)
-            return row(page, subject).count()
-        })
+        .poll(
+            async () => {
+                await page.mouse.wheel(0, 3000)
+                return row(page, subject).count()
+            },
+            // The wheel turns often: a long list needs a turn for each of its pages
+            { intervals: [50] }
+        )
         .toBeGreaterThan(0)
 }

@@ -21,7 +21,14 @@ export async function startNoDns(port = 0): Promise<NoDns> {
         count += 1
         socket.send(answerTo(query), from.port, from.address)
     })
-    await new Promise<void>(bound => socket.bind(port, '127.0.0.1', bound))
+    // A port that is taken ends the start with its error
+    await new Promise<void>((bound, refused) => {
+        socket.once('error', refused)
+        socket.bind(port, '127.0.0.1', () => {
+            socket.off('error', refused)
+            bound()
+        })
+    })
     return {
         address: `127.0.0.1:${socket.address().port}`,
         queries: () => count,

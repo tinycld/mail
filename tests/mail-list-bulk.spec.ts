@@ -1,6 +1,14 @@
 // The list with many messages. They come by SMTP, which is the one way to write a message: `mailproto` has no
 // submission and no IMAP yet. So the drafts here are the one of its seed
-import { expect, login, loginAs, navigateToPackage, PHONE, test } from '@tinycld/core/e2e-helpers'
+import {
+    expect,
+    expectTouchSize,
+    login,
+    loginAs,
+    navigateToPackage,
+    PHONE,
+    test,
+} from '@tinycld/core/e2e-helpers'
 import { mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
@@ -65,6 +73,8 @@ test('a thread of 300 messages does not hide the threads below it', async ({
 
     await openMail(page, person)
     await expect(row(page, 'Long talk')).toContainText('300')
+    // The first step reads 3 pages, which are all of the long thread, and one row cannot scroll
+    await button(page, 'Show older mail').click()
     await expect(row(page, 'Older 30.')).toBeVisible()
     await scrollTo(page, 'Older 1.')
 })
@@ -86,7 +96,8 @@ test('a draft is a row of its own', async ({ page }) => {
 })
 
 test.describe('on a phone', () => {
-    test.use({ viewport: PHONE })
+    // With a finger, each button is 44 px high
+    test.use({ viewport: PHONE, hasTouch: true })
 
     test('the drawer opens a folder, and the list reads its pages by scroll', async ({
         page,
@@ -106,6 +117,14 @@ test.describe('on a phone', () => {
         await expect(page.getByTestId('mail-row').first()).toBeVisible()
         // The oldest one is on the second page
         await scrollTo(page, 'Mail 0.')
+        for (const name of ['Open sidebar', 'Unread only', 'Open help']) {
+            await expectTouchSize(button(page, name))
+        }
+        // In the dark theme, the line between two unread rows has its own color
+        await page.emulateMedia({ colorScheme: 'dark' })
+        const first = page.getByTestId('mail-row').first()
+        await expect(first).toHaveCSS('background-color', 'rgb(30, 41, 59)')
+        await expect(first).not.toHaveCSS('border-bottom-color', 'rgb(30, 41, 59)')
 
         await button(page, 'Open sidebar').click()
         await folder(page, 'Personal', 'Archive').click()
