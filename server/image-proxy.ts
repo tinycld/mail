@@ -7,6 +7,7 @@
 // `fetch` of the server refuses each address that is not public, at the connect and at each redirect, so a name that
 // resolves to a private address is refused too. This route adds the ports, the redirect count, the size and the type.
 import { type AdminDb, config, files, kv, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { packageAccessOf } from '@tinycld/core/server/pkgaccess'
 // By the name of the package: the screen imports this file too, and a relative import would make it server code
 import { remoteImageUrls } from '@tinycld/mail/shared/mail-html'
 import { z } from 'zod'
@@ -32,6 +33,10 @@ const DEAD_MS = 30_000
 const imageArgs = z.object({ message: z.string().min(1).max(64) })
 
 rpc.define('mail.imageToken', async (args: { message: string }, ctx) => {
+    // The read rules of `mailproto` do not know the level of a person in Mail
+    if ((await packageAccessOf(ctx.admin.db, ctx.user, 'mail')) === 'none') {
+        throw reject('package_no_access', 'You have no access to Mail.')
+    }
     const { success, data } = imageArgs.safeParse(args)
     // The read rule of `mailproto` says who reads the message
     const message = success
@@ -73,6 +78,7 @@ async function holds(
 ): Promise<boolean> {
     const user = await db.get('users', claim.user, { fields: ['role', 'disabled'] })
     if (user?.disabled !== false) return false
+    if ((await packageAccessOf(db, { id: claim.user }, 'mail')) === 'none') return false
     const message = await db
         .as({ id: claim.user, role: user.role ?? '' })
         .get('mailproto/messages', claim.message, { fields: ['html', 'verdict'] })
