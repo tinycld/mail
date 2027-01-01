@@ -7,7 +7,7 @@ order: 50
 
 ## To open a folder
 
-The sidebar shows each mailbox that you can read: your own (**Personal**) and the shared ones. On a phone, open the sidebar with the button at the top left.
+The sidebar shows each mailbox that you can read: your own (**Personal**), the shared ones, and the personal mailbox of a removed person that was given to you, with the name of that person. On a phone, open the sidebar with the button at the top left.
 
 Press the name of a mailbox to open or close its folders:
 
@@ -30,7 +30,7 @@ Press **Unread only** above the list. Press it again to see all mail.
 
 ## To read older mail
 
-The list shows the newest mail first. Scroll down, or press **Show older mail**. A list reads at most 950 messages.
+The list shows the newest mail first. Scroll down, or press **Show older mail**. A list reads at most 950 messages, and **Drafts** at most 200 drafts. A draft that another member wrote shows their name.
 
 ## Shared mailboxes
 
