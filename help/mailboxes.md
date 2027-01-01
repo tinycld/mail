@@ -7,7 +7,7 @@ order: 20
 
 A shared mailbox is for an address that a team uses together, for example `support@`, `sales@` or `team@`.
 
-To send a copy of each message to each member of a group, use a group address. See [Give a group its own address](help://mail:addresses).
+If your access to Mail is read-only, you can see these lists and change nothing.
 
 ## Find your shared mailboxes
 
@@ -47,6 +47,8 @@ A mailbox must always have an owner. To remove the last owner, first make a diff
 
 An admin or an owner of the workspace leaves a mailbox with **Leave mailbox**. Other people cannot remove their own membership: ask another owner to remove you.
 
+If you are an owner of a mailbox in one way only, you cannot change the row that makes you an owner. A different owner can change it.
+
 ## Addresses
 
 A mailbox can have more than one address. Mail to each address arrives in the same mailbox.
@@ -73,5 +75,3 @@ Open **Settings → My email** to see the addresses of your personal mailbox. Ti
 ## See also
 
 - [Your email addresses](help://mail:addresses)
-- [Custom domains](help://mail:custom-domains)
-- [Folders](help://mail:folders)
