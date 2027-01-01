@@ -8,6 +8,8 @@ export interface Attachment {
     name: string
     type: string
     content: string | Uint8Array
+    /** For an image that the HTML shows as `cid:<contentId>`: the part is inline. */
+    contentId?: string
 }
 
 export interface Mail {
@@ -90,10 +92,11 @@ const textPart = (type: string, text: string): Part => ({
     body: withCrlf(text),
 })
 
-const filePart = ({ name, type, content }: Attachment): Part => ({
+const filePart = ({ name, type, content, contentId }: Attachment): Part => ({
     headers: [
         `Content-Type: ${type}; name="${encodedWord(name)}"`,
-        `Content-Disposition: attachment; filename="${encodedWord(name)}"`,
+        `Content-Disposition: ${contentId ? 'inline' : 'attachment'}; filename="${encodedWord(name)}"`,
+        ...(contentId ? [`Content-ID: <${contentId}>`] : []),
         'Content-Transfer-Encoding: base64',
     ],
     body: (

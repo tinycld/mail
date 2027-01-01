@@ -1,63 +1,43 @@
 ---
 title: Reading threads
-summary: How conversations work and what you can do with them
-tags: [thread, conversation, read, reply]
+summary: How to read a conversation, its pictures and its files
+tags: [thread, conversation, read, attachment, picture]
 order: 40
 ---
 
 ## Opening a thread
 
-Click any row in the list to open the thread. You can also press **Enter** or **o** on a focused row (keyboard navigation with **j** / **k**).
+To open a conversation, press its row in the list. The newest message is first. Each unread message and the newest one are open. A closed message shows its date: press it to open it. Press the top of an open message to close it.
 
-The thread view shows every message in the conversation, ordered oldest to newest. Unread messages are expanded; previously-read messages collapse into a one-line preview that you can click to expand.
+A long conversation shows 25 messages. To see more, press **Show older messages**.
 
-## How threading works
+**Back** returns to the list that you came from.
 
-Threads group messages that are part of the same conversation. Grouping uses RFC 5322 headers:
+## Read and unread
 
-1. **`In-Reply-To`** — if the incoming message references an existing message's ID, it joins that thread.
-2. **`References`** — fallback to the references chain when there's no direct parent.
-3. **Subject match** — last-resort fallback: messages with the same normalized subject (stripping `Re:` / `Fwd:`) within the same inbox.
+An open message becomes read after two seconds with the app in front. In a mailbox where you are a reader, and when you can only read Mail, nothing changes.
 
-Two unrelated emails with the same subject won't merge as long as one of the first two strategies fires. If both fail (e.g. someone manually typed your subject into a fresh email), they may collide — open the thread and use the message header dropdown to split.
+## The text of a message
 
-## Message body rendering
+A message runs no script and sends no form, and it loads no style or font from another site. A link opens outside the app.
 
-HTML bodies are sanitized server-side before they reach your browser:
+Pictures always show. Our server gets them for you, so the sender does not see your address or your browser. See [Privacy and pictures](help://mail:privacy).
 
-- Scripts, iframes, forms, and embedded objects are stripped.
-- Style attributes are preserved for common elements (so corporate templates still look right).
-- External images load through the [private image proxy](help://mail:privacy) by default — senders never see your IP or whether you opened the message.
-- `cid:` references to inline images are rewritten to local file URLs.
+## Files
 
-## Marking and moving
+The files of a message are below its text, with name and size.
 
-The toolbar above an open thread has:
+- To save a file, press **Download**.
+- To look at a picture, press **Preview**. On the web, a PDF has a preview too.
+- To save the full message as it arrived, press **Download original message**.
 
-- **Star** / unstar — adds the thread to your **Starred** folder.
-- **Archive** — moves the thread out of Inbox into All Mail. Reachable from the **All Mail** folder afterward.
-- **Move to** — pick a folder (Inbox / Spam / Trash / Archive).
-- **Labels** — assign / unassign labels. See [Labels](help://mail:labels).
-- **Mark as unread** — flips read state for the thread.
+At most 20 pictures and 10 MB show inside the text of one message. The others are in the list of files.
 
-All of these are per-user — they don't affect what other members of a shared inbox see. On a narrow window some of these buttons fold into a **More** menu at the end of the toolbar.
+## Drafts
 
-## Reply, Reply all, Forward
-
-The bottom of an open thread has **Reply**, **Reply all**, **Forward**. Each opens an [inline reply](help://mail:composing) form pre-filled with the appropriate recipients, subject, and quoted body.
-
-## Attachments
-
-Attachments appear as cards below the message body — name, size, and a download button. PDFs, images, Office documents, and HEIC photos get **thumbnails** generated server-side; other attachments show a category icon.
-
-Click an attachment to download. There's no in-app preview yet; consider saving to Drive first if you want to preview before downloading.
-
-## Moving through a long list
-
-The list shows the newest conversations first. Scroll down, or press **Show older mail**, to see older ones. See [Folders and lists](help://mail:folders).
+A draft opens as text only. You cannot change it here yet.
 
 ## See also
 
-- [Composing](help://mail:composing)
-- [Folders](help://mail:folders)
-- [Privacy and image proxy](help://mail:privacy)
+- [Folders and lists](help://mail:folders)
+- [Privacy and pictures](help://mail:privacy)

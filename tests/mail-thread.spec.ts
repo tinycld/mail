@@ -1,0 +1,356 @@
+// The page of a thread: the body of a hostile mail, its images and files, mark as read, and the way back. The mail comes
+// by SMTP. The far server of the pictures is on 127.0.0.1, and the test server may reach that address only
+import { createServer, type Server as HttpServer, type IncomingMessage } from 'node:http'
+import {
+    expect,
+    loginAs,
+    type NewMember,
+    navigateToPackage,
+    PHONE,
+    test,
+} from '@tinycld/core/e2e-helpers'
+import { withMailbox } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
+import { button, heading, openBox, row, scrollTo } from './mail-page'
+import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
+import { deliver, type Mail } from './smtp'
+
+// By the process, as the DNS server of the specs. Below the ports of that server
+const FAR_PORT = 10_000 + (process.pid % 9_000)
+const FAR = `http://127.0.0.1:${FAR_PORT}`
+
+test.use({
+    serverSettings: {
+        ...E2E_SMTP_SERVER.serverSettings,
+        'fetch.allowCidr': '127.0.0.1/32',
+        'pkg.mail.imageProxyExtraPort': String(FAR_PORT),
+    },
+    serverEnv: E2E_SMTP_SERVER.serverEnv,
+})
+
+const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64'
+)
+
+// One empty page
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`
+
+let far: HttpServer
+const asked: IncomingMessage[] = []
+
+test.beforeAll(async () => {
+    await startDns()
+    far = createServer((request, response) => {
+        asked.push(request)
+        response.writeHead(200, {
+            'Content-Type': request.url?.startsWith('/picture') ? 'image/png' : 'text/plain',
+        })
+        response.end(request.url?.startsWith('/picture') ? PNG : 'far page')
+    })
+    await new Promise<void>(resolve => far.listen(FAR_PORT, '127.0.0.1', resolve))
+})
+
+test.afterAll(async () => {
+    await new Promise(resolve => far.close(resolve))
+    await stopDns()
+})
+
+type Page = Parameters<typeof loginAs>[0]
+type Server = Parameters<typeof withMailbox>[0]
+
+async function send(server: Server, mail: Omit<Mail, 'from'>) {
+    const port = server.listeners['mailproto.smtp']?.port
+    if (port === undefined) throw new Error('the server has no SMTP listener')
+    await deliver(port, { from: 'writer@example.test', ...mail })
+}
+
+async function openMail(page: Page, person: NewMember) {
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail')
+}
+
+async function openThread(page: Page, subject: string) {
+    await row(page, subject).click()
+    await expect(heading(page, subject)).toBeVisible()
+}
+
+const cards = (page: Page) => page.getByRole('article')
+const body = (page: Page) => page.frameLocator('iframe[title="Message text"]')
+const widthOf = (image: ReturnType<ReturnType<typeof body>['getByRole']>) =>
+    image.evaluate((node: HTMLImageElement) => node.naturalWidth)
+
+const HOSTILE = `
+<p>Hostile text</p>
+<script>alert('script'); fetch('${FAR}/outside-script')</script>
+<img src="nothing:" onerror="alert('onerror')">
+<form action="${FAR}/outside-form"><input name="password"><button>Send form</button></form>
+<link rel="stylesheet" href="${FAR}/outside-style">
+<style>@import url(${FAR}/outside-import); @font-face { font-family: x; src: url(${FAR}/outside-font) } p { font-family: x }</style>
+<div style="background: url(${FAR}/outside-background)">Styled</div>
+<a href="javascript:alert('link')">Script link</a>
+<a href="${FAR}/page">Web link</a>
+<img src="${FAR}/picture.png" alt="Remote picture">
+<img src="cid:dot@example.test" alt="Inline picture">
+`
+
+test('a hostile mail does nothing, and its pictures and web link work', async ({
+    page,
+    context,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, {
+        to: person.address,
+        subject: 'Hostile',
+        text: 'Hostile text',
+        html: HOSTILE,
+        attachments: [
+            { name: 'dot.png', type: 'image/png', content: PNG, contentId: 'dot@example.test' },
+        ],
+    })
+    const dialogs: string[] = []
+    page.on('dialog', dialog => {
+        dialogs.push(dialog.message())
+        void dialog.dismiss()
+    })
+    await openMail(page, person)
+    // The policy of the app page, which the frame of the body gets too
+    const policy = (await page.request.get('/')).headers()['content-security-policy']
+    expect(policy).toContain("default-src 'self'")
+    await openThread(page, 'Hostile')
+
+    const text = body(page)
+    await expect(text.getByText('Hostile text')).toBeVisible()
+    await expect(text.getByText('Script link')).toBeVisible()
+    await expect(text.getByRole('link', { name: 'Script link' })).toHaveCount(0)
+    await expect(text.getByRole('textbox')).toHaveCount(0)
+    await expect(text.getByRole('button')).toHaveCount(0)
+    for (const name of ['Remote picture', 'Inline picture']) {
+        await expect.poll(() => widthOf(text.getByRole('img', { name }))).toBe(1)
+    }
+    // An inline picture is in the body, so it is not in the files
+    await expect(button(page, 'Download dot.png')).toHaveCount(0)
+
+    const opened = context.waitForEvent('page')
+    await text.getByRole('link', { name: 'Web link' }).click()
+    const other = await opened
+    await expect(other.getByText('far page')).toBeVisible()
+    expect(await other.evaluate(() => window.opener)).toBeNull()
+    await other.close()
+
+    const paths = asked.map(request => request.url)
+    expect(paths.filter(path => path?.startsWith('/outside'))).toEqual([])
+    // Our server asked for the picture, with nothing of the reader
+    const picture = asked.find(request => request.url === '/picture.png')
+    expect(picture?.headers['user-agent']).toBe('ferrobase')
+    expect(picture?.headers.cookie).toBeUndefined()
+    expect(picture?.headers.referer).toBeUndefined()
+    // And the reader sent no address of the app with the link
+    expect(asked.find(request => request.url === '/page')?.headers.referer).toBeUndefined()
+    expect(dialogs).toEqual([])
+    await expect(heading(page, 'Hostile')).toBeVisible()
+})
+
+test('a picture has a preview, and each file has a download with a safe name', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await send(server, {
+        to: person.address,
+        subject: 'Files',
+        text: 'Two files.',
+        attachments: [
+            { name: 'photo.png', type: 'image/png', content: PNG },
+            { name: 'invoice‮fdp.exe', type: 'application/octet-stream', content: 'data' },
+            { name: 'one.pdf', type: 'application/pdf', content: PDF },
+        ],
+    })
+    await openMail(page, person)
+    await openThread(page, 'Files')
+    // A mail with no HTML shows its text
+    await expect(page.getByText('Two files.')).toBeVisible()
+
+    await expect(page.getByText('invoicefdp.exe')).toBeVisible()
+    await expect(button(page, 'Preview invoicefdp.exe')).toHaveCount(0)
+    const download = page.waitForEvent('download')
+    await button(page, 'Download invoicefdp.exe').click()
+    expect((await download).suggestedFilename()).toBe('invoicefdp.exe')
+
+    await button(page, 'Preview photo.png').click()
+    const preview = page.getByTestId('file-preview-modal')
+    await expect(preview.getByRole('img', { name: 'photo.png' })).toBeVisible()
+    await button(page, 'Close preview').click()
+    await expect(preview).toHaveCount(0)
+
+    await button(page, 'Preview one.pdf').click()
+    const pages = page.getByRole('dialog', { name: 'one.pdf' })
+    await expect(pages.locator('canvas')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(pages).toHaveCount(0)
+
+    const original = page.waitForEvent('download')
+    await button(page, 'Download original message').click()
+    expect((await original).suggestedFilename()).toBe('message.eml')
+})
+
+const threadOfTwo = async (server: Server, to: string) => {
+    const first = `<first-${Date.now()}@example.test>`
+    await send(server, {
+        to,
+        subject: 'Talk',
+        text: 'The first one.',
+        headers: { 'Message-ID': first },
+    })
+    await send(server, {
+        to,
+        subject: 'Re: Talk',
+        text: 'The answer.',
+        headers: { 'In-Reply-To': first, References: first },
+    })
+}
+
+test('an open message is read after two seconds, and a read one comes closed', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await threadOfTwo(server, person.address)
+    await openMail(page, person)
+    await row(page, 'Talk').click()
+
+    // Each unread message is open, the newest one first
+    await expect(cards(page)).toHaveCount(2)
+    await expect(cards(page).first().getByText('The answer.')).toBeVisible()
+    await expect(cards(page).last().getByText('The first one.')).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Unread' })).toHaveCount(0)
+
+    await button(page, 'Back').click()
+    await expect(row(page, 'Talk').getByRole('img', { name: 'Unread' })).toHaveCount(0)
+
+    // Now the last one is open, and the other one opens by a press
+    await row(page, 'Talk').click()
+    await expect(cards(page).first().getByText('The answer.')).toBeVisible()
+    await expect(page.getByText('The first one.')).toHaveCount(0)
+    await page.getByRole('button', { name: /^Show message of / }).click()
+    await expect(cards(page).last().getByText('The first one.')).toBeVisible()
+})
+
+// A connection has 100 subscriptions, and each unread message is open
+test('a thread with more than 100 open messages shows each one', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const first = `<many-${Date.now()}@example.test>`
+    await send(server, {
+        to: person.address,
+        subject: 'Many',
+        text: 'Number 1.',
+        headers: { 'Message-ID': first },
+    })
+    for (let n = 2; n <= 130; n += 1) {
+        await send(server, {
+            to: person.address,
+            subject: 'Re: Many',
+            text: `Number ${n}.`,
+            headers: { 'In-Reply-To': first, References: first },
+        })
+    }
+    await openMail(page, person)
+    await openThread(page, 'Many')
+    for (let pages = 2; pages <= 6; pages += 1) {
+        await button(page, 'Show older messages').click()
+        await expect(cards(page)).toHaveCount(Math.min(pages * 25, 130))
+    }
+    await expect(page.getByText('Number 1.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Number 60.', { exact: true })).toBeVisible()
+    await expect(button(page, 'Show older messages')).toHaveCount(0)
+})
+
+test('a reader does not mark a message as read', async ({ page, newMember, server }) => {
+    const person = await newMember()
+    const suffix = person.id.slice(-6).toLowerCase()
+    const box = `Watch ${suffix}`
+    const mailbox = await makeSharedMailbox(server, box, [{ user: person.id }], 'reader')
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: `watch-${suffix}`, domain: domain.id, mailbox },
+    ])
+    await send(server, { to: `watch-${suffix}@example.test`, subject: 'Only look', text: 'Look.' })
+
+    // The server refuses the write of a reader too, and the row then goes back. So the screen alone does not tell whether
+    // the app tried: the test reads what the page sends
+    const sent: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => sent.push(String(payload)))
+    )
+    page.on('request', request => sent.push(request.postData() ?? ''))
+    const marks = () =>
+        sent.filter(text => text.includes('"update"') && text.includes('mailproto/states'))
+
+    await page.clock.install()
+    await openMail(page, person)
+    await openBox(page, box)
+    await openThread(page, 'Only look')
+    await expect(page.getByText('Look.')).toBeVisible()
+    await page.clock.runFor(10_000)
+    await button(page, 'Back').click()
+    await expect(row(page, 'Only look').getByRole('img', { name: 'Unread' })).toBeVisible()
+    expect(marks()).toEqual([])
+})
+
+test('Back shows the list at the place that it had', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    // Enough rows for more than one page of the list
+    for (let n = 1; n <= 40; n += 1) {
+        await send(server, { to: person.address, subject: `Mail ${n}.`, text: 'Hello.' })
+    }
+    await openMail(page, person)
+    await expect(row(page, 'Mail 40.')).toBeVisible()
+    await scrollTo(page, 'Mail 1.')
+    await openThread(page, 'Mail 1.')
+    await button(page, 'Back').click()
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(row(page, 'Mail 1.')).toBeInViewport()
+})
+
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('a wide mail fits the screen, and Back goes to the list', async ({
+        page,
+        newMember,
+        server,
+    }) => {
+        const person = await withMailbox(server, await newMember())
+        await send(server, {
+            to: person.address,
+            subject: 'Wide',
+            text: 'Wide.',
+            html: `<table width="900"><tr><td>Wide table</td></tr></table>`,
+        })
+        // The link to Mail is in the rail of a wide window
+        await page.setViewportSize({ width: 1280, height: 720 })
+        await openMail(page, person)
+        await page.setViewportSize(PHONE)
+        await openThread(page, 'Wide')
+        await expect(body(page).getByText('Wide table')).toBeVisible()
+        const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+        )
+        expect(overflow).toBe(0)
+        await button(page, 'Back').click()
+        await expect(row(page, 'Wide')).toBeVisible()
+    })
+})
