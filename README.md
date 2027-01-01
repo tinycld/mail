@@ -8,9 +8,43 @@ A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a 
 
 **No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
 
-So the audit log has no entry for the create, rename or delete of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes (`server/audit.ts`).
+So the audit log has no entry for the create or rename of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes, and one entry for the delete of a mailbox (`server/audit.ts`).
 
-The delete of a mailbox with more than about 800 member rows fails, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail, and the mailbox stays). This limit goes with the hook when G217 is done.
+The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook when G217 is done.
+
+## Access level of a person
+
+An owner or an admin sets the level of a person in Mail ("Package access" in `CONVERSION.md` of the app).
+
+- The read rule of `mail/arrivals` refuses the level `none` (`mayReadPackage`).
+- `server/guards.ts` refuses each write of a client in `mailproto` for the levels `readonly` and `none`. A function that writes with full authority for a person, such as `mail.deleteMailbox`, calls `requirePackageWrite` first. A delivery, the reconciler, the hand-over at the removal of a person and the delete job write with full authority, and no guard runs (`server/delivery-hooks.test.ts`).
+- G220: the read rules of `mailproto` are its own. A person with the level `none` still reads the mail of their mailboxes by sync, by HTTP and later by IMAP. To take it away, remove the person from the mailbox.
+- Cost of the guard on a busy development machine, median of 7 client writes, with and without it: 200 messages marked as read 114 and 31 ms, 1,000 marked as read 650 and 160 ms, 200 member rows deleted 200 and 66 ms.
+- One write of a person with more than about 4,000 records fails with the guard (`hook_timeout` at 8,000). No screen sends so many.
+- G229: submission and IMAP of `mailproto` will write with full authority, so `server/guards.ts` does not stop them. The level must be asked there when they come.
+
+| Gap | What is missing | What this package does until then |
+|---|---|---|
+| G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
+
+## Storage
+
+The mail counts for the storage limit of core (`server/storage.ts`, `server/storage.test.ts`). The one source is `used_bytes` of `mailproto/mailboxes`: the sum of the sizes of the raw messages, drafts and sent mail too. Only the hourly recount counts it, and no delivery is refused. Nothing else counts the same bytes.
+
+- A personal mailbox counts for its owner. A shared mailbox counts only for the organization.
+- The mailbox of a removed person keeps that person as its owner, so its bytes stay under that person, also with a new owner.
+- A mailbox in delete keeps its bytes until its row goes, at the end of the delete: a delete of a message row does not change `used_bytes`. A reconcile in the meantime computes it again.
+
+## Delete of a mailbox
+
+One delete of the mailbox row takes all its mail in one transaction, which holds each other write for its whole time. So `mail.deleteMailbox` (`server/delete-mailbox.ts`) hides the mailbox in one short transaction: it removes the member and identity rows, renames each address to `DELETED-<id>-<new id>` and puts a mark in `kv`. A job then deletes the arrivals, the messages and the threads in parts, and the mailbox row last. Only the mark lets the job delete. A daily job puts each delete with a mark in the queue again. The audit log gets one entry, "deleted" with the name.
+
+No mail reaches a mailbox in delete: a recipient is made lower case before it is compared, and the renamed address has capital letters. While the mark is there, no member row and no address can be made for the mailbox, changed, or moved to or from it, and no person can delete one of its addresses ("This mailbox is being deleted."). A delete of the whole domain still takes them.
+
+- The address rows stay to the end: the delete of an address clears `delivered_to` of each message that it took (0.7 s for 5,000 messages; for 49,000 the database refuses the write with `write_too_large`).
+- Until the job ends, a user of mail can read the renamed address rows.
+- The files of the deleted messages stay on disk until the hourly sweep of the server.
+- The native audit of `mailproto` adds one row for each message state that the job deletes. The server keeps them for `audit.keepDays`, and only a superuser reads them.
 
 ## What it does
 
@@ -550,6 +584,36 @@ Mail contributes a `mail` command group to the `tinycld` binary — a Go CLI the
 Folder, label, star, and read changes write the caller's own per-user thread state, so they never affect other members of a shared mailbox.
 
 See [the command line tool](https://tinycld.org/docs/command-line-tool) for setup and authentication, the [full CLI reference](https://tinycld.org/docs/reference/cli-reference) for every flag, and the in-app help topic `help/command-line.md`.
+
+## Measures
+
+Made on 2027-01-01 on one machine (Mac16,7, 14 cores, 48 GiB) that did other work at the same time, so each row has the load average. State A: the planner statistics of a young database. State B: the server started again after the data load, so the statistics agree with the data. The data is filled by SQL (`tests/measure/fill.ts`).
+
+| Measure | Data | Load | State | Result |
+| --- | --- | --- | --- | --- |
+| Open a list of messages (Chromium, press to first rows, CPU x1) | 67,250 messages, inbox of 20,000 | 8-20 | B | first rows 30-55 ms. Next page 23-51 ms. |
+| Threads on page 1 of that list (bar: 20 or more), **FAILED** | the same, with a thread of 300 as the newest | 8-20 | B | 12 threads in a page of 100 states |
+| The same, CPU x4 | the same | 23-145 | B | 90-220 ms |
+| Mark read or archive, 1,000 messages | the same | 25-75 | A | commit 110-305 ms |
+| The same | the same | 18-210 | B | commit 110-1,490 ms; median of each case below 1 s |
+| Search, a word in 33,728 messages, 20 hits | the same | 9-17 | B | 77-85 ms, 69 KB |
+| The answer of a search (bar: 2 MiB at most), **FAILED** | 20 hits with bodies of 1 MiB | 9-17 | B | 21.6 MB: each row has its whole text |
+| 10 live unread counts while 20 mails arrive | the same | 11-16 | B | first answer 0-19 ms; last push 97-110 ms after the last mail; other writes 48 ms at most |
+| Drafts, page of 25 | 201 drafts, 5 of 1 MiB | 11-15 | young | 8-14 ms |
+| The answer of that page (bar: 2 MiB at most), **FAILED** | the same | 11-15 | young | 3.3 MB |
+| One delete of a mailbox row, with no hook (before `mail.deleteMailbox`) | 49,000 messages | 27-50 | B | 18.4 s, and each other write waits that long |
+| The same, with the hooks of core | 20,000 and 49,000 messages | 11-54 | B | refused (`server_error`), and nothing is deleted |
+
+`mail.deleteMailbox` at the Ferrobase pin `3569d9f67`, on 49,000 messages with one address that took all of them (`tests/measure/fill.ts` gives the rows; the measure script is not in the repository). A probe sent one small write at a time, and a mail came in by SMTP each second. State B. The bar is a part below 0.5 s at the 95th percentile and the whole delete below 10 minutes.
+
+| Part | Load | Call | To the end | One part, median / p95 / max | Other write, median / p95 / p99 / max | Mail, median / p95 / max |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 (used) | 36-124 | 6 ms | 295 s | 160 / 350 / 640 ms | 3 / 110 / 210 / 2,700 ms | 100 / 390 / 2,300 ms |
+| 250, **FAILED** | 36-117 | 5 ms | 171 s | 210 / 1,300 / 1,900 ms | 2 / 140 / 700 / 1,500 ms | 130 / 900 / 1,400 ms |
+
+A client that sends many writes and does not wait for the answers waits behind its own writes, up to 60 s in these runs. With a write each 5 ms the server refuses writes with `rate_limited`.
+
+A delete of 1,000 messages adds 1,000 rows of the native audit log (one for each state).
 
 ## Development
 

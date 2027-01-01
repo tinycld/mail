@@ -1,4 +1,5 @@
-import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
+import { useFerrobase } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     confirmTextSchema,
@@ -8,14 +9,13 @@ import {
     zodResolver,
 } from '@tinycld/core/client/ui/form'
 import { Text } from 'react-native'
-import { useMailCollections } from '../hooks/use-mail-collections'
 import type { SharedMailbox } from '../hooks/use-shared-mailboxes'
-import { deleteFailure } from '../lib/refusals'
 import { deleteRefusal } from '../shared/delete-limits'
 
 type ConfirmValues = z.infer<ReturnType<typeof confirmTextSchema>>
 
-const WARNING = 'All mail of this mailbox is deleted for good, for all members.'
+const WARNING =
+    'All mail of this mailbox is deleted for good, for all members. The mailbox goes away at once. The delete of its mail goes on in the background.'
 
 interface DeleteProps {
     mailbox: SharedMailbox
@@ -23,15 +23,12 @@ interface DeleteProps {
 }
 
 export function DeleteMailboxDialog(props: DeleteProps) {
-    const refusal = deleteRefusal({
-        messages: props.mailbox.messageCount,
-        memberRows: props.mailbox.members.length,
-    })
-    if (refusal) return <TooLarge text={refusal} onClose={props.onClose} />
+    const refusal = deleteRefusal({ memberRows: props.mailbox.members.length })
+    if (refusal) return <TooManyMembers text={refusal} onClose={props.onClose} />
     return <ConfirmDelete {...props} />
 }
 
-function TooLarge({ text, onClose }: { text: string; onClose: () => void }) {
+function TooManyMembers({ text, onClose }: { text: string; onClose: () => void }) {
     return (
         <Dialog isOpen onClose={onClose} title="Delete mailbox">
             <Dialog.Body>
@@ -45,28 +42,19 @@ function TooLarge({ text, onClose }: { text: string; onClose: () => void }) {
 }
 
 function useDeleteMailbox({ mailbox, onClose }: DeleteProps) {
-    const { mailboxes } = useMailCollections()
+    const { connection } = useFerrobase()
     const { control, handleSubmit } = useForm<ConfirmValues>({
         resolver: zodResolver(confirmTextSchema(mailbox.name)),
         defaultValues: { confirm: '' },
     })
+    // The server hides the mailbox at once, and a job of the server deletes its mail
     const remove = useMutation({
-        // The counts of the screen can be old: then the database refuses past its limits, and keeps the mailbox
-        mutationFn: async () => {
-            try {
-                await performMutations(function* () {
-                    yield atomic(() => {
-                        mailboxes.delete(mailbox.id)
-                    })
-                })
-            } catch (error) {
-                throw deleteFailure(error)
-            }
-        },
+        mutationFn: ({ confirm }: ConfirmValues) =>
+            connection.call('mail.deleteMailbox', { mailbox: mailbox.id, name: confirm }),
         onSuccess: onClose,
     })
-    const submit = handleSubmit(() => {
-        if (!remove.isPending) remove.mutate()
+    const submit = handleSubmit(values => {
+        if (!remove.isPending) remove.mutate(values)
     })
     return { control, isBusy: remove.isPending, submit: () => void submit() }
 }

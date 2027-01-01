@@ -273,9 +273,8 @@ test('a person names a new identity as the default in one write', async () => {
     )
 })
 
-// Core limits the writes of its own collections and of the collections that a package names. The collections of
-// `mailproto` are of no package, so the level `readonly` of `mail` does not stop these
-test('a person with the level readonly still writes in mailproto', async () => {
+// Each write of each collection: `access-level.test.ts`
+test('a person with the level readonly writes nothing in mailproto', async () => {
     const box = await shared()
     await insert(admin, 'core/org_pkg_access', {
         id: newId(),
@@ -283,26 +282,8 @@ test('a person with the level readonly still writes in mailproto', async () => {
         pkg: 'mail',
         access: 'readonly',
     })
-    const row = await insert(boss, MEMBERS, member(box.id, admin.id, 'reader'))
-    await update(boss, MEMBERS, row.id, { role: 'member' })
-    await remove(boss, MEMBERS, row.id)
-    const added = await insert(boss, ADDRESSES, address('readonly', box.id))
-    await update(boss, ADDRESSES, added.id, { local_part: 'readonly2' })
-
-    const own = (await rows(boss, 'mailproto/profiles')).find(found => found.user === boss.id)
-    const inbox = String(own?.inbox)
-    const first = (await rows(boss, ADDRESSES)).find(found => found.mailbox === inbox)
-    const identity = await insert(boss, 'mailproto/identities', {
-        id: newId(),
-        user: boss.id,
-        address: String(first?.id),
-        mailbox: inbox,
-        display_name: 'Boss',
+    await expect(insert(boss, MEMBERS, member(box.id, admin.id, 'reader'))).rejects.toMatchObject({
+        code: 'rejected',
+        reason: 'package_read_only',
     })
-    await update(boss, 'mailproto/profiles', String(own?.id), {
-        default_identity: identity.id,
-        notify: 'off',
-    })
-    await insert(boss, 'mailproto/folders', { id: newId(), mailbox: box.id, name: 'Later' })
-    await remove(boss, ADDRESSES, added.id)
 })
