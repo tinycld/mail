@@ -8,7 +8,7 @@ import {
     setPackageAccess,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, type Person, withMailbox } from './mail-box'
+import { change, mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, folder, heading, row, rows } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
@@ -159,6 +159,32 @@ test('an action on the open thread goes back to the list', async ({ page, newMem
     await act(page, 'Move to inbox')
     await expect(heading(page, 'Archive')).toBeVisible()
     await expect(row(page, 'File it')).toHaveCount(0)
+})
+
+test('the view Sent offers no Archive, by button or key', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await mail(server, person.address, 'Gone out')
+    await change(server, person, 'Gone out', { folder: 'sent', seen: true })
+    await openMail(page, person)
+    await showFolder(page, 'Sent')
+
+    await box(page, 'Gone out').click()
+    await expect(toolbar(page).getByRole('button', { name: 'Move to trash' })).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Archive' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await page.keyboard.press('j')
+    await page.keyboard.press('e')
+    await row(page, 'Gone out').click()
+    await expect(heading(page, 'Gone out')).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Move to trash' })).toBeVisible()
+    await expect(toolbar(page).getByRole('button', { name: 'Archive' })).toHaveCount(0)
+    await page.keyboard.press('e')
+    // The key does nothing: the next key still acts on this thread
+    await act(page, 'Add star')
+    await expect(toolbar(page).getByRole('button', { name: 'Remove star' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(row(page, 'Gone out')).toBeVisible()
 })
 
 // No screen of the list or of a thread has a field. The matcher of core runs no key of these while one has the focus

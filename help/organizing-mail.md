@@ -18,7 +18,7 @@ Open the conversation. The buttons are below its subject. After a move or **Mark
 
 ## The actions
 
-- **Archive** moves the conversation to **Archive**.
+- **Archive** moves the conversation to **Archive**. **Sent** has no **Archive**, because your sent messages stay there.
 - **Report spam** moves it to **Spam**. In **Spam**, **Not spam** moves it to the inbox.
 - **Move to trash** moves it to **Trash**.
 - **Move to inbox** brings it back from **Archive**, **Trash** or **All Mail**.

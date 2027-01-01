@@ -20,7 +20,8 @@ export interface Chosen {
 
 export function actionsFor(view: ViewFolder, { isAllRead, isAllStarred }: Chosen): ActionId[] {
     const moves: ActionId[] = []
-    if (view !== 'archive') moves.push('archive')
+    // A thread would leave Sent, and a sent message has nothing to archive
+    if (view !== 'archive' && view !== 'sent') moves.push('archive')
     moves.push(view === 'junk' ? 'notJunk' : 'junk')
     if (view !== 'trash') moves.push('trash')
     if (view === 'archive' || view === 'trash' || view === 'all') moves.push('inbox')
