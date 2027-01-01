@@ -40,14 +40,21 @@ describe('wantsPage', () => {
 describe('isListFull', () => {
     const refused = (code: 'too_many_subscriptions' | 'not_ready') => ({
         error: { cause: new FerrobaseError(code, code) },
+        failureReason: null,
         sources: [],
     })
-    const fine = { error: null, sources: [] }
+    const fine = { error: null, failureReason: null, sources: [] }
 
     test('a refused subscription of the list, or of a list that it reads', () => {
         expect(isListFull(refused('too_many_subscriptions'))).toBe(true)
-        const below = { error: null, sources: [fine, refused('too_many_subscriptions')] }
+        const below = { ...fine, sources: [fine, refused('too_many_subscriptions')] }
         expect(isListFull(below)).toBe(true)
+    })
+
+    // The shape of a real client when the server ends a live subscription: `tests/mail-list-full.spec.ts`
+    test('a subscription that the server ended after its rows', () => {
+        const ended = { ...fine, failureReason: refused('too_many_subscriptions').error }
+        expect(isListFull({ ...fine, sources: [ended] })).toBe(true)
     })
 
     test('no error, and another error, are not the end of a list', () => {

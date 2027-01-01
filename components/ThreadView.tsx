@@ -6,6 +6,7 @@ import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useMessages } from '../hooks/use-messages'
 import { useOpenCards } from '../hooks/use-open-cards'
 import { useThread } from '../hooks/use-thread'
+import { ListFullNotice } from './ListFullNotice'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 
@@ -34,6 +35,13 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
         thread.rows.map(row => row.message),
         thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message)
     )
+    const withSubject = {
+        ...messages,
+        retry: () => {
+            messages.retry()
+            thread.retrySubject()
+        },
+    }
     if (thread.isError) {
         return (
             <EmptyState
@@ -50,12 +58,13 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
             row={row}
             isOpen={open.isOpen(row.id)}
             onToggle={isOpen => open.set(row.id, isOpen)}
-            messages={messages}
+            messages={withSubject}
             canMarkRead={canMarkRead}
         />
     ))
     return (
         <ScrollView className="flex-1">
+            <ListFullNotice isVisible={thread.pages.isStopped} onReload={thread.rebuild} />
             {cards}
             <Older pages={thread.pages} />
         </ScrollView>
@@ -63,13 +72,6 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
 }
 
 function Older({ pages }: { pages: ReturnType<typeof useThread>['pages'] }) {
-    if (pages.isStopped) {
-        return (
-            <Text className="p-3 text-center text-sm text-muted-foreground">
-                Older messages are not shown
-            </Text>
-        )
-    }
     if (!pages.hasMore) return null
     return (
         <View className="items-center py-3">

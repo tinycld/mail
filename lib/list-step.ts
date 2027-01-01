@@ -22,7 +22,10 @@ export interface Loaded {
 
 /** The part of the health of a live query that tells why a page did not come. */
 interface Health {
+    /** A first load or a next page that the server refused. */
     error: { cause?: unknown } | null
+    /** A subscription that the server ended after its first rows, such as at a new connect. */
+    failureReason: { cause?: unknown } | null
     sources: readonly Health[]
 }
 
@@ -32,8 +35,11 @@ interface Health {
  */
 export function isListFull(health: Health | undefined): boolean {
     if (!health) return false
-    const cause = health.error?.cause
-    if (cause instanceof FerrobaseError && cause.code === 'too_many_subscriptions') return true
+    const isRefusal = ({ cause }: { cause?: unknown }) =>
+        cause instanceof FerrobaseError && cause.code === 'too_many_subscriptions'
+    if ([health.error, health.failureReason].some(problem => problem && isRefusal(problem))) {
+        return true
+    }
     return health.sources.some(isListFull)
 }
 

@@ -6,6 +6,7 @@ import { scopeOf } from '../lib/list-scope'
 import { STATES_PAGE } from '../lib/list-step'
 import { reloadList } from '../lib/reload-lists'
 import type { ThreadListView } from '../lib/thread-view'
+import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
@@ -20,6 +21,7 @@ export function useThreadList(view: ThreadListView) {
     const { list } = useMailboxes()
     const scope = scopeOf(view, list)
     const isStarredOnly = view.folder === 'starred'
+    const { build, rebuild } = useListBuild()
 
     const query = useLiveInfiniteQuery(
         q => {
@@ -64,6 +66,7 @@ export function useThreadList(view: ThreadListView) {
                 scope.except.flat().join(' '),
                 isStarredOnly,
                 view.isUnreadOnly,
+                build,
             ],
             pageSize: STATES_PAGE,
         }
@@ -89,6 +92,7 @@ export function useThreadList(view: ThreadListView) {
         isLoadingMore: pages.isLoadingMore,
         isNextFailed: pages.isNextFailed,
         loadMore,
+        rebuild,
         isReady: query.isReady,
         isError: query.isLoadingError || query.isCrashed,
         retry: () => {

@@ -63,7 +63,8 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
             pages.isNextFailed ||
             (isShort && pages.isStopped),
         retry: () => {
-            if (pages.isNextFailed || pages.isStopped) return pages.fetch()
+            // A first load that the server refused has no next page: the list is read again
+            if (query.isReady && (pages.isNextFailed || pages.isStopped)) return pages.fetch()
             reloadList([messages], query.collection).catch(error =>
                 logFailure('mail.messages', error)
             )

@@ -7,6 +7,7 @@ import { authorOf } from '../lib/draft-author'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { DRAFTS_PAGE } from '../lib/list-step'
 import { reloadList } from '../lib/reload-lists'
+import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 import { usePageStep } from './use-page-step'
@@ -20,6 +21,7 @@ export function useDrafts(mailboxes: string[]) {
     const { messages } = useMailCollections()
     const users = useUsers()
     const ids = mailboxes.length === 0 ? [''] : mailboxes.slice(0, MOST_IN_LIST)
+    const { build, rebuild } = useListBuild()
     const query = useLiveInfiniteQuery(
         q =>
             q
@@ -44,7 +46,7 @@ export function useDrafts(mailboxes: string[]) {
                             .findOne()
                     ),
                 })),
-        { queryKey: ['mail-drafts', ids.join(' ')], pageSize: DRAFTS_PAGE }
+        { queryKey: ['mail-drafts', ids.join(' '), build], pageSize: DRAFTS_PAGE }
     )
     const pages = useListPages(query)
     const loadMore = usePageStep({
@@ -60,6 +62,7 @@ export function useDrafts(mailboxes: string[]) {
         isLoadingMore: pages.isLoadingMore,
         isNextFailed: pages.isNextFailed,
         loadMore,
+        rebuild,
         isReady: query.isReady,
         isError: query.isLoadingError || query.isCrashed,
         retry: () => {
