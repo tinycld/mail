@@ -8,6 +8,7 @@ import {
     startArrival,
     writeArrival,
 } from './arrival'
+import { openWindow } from './notify'
 
 registries.provide('mailproto.delivered', input => startArrival(jobs, input))
 
@@ -17,7 +18,7 @@ const arrivalSchema = z.object({ message: z.string() })
 // More tries than the default: a mail whose job fails for good has no rule, no AI label and no notification
 jobs.define<{ message: string }>(
     ARRIVAL_JOB,
-    ({ payload, db }) => writeArrival(db, arrivalSchema.parse(payload).message),
+    ({ payload, db }) => writeArrival(db, arrivalSchema.parse(payload).message, openWindow),
     // A burst of mail cannot then take all places of the jobs of all packages. A small server has only 4 places
     { attempts: 10, concurrency: 2 }
 )
