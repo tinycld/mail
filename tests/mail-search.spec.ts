@@ -273,7 +273,9 @@ test('shows the newest 10 hits, and more of them on request', async ({
     await openPanel(page)
     await choose(page, 'Search in', 'Inbox')
     await runPanel(page)
-    await expect(note).toBeVisible()
+    await expect(
+        page.getByText('These are the newest 10 messages. Older mail can match.')
+    ).toBeVisible()
     await expect(rows(page)).toHaveCount(10)
     await button(page, 'Show more hits').click()
     await expect(rows(page)).toHaveCount(11)

@@ -1,113 +1,77 @@
 // The mail of filters with no word. No search index reads such a request, so live queries do. With a folder, or for
 // the starred mail, the state rows drive the list: they have the folder and the star. Else the messages drive it.
-import { eq, gte, inArray, lte } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { filterScope } from '../lib/filter-scope'
 import { reloadList } from '../lib/reload-lists'
+import { messagesRequest, statesRequest } from '../shared/filter-request'
 import type { FilterPlan } from '../shared/search-form'
+import { useHealthFailure } from './use-health-failure'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 
-// A list of no id still names one, so that the query reads no row
-const some = (ids: string[]) => (ids.length > 0 ? ids : [''])
-
-/** The newest `limit` state rows of the folder of the plan. Null query for a plan with no folder. */
-function useDrivingStates(plan: FilterPlan | null, limit: number) {
-    const { states } = useMailCollections()
-    const { list, isReady: areBoxesReady } = useMailboxes()
-    const boxes = list.filter(box => !plan?.where.mailbox || box.id === plan.where.mailbox)
-    const folder = plan?.folder
-    const isStarred = folder === 'starred'
-    const scope = some(
-        boxes.flatMap(box => {
-            if (isStarred) return [box.id]
-            const id = folder ? box.folders[folder] : undefined
-            return id ? [id] : []
-        })
-    ).toSorted()
-    const { after, before } = plan?.where ?? {}
-
-    const query = useLiveQuery({
-        queryKey: ['mail-filter-states', folder ?? '', scope.join(' '), after, before, limit],
-        query: q => {
-            if (!folder || !areBoxesReady) return null
-            let found = q
-                .from({ state: states })
-                .where(({ state }) => inArray(isStarred ? state.mailbox : state.folder, scope))
-            if (isStarred) found = found.where(({ state }) => eq(state.flagged, true))
-            if (after !== undefined) {
-                found = found.where(({ state }) => gte(state.received_at, after))
-            }
-            if (before !== undefined) {
-                found = found.where(({ state }) => lte(state.received_at, before))
-            }
-            return found
-                .orderBy(({ state }) => state.received_at, 'desc')
-                .orderBy(({ state }) => state.id, 'desc')
-                .limit(limit)
-        },
-    })
-    return { query, source: states }
-}
-
 /** The mail of a plan, newest first, and whether the list has as many rows as its limit. Nothing for no plan. */
 export function useFilterHits(plan: FilterPlan | null, limit: number) {
-    const { messages } = useMailCollections()
+    const { states, messages } = useMailCollections()
     const { list, isReady: areBoxesReady } = useMailboxes()
-    const driver = useDrivingStates(plan, limit)
-    const isByState = Boolean(plan?.folder)
-    const ids = some((driver.query.data ?? []).map(state => state.message)).toSorted()
-    const boxes = some(
-        plan?.where.mailbox ? [plan.where.mailbox] : list.map(box => box.id)
-    ).toSorted()
-    const { after, before, hasFiles } = plan?.where ?? {}
+    const where = plan?.where ?? {}
+    const folder = plan?.folder ?? ''
+    const isByState = folder !== ''
+    const isStarred = folder === 'starred'
+    const found = filterScope(list, folder, where.mailbox)
+    const scope = isStarred ? found.mailboxes : found.folders
 
+    const driver = useLiveQuery({
+        queryKey: ['mail-filter-states', folder, scope.join(' '), where.after, where.before, limit],
+        query: q =>
+            isByState && areBoxesReady
+                ? statesRequest(q, states, { scope, isStarred, where, limit })
+                : null,
+    })
+    const ids = isByState ? (driver.data ?? []).map(state => state.message).toSorted() : null
     const query = useLiveQuery({
         queryKey: [
             'mail-filter-messages',
-            isByState ? ids.join(' ') : boxes.join(' '),
+            (ids ?? found.mailboxes).join(' '),
             isByState,
-            hasFiles,
-            after,
-            before,
+            where.hasFiles,
+            where.after,
+            where.before,
             limit,
         ],
-        query: q => {
-            if (!plan || !areBoxesReady) return null
-            const from = q.from({ message: messages })
-            let found = isByState
-                ? from.where(({ message }) => inArray(message.id, ids))
-                : from.where(({ message }) => inArray(message.mailbox, boxes))
-            // With state rows as the driver, this reads only their window: a state has no attachment flag
-            if (hasFiles) found = found.where(({ message }) => eq(message.has_attachments, true))
-            if (!isByState && after !== undefined) {
-                found = found.where(({ message }) => gte(message.received_at, after))
-            }
-            if (!isByState && before !== undefined) {
-                found = found.where(({ message }) => lte(message.received_at, before))
-            }
-            const ordered = found
-                .orderBy(({ message }) => message.received_at, 'desc')
-                .orderBy(({ message }) => message.id, 'desc')
-            return isByState ? ordered : ordered.limit(limit)
-        },
+        query: q =>
+            plan && areBoxesReady
+                ? messagesRequest(q, messages, {
+                      // A list of no id still names one, so that the query reads no row
+                      ids: ids && ids.length === 0 ? [''] : ids,
+                      mailboxes: found.mailboxes,
+                      where,
+                      limit,
+                  })
+                : null,
     })
 
-    const window = isByState ? driver.query.data : query.data
+    const driverFailure = useHealthFailure(driver.collection)
+    const queryFailure = useHealthFailure(query.collection)
     const isError =
-        query.isLoadingError ||
-        query.isCrashed ||
-        driver.query.isLoadingError ||
-        driver.query.isCrashed
+        query.isLoadingError || query.isCrashed || driver.isLoadingError || driver.isCrashed
+    const failure = driverFailure ?? queryFailure ?? (isError ? 'unknown' : null)
+    const window = isByState ? driver.data : query.data
     return {
         hits: plan ? (query.data ?? []) : [],
         isFull: Boolean(plan) && (window?.length ?? 0) >= limit,
-        isReady: !plan || (query.isReady && (!isByState || driver.query.isReady)),
-        isError: Boolean(plan) && isError,
+        isReady: !plan || (query.isReady && (!isByState || driver.isReady)),
+        failure: plan ? failure : null,
+        isCut: Boolean(plan) && found.isCut,
         retry: () => {
-            reloadList([messages, driver.source], query.collection).catch(error =>
-                logFailure('mail.search', error)
-            )
+            const reload = async () => {
+                // A subscription that the server ended stays ended until its last reader goes: `reload` alone keeps it
+                await driver.collection?.cleanup()
+                await query.collection?.cleanup()
+                await reloadList([states], driver.collection)
+                await reloadList([messages], query.collection)
+            }
+            reload().catch(error => logFailure('mail.search', error))
         },
     }
 }

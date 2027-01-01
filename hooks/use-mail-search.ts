@@ -3,7 +3,9 @@
 import { inArray } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useRef, useState } from 'react'
+import { MOST_IN_LIST } from '../lib/list-scope'
 import {
+    folderLabel,
     HITS_PAGE,
     inFolder,
     joinParts,
@@ -19,15 +21,6 @@ import { useFilterHits } from './use-filter-hits'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 import { useSearchSources } from './use-search-sources'
-
-const FOLDER_NAMES: Record<SpecialFolder, string> = {
-    inbox: '',
-    sent: 'Sent',
-    drafts: 'Drafts',
-    archive: 'Archive',
-    junk: 'Spam',
-    trash: 'Trash',
-}
 
 /** Why a search sends nothing. */
 function hintOf(form: SearchForm) {
@@ -74,7 +67,7 @@ function useHits() {
     )
     const joined = filter ? listed : searched
     const states = useHitStates(joined.hits.map(hit => hit.id))
-    const { list } = useMailboxes()
+    const { list, folderOf } = useMailboxes()
     const specialOf = new Map(
         list.flatMap(box =>
             Object.entries(box.folders).map(([kind, id]) => [id, kind as SpecialFolder] as const)
@@ -83,7 +76,6 @@ function useHits() {
     const labels = new Map(list.map(box => [box.id, box.label]))
     const rows = inFolder(joined.hits, form.folder, states.byMessage, specialOf).map(hit => {
         const state = states.byMessage.get(hit.id)
-        const special = state ? specialOf.get(state.folder) : undefined
         const isOwnText = hit.direction !== 'in'
         return {
             id: hit.id,
@@ -99,7 +91,7 @@ function useHits() {
             isStarred: state?.flagged ?? false,
             hasAttachments: hit.has_attachments,
             mailbox: list.length > 1 ? (labels.get(hit.mailbox) ?? null) : null,
-            folder: (special && FOLDER_NAMES[special]) || null,
+            folder: folderLabel(state ? folderOf.get(state.folder) : undefined),
         }
     })
     const failure = found.find(each => each.failure)?.failure
@@ -117,7 +109,8 @@ function useHits() {
         isNarrowed: isWindowNarrowed,
         isListed: Boolean(filter),
         isReady: found.every(each => each.isReady) && listed.isReady && states.isReady,
-        failure: failure ?? (states.isError || listed.isError ? 'unknown' : null),
+        failure: failure ?? listed.failure ?? (states.isError ? 'unknown' : null),
+        isCut: listed.isCut,
         retry: () => {
             setAttempt(now => now + 1)
             if (filter) listed.retry()
@@ -132,23 +125,28 @@ export function useMailSearch() {
     const hits = useHits()
     // The rows of before stay until the new ones are all in: for a new mail that matches, and for more hits
     const shown = useRef<{ form: SearchForm; rows: SearchHit[]; note: string | null } | null>(null)
+    const canShowMore = hits.isFull && hits.pages < MOST_PAGES
     const note = searchNote({
         count: hits.rows.length,
         limit: hits.limit,
         isFull: hits.isFull,
         isNarrowed: hits.isNarrowed,
         labels: hits.sent.map(part => part.label),
+        isLast: !canShowMore,
+        isListed: hits.isListed,
     })
-    const isReady = hits.isReady && !hits.failure
-    if (isReady) shown.current = { form: hits.form, rows: hits.rows, note }
+    // A search that ended takes its rows with it: the person can have lost the mail
+    if (hits.failure) shown.current = null
+    else if (hits.isReady) shown.current = { form: hits.form, rows: hits.rows, note }
     const held = shown.current?.form === hits.form ? shown.current : null
-    const canShowMore = hits.isFull && hits.pages < MOST_PAGES
     return {
+        // The same words as the list of threads
+        cut: hits.isCut ? `This list has only ${MOST_IN_LIST} of your mailboxes.` : null,
         hint: hits.sent.length === 0 && !hits.isListed ? hintOf(hits.form) : null,
         errorText: hits.failure ? searchFailure(hits.failure) : null,
         retry: hits.retry,
         rows: held?.rows ?? [],
-        note: held?.note && hits.isFull && !canShowMore ? `${held.note} Add a word.` : held?.note,
+        note: held?.note,
         isLoading: !held && !hits.failure,
         isFull: hits.isFull,
         canShowMore,

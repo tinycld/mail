@@ -3,8 +3,10 @@ import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ScrollView, Text, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
+import { useLinkedMessage } from '../hooks/use-linked-message'
 import { useMessages } from '../hooks/use-messages'
 import { useOpenCards } from '../hooks/use-open-cards'
+import { useScrollToCard } from '../hooks/use-scroll-to-card'
 import { useThread } from '../hooks/use-thread'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
@@ -37,6 +39,8 @@ interface MessagesProps {
 
 function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     const open = useOpenCards(thread.rows, message)
+    useLinkedMessage(thread, id, message)
+    const { scroll, content, card, show, stop } = useScrollToCard(Boolean(message))
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),
@@ -53,19 +57,33 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     if (!thread.isReady) return <PageLoading />
     if (thread.rows.length === 0) return <EmptyState message="This message is not here." />
     const cards = thread.rows.map(row => (
-        <MessageCard
+        <View
             key={row.id}
-            row={row}
-            isOpen={open.isOpen(row.id)}
-            onToggle={isOpen => open.set(row.id, isOpen)}
-            messages={messages}
-            canMarkRead={canMarkRead}
-        />
+            ref={row.message === message ? card : undefined}
+            onLayout={row.message === message ? show : undefined}
+        >
+            <MessageCard
+                row={row}
+                isOpen={open.isOpen(row.id)}
+                onToggle={isOpen => open.set(row.id, isOpen)}
+                messages={messages}
+                canMarkRead={canMarkRead}
+            />
+        </View>
     ))
     return (
-        <ScrollView className="flex-1">
-            {cards}
-            <Older pages={thread.pages} />
+        <ScrollView
+            ref={scroll}
+            className="flex-1"
+            onContentSizeChange={show}
+            onScrollBeginDrag={stop}
+            onTouchStart={stop}
+            {...{ onWheel: stop }}
+        >
+            <View ref={content}>
+                {cards}
+                <Older pages={thread.pages} />
+            </View>
         </ScrollView>
     )
 }

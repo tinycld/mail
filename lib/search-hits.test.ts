@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { EMPTY_SEARCH } from '../shared/search-form'
 import {
+    folderLabel,
     inFolder,
     joinParts,
     paramsOfSearch,
@@ -114,6 +115,27 @@ describe('searchNote', () => {
         expect(searchNote({ ...note, count: 1, isNarrowed: true, labels: ['From', 'Body'] })).toBe(
             '1 in the newest 10 hits of From and of Body. Older mail can match.'
         )
+    })
+
+    test('a search that shows no more hits asks for a word', () => {
+        expect(searchNote({ ...note, limit: 50, isLast: true })).toBe(
+            'These are the newest 50 hits. Older mail can match. Add a word.'
+        )
+    })
+
+    test('a list with no word asks for a date, which finds older mail', () => {
+        expect(searchNote({ ...note, limit: 50, isLast: true, isListed: true })).toBe(
+            'These are the newest 50 messages. Older mail can match. Set a date to find older mail.'
+        )
+    })
+})
+
+describe('folderLabel', () => {
+    test('names each folder but the inbox', () => {
+        expect(folderLabel({ special: 'junk', name: 'Junk' })).toBe('Spam')
+        expect(folderLabel({ special: 'inbox', name: 'INBOX' })).toBeNull()
+        expect(folderLabel({ special: null, name: 'Receipts' })).toBe('Receipts')
+        expect(folderLabel(undefined)).toBeNull()
     })
 })
 

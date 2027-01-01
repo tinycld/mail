@@ -67,17 +67,38 @@ interface Searched {
     isNarrowed: boolean
     /** The inputs of the parts that the server searched. */
     labels: string[]
+    /** No button shows more. */
+    isLast?: boolean
+    /** A list of filters with no word. */
+    isListed?: boolean
 }
 
 /** What the person must know about a result that is a window, or null for one that has every match. */
-export function searchNote({ count, limit, isFull, isNarrowed, labels }: Searched) {
+export function searchNote(searched: Searched) {
+    const { count, limit, isFull, isNarrowed, labels, isLast, isListed } = searched
     if (!isFull) return null
-    const window = `the newest ${limit} hits`
+    const window = `the newest ${limit} ${isListed ? 'messages' : 'hits'}`
     const of = labels.length > 1 ? ` of ${labels.join(' and of ')}` : ''
-    const older = 'Older mail can match.'
+    const way = isListed ? ' Set a date to find older mail.' : ' Add a word.'
+    const older = `Older mail can match.${isLast ? way : ''}`
     if (count === 0) return `No match in ${window}${of}. ${older}`
     if (isNarrowed) return `${count} in ${window}${of}. ${older}`
     return `These are ${window}. ${older}`
+}
+
+/** What the row of a hit says of its folder. Nothing for the inbox. */
+export function folderLabel(folder: { special?: SpecialFolder | null; name: string } | undefined) {
+    if (!folder) return null
+    return folder.special ? FOLDER_NAMES[folder.special] : folder.name
+}
+
+const FOLDER_NAMES: Record<SpecialFolder, string | null> = {
+    inbox: null,
+    sent: 'Sent',
+    drafts: 'Drafts',
+    archive: 'Archive',
+    junk: 'Spam',
+    trash: 'Trash',
 }
 
 interface Snipped {
@@ -106,6 +127,8 @@ export function snippetOf({ snippet, _snippets }: Snipped): SnippetPiece[] {
 export interface Search {
     form: SearchForm
     pages: number
+    /** The address has the search of another person, which the hook takes out of it. */
+    isOfAnother?: boolean
 }
 
 const oneOf = <T extends string>(values: readonly T[], value: string | undefined, other: T) =>

@@ -1,7 +1,7 @@
 // What a search of `mailproto/messages` gives to each person, with the request that the screen makes: the rows, their
 // snippets and no count. The screen hides nothing of this; only the rules of the server do.
-import { ferrobaseCollection, ferrobaseSearch, newId } from '@ferrobase/client'
-import { createCollection, createLiveQueryCollection, eq, inArray } from '@tanstack/db'
+import { newId } from '@ferrobase/client'
+import { createCollection, createLiveQueryCollection } from '@tanstack/db'
 import {
     insert,
     remove,
@@ -13,7 +13,9 @@ import {
     untilPasses,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import mailproto from '../shared/mailproto'
+import { messagesOf, messagesRequest, statesOf, statesRequest } from '../shared/filter-request'
+import { EMPTY_SEARCH, searchPlan } from '../shared/search-form'
+import { searchRequest } from '../shared/search-request'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 import { deliver } from '../tests/smtp'
 
@@ -73,22 +75,10 @@ afterAll(async () => {
 })
 
 /** A live search of one person, as the screen makes it. */
-async function searchOf(person: SignedInClient) {
-    const found = createCollection(
-        ferrobaseSearch({
-            connection: person.connection,
-            package: 'mailproto',
-            collection: mailproto.messages,
-            text: WORD,
-            prefix: true,
-            orderBy: [
-                { field: 'received_at', direction: 'desc' },
-                { field: 'id', direction: 'desc' },
-            ],
-            limit: 10,
-            snippets: [{ field: 'body_text', tokens: 16 }],
-        })
-    )
+async function searchOf(person: SignedInClient, word = WORD) {
+    const [part] = searchPlan({ ...EMPTY_SEARCH, q: word })
+    if (!part) throw new Error('the word gives no search')
+    const found = createCollection(searchRequest(person.connection, part, 10))
     open.push(found)
     await found.preload()
     return found
@@ -139,14 +129,23 @@ async function ownerOfMail() {
     const box = newId()
     const local = box.toLowerCase()
     await insert(owner, 'mailproto/mailboxes', { id: box, kind: 'shared', name: local })
+    const member = newId()
     await insert(owner, 'mailproto/members', {
-        id: newId(),
+        id: member,
         mailbox: box,
         user: person.id,
         role: 'member',
     })
-    await insert(owner, 'mailproto/addresses', {
+    // Only a member writes the member rows of a mailbox, and deletes it
+    await insert(owner, 'mailproto/members', {
         id: newId(),
+        mailbox: box,
+        user: keeper.id,
+        role: 'owner',
+    })
+    const address = newId()
+    await insert(owner, 'mailproto/addresses', {
+        id: address,
         local_part: local,
         domain: String(domain?.id),
         mailbox: box,
@@ -158,32 +157,21 @@ async function ownerOfMail() {
         text: 'A text.',
         attachments: [{ name: 'numbers.txt', type: 'text/plain', content: 'data' }],
     })
-    return { person, box }
+    const folders = await rows(person, 'mailproto/folders')
+    const inbox = folders.find(folder => folder.mailbox === box && folder.special === 'inbox')
+    return { person, box, name: local, member, address, inbox: String(inbox?.id) }
 }
 
 /** The lists that the screen reads for filters with no word, with no scope of the device: only the rules hold. */
-async function listedBy(person: SignedInClient, boxes: string[]) {
-    const source = { connection: person.connection, package: 'mailproto' }
-    const messages = createCollection(
-        ferrobaseCollection({ ...source, collection: mailproto.messages })
-    )
-    const states = createCollection(
-        ferrobaseCollection({ ...source, collection: mailproto.states })
-    )
+async function listedBy(person: SignedInClient, boxes: string[], inboxes: string[]) {
+    const messages = messagesOf(person.connection)
+    const states = statesOf(person.connection)
+    const request = { mailboxes: boxes, where: { hasFiles: true }, limit: 10 }
     const withFiles = createLiveQueryCollection(q =>
-        q
-            .from({ message: messages })
-            .where(({ message }) => inArray(message.mailbox, boxes))
-            .where(({ message }) => eq(message.has_attachments, true))
-            .orderBy(({ message }) => message.received_at, 'desc')
-            .limit(10)
+        messagesRequest(q, messages, { ...request, ids: null })
     )
     const inFolders = createLiveQueryCollection(q =>
-        q
-            .from({ state: states })
-            .where(({ state }) => inArray(state.mailbox, boxes))
-            .orderBy(({ state }) => state.received_at, 'desc')
-            .limit(10)
+        statesRequest(q, states, { scope: inboxes, isStarred: false, where: {}, limit: 10 })
     )
     open.push(withFiles, inFolders, messages, states)
     await Promise.all([withFiles.preload(), inFolders.preload()])
@@ -197,14 +185,61 @@ test('with a filter and no word, a person gets only own mail', async () => {
     const first = await ownerOfMail()
     const second = await ownerOfMail()
     const both = [first.box, second.box]
+    const inboxes = [first.inbox, second.inbox]
 
     for (const { person, box } of [first, second]) {
         await untilPasses(async () => {
-            expect(await listedBy(person, both)).toEqual({ messages: [box], states: [box] })
+            expect(await listedBy(person, both, inboxes)).toEqual({
+                messages: [box],
+                states: [box],
+            })
         })
     }
     const outsider = await clients.signIn('member')
-    expect(await listedBy(outsider, both)).toEqual({ messages: [], states: [] })
+    expect(await listedBy(outsider, both, inboxes)).toEqual({ messages: [], states: [] })
+})
+
+test('a mailbox that goes to another person gives the former reader no hit', async () => {
+    const first = await ownerOfMail()
+    await untilPasses(async () => {
+        expect((await searchOf(first.person, 'file')).toArray).toHaveLength(1)
+    })
+    const next = await clients.signIn('member')
+    await insert(owner, 'mailproto/members', {
+        id: newId(),
+        mailbox: first.box,
+        user: next.id,
+        role: 'member',
+    })
+
+    await remove(keeper, 'mailproto/members', first.member)
+
+    expect((await searchOf(first.person, 'file')).toArray).toEqual([])
+    expect((await searchOf(next, 'file')).toArray).toHaveLength(1)
+})
+
+test('a mailbox in delete gives a former reader no hit', async () => {
+    const found = await ownerOfMail()
+    await untilPasses(async () => {
+        expect((await searchOf(found.person, 'file')).toArray).toHaveLength(1)
+    })
+
+    await keeper.connection.call('mail.deleteMailbox', { mailbox: found.box, name: found.name })
+
+    expect((await searchOf(found.person, 'file')).toArray).toEqual([])
+})
+
+// An address that closes takes no access: a member still reads the mail. A former reader gets nothing by it
+test('a closed address gives a former reader no hit', async () => {
+    const found = await ownerOfMail()
+    await untilPasses(async () => {
+        expect((await searchOf(found.person, 'file')).toArray).toHaveLength(1)
+    })
+
+    await remove(keeper, 'mailproto/members', found.member)
+    await remove(owner, 'mailproto/addresses', found.address)
+
+    expect((await searchOf(found.person, 'file')).toArray).toEqual([])
 })
 
 // G220, G229: the read rules of `mailproto` do not ask the level of a person. This test turns red when they do

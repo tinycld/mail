@@ -24,7 +24,7 @@ const ALL_HERE: ListState = {
 export function SearchResults() {
     const search = useMailSearch()
     if (search.hint) return <EmptyState message={search.hint} />
-    if (search.errorText && search.rows.length === 0) {
+    if (search.errorText) {
         return (
             <EmptyState
                 message={search.errorText}
@@ -35,7 +35,7 @@ export function SearchResults() {
     if (search.isLoading) return <PageLoading />
     return (
         <View className="min-h-0 flex-1">
-            <Line text={search.errorText} />
+            <Line text={search.cut} />
             <Window search={search} />
             <Hits rows={search.rows} isFull={search.isFull} />
         </View>
