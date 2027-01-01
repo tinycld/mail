@@ -234,7 +234,8 @@ jobs.define<{ mailbox: string }>(
             throw error
         }
     },
-    // One delete at a time: the parts of two would leave no gap for the other writes
+    // One part at a time, of all deletes: a write transaction is not longer with two deletes than with one. Their runs
+    // take turns in the pauses, so the writer has less time between the parts
     { attempts: ATTEMPTS, concurrency: 1 }
 )
 
