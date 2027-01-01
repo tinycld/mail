@@ -1,0 +1,165 @@
+// The drafts that only specs need. `mailproto` is the store: only the server writes a message, so a seed writes the rows,
+// with the shapes that its reconciler and its seed give them. The drafts are here only until the screen to write a mail
+// is there: the PR of that screen makes these drafts through the UI
+import { defineSeed, type SeedContext } from '@ferrobase/client/seed'
+import { DRAFTERS, numbered, SEEDED_PASSWORD, type SeededPerson, SHARED } from './shared/seeded'
+
+const FOLDERS = [
+    { special: 'inbox', name: 'Inbox' },
+    { special: 'sent', name: 'Sent' },
+    { special: 'drafts', name: 'Drafts' },
+    { special: 'archive', name: 'Archive' },
+    { special: 'junk', name: 'Junk' },
+    { special: 'trash', name: 'Trash' },
+] as const
+
+/** The most files that one call of the server holds open. */
+const FILES_AT_ONCE = 4
+
+interface Box {
+    id: string
+    drafts: string
+}
+
+/** A mailbox with its six folders. */
+async function mailbox(
+    ctx: SeedContext,
+    row: { kind: 'personal' | 'shared'; name: string; owner?: string; display_name?: string }
+): Promise<Box> {
+    const id = ctx.newId()
+    await ctx.db.create('mailproto/mailboxes', { id, ...row })
+    let drafts = ''
+    for (const { special, name } of FOLDERS) {
+        const folder = ctx.newId()
+        await ctx.db.create('mailproto/folders', { id: folder, mailbox: id, special, name })
+        if (special === 'drafts') drafts = folder
+    }
+    return { id, drafts }
+}
+
+const owner = (ctx: SeedContext, box: Box, user: string) =>
+    ctx.db.create('mailproto/members', {
+        id: ctx.newId(),
+        mailbox: box.id,
+        user,
+        role: 'owner',
+    })
+
+/** A person with a personal mailbox, as the reconciler makes it. */
+async function person(ctx: SeedContext, { email, name }: SeededPerson) {
+    const { id } = await ctx.users.create({
+        email,
+        name,
+        role: 'member',
+        password: SEEDED_PASSWORD,
+    })
+    const local = email.replace(/@.*/, '')
+    const box = await mailbox(ctx, {
+        kind: 'personal',
+        name: local,
+        owner: id,
+        display_name: name,
+    })
+    await owner(ctx, box, id)
+    await ctx.db.create('mailproto/profiles', {
+        id: ctx.newId(),
+        user: id,
+        email_name: local,
+        inbox: box.id,
+    })
+    return { id, box }
+}
+
+async function shared(ctx: SeedContext, name: string, users: string[]) {
+    const box = await mailbox(ctx, { kind: 'shared', name })
+    for (const user of users) await owner(ctx, box, user)
+    return box
+}
+
+/** A raw file for each message: a file has one place only. */
+async function rawFiles(ctx: SeedContext, count: number) {
+    const body = new TextEncoder().encode('Subject: seeded\r\n\r\nHello.\r\n')
+    const ids: string[] = []
+    for (let from = 0; from < count; from += FILES_AT_ONCE) {
+        const put = Array.from({ length: Math.min(FILES_AT_ONCE, count - from) }, () =>
+            ctx.files.put(body, { name: 'seeded.eml', type: 'message/rfc822' })
+        )
+        for (const { id } of await Promise.all(put)) ids.push(id)
+    }
+    return ids
+}
+
+/** Drafts of `author`, one second apart, the last subject the newest. */
+async function drafts(
+    ctx: SeedContext,
+    box: Box,
+    author: string,
+    subjects: string[],
+    textBytes = 6
+) {
+    const raws = await rawFiles(ctx, subjects.length)
+    const text = 'word '.repeat(Math.ceil(textBytes / 5)).slice(0, textBytes)
+    const first = ctx.clock.at('+0d') - subjects.length * 1000
+    // One write for each draft: a draft can be large
+    for (const [index, subject] of subjects.entries()) {
+        const message = ctx.newId()
+        const received_at = first + index * 1000
+        await ctx.db.batch([
+            {
+                create: 'mailproto/messages',
+                record: {
+                    id: message,
+                    mailbox: box.id,
+                    raw: raws[index],
+                    size: textBytes,
+                    direction: 'draft',
+                    sent_by: author,
+                    subject,
+                    body_text: text,
+                    snippet: text.slice(0, 100),
+                    received_at,
+                },
+            },
+            {
+                create: 'mailproto/states',
+                record: {
+                    id: ctx.newId(),
+                    message,
+                    mailbox: box.id,
+                    folder: box.drafts,
+                    seen: true,
+                    draft: true,
+                    received_at,
+                },
+            },
+        ])
+    }
+}
+
+async function seedManyDrafts(ctx: SeedContext) {
+    const pages = await person(ctx, DRAFTERS.pages)
+    await drafts(ctx, pages.box, pages.id, numbered(201, 'Draft'))
+    const large = await person(ctx, DRAFTERS.large)
+    await drafts(ctx, large.box, large.id, numbered(10, 'Large'), 1024 * 1024)
+}
+
+async function seedDrafts(ctx: SeedContext) {
+    const open = await person(ctx, DRAFTERS.open)
+    await drafts(ctx, open.box, open.id, ['Not sent yet'], 14)
+
+    const reader = await person(ctx, DRAFTERS.reader)
+    const writer = await person(ctx, DRAFTERS.writer)
+    const team = await shared(ctx, SHARED.team, [reader.id, writer.id])
+    await drafts(ctx, team, writer.id, ['From the other one.'])
+    await drafts(ctx, team, reader.id, ['From me.'])
+
+    const stayer = await person(ctx, DRAFTERS.stayer)
+    const leaver = await person(ctx, DRAFTERS.leaver)
+    const left = await shared(ctx, SHARED.left, [stayer.id, leaver.id])
+    await drafts(ctx, left, leaver.id, ['Left unsent.'])
+}
+
+export default defineSeed(async ctx => {
+    if (ctx.env === 'test-drafts') await seedDrafts(ctx)
+    if (ctx.env === 'test-drafts-many') await seedManyDrafts(ctx)
+})

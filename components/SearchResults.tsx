@@ -19,6 +19,9 @@ const ALL_HERE: ListState = {
     isNextFailed: false,
     loadMore: () => {},
     retry: () => {},
+    isStale: false,
+    reloadStale: () => {},
+    rebuild: () => {},
 }
 
 export function SearchResults() {
@@ -87,7 +90,7 @@ function Hits({ rows, isFull }: { rows: SearchHit[]; isFull: boolean }) {
             onPress={() => {
                 onOpen()
                 if (hit.isDraft || !hit.thread) return openDraft(hit.id)
-                openThread(hit.thread, hit.id)
+                openThread(hit.thread, hit.opensIn, hit.id)
             }}
         />
     )
@@ -98,6 +101,8 @@ function Hits({ rows, isFull }: { rows: SearchHit[]; isFull: boolean }) {
             state={ALL_HERE}
             emptyText="No mail found."
             renderRow={renderRow}
+            // The keys of the list of threads are not there on a search
+            focusIndex={-1}
         />
     )
 }

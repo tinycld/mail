@@ -53,6 +53,12 @@ const SEGMENT_OF: Record<ViewFolder, string> = {
     archive: 'archive',
 }
 
+export const segmentOf = (folder: ViewFolder) => SEGMENT_OF[folder]
+
+/** The folder that a page of a thread acts on. With none in the address, as from a link, that is All Mail. */
+export const folderFrom = (segment: string | undefined): ViewFolder =>
+    FOLDER_OF[segment ?? 'all'] ?? 'all'
+
 /** The parameters of the address of a folder of a mailbox. */
 export const viewParams = (mailbox: string, folder: ViewFolder): MailParams => ({
     mailbox,

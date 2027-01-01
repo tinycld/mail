@@ -1,7 +1,8 @@
 import { eq } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
+import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 
@@ -13,6 +14,7 @@ const PAGE = 25
  */
 export function useThread(id: string) {
     const { states, messages } = useMailCollections()
+    const { build, rebuild } = useListBuild()
     const query = useLiveInfiniteQuery(
         q =>
             q
@@ -24,13 +26,19 @@ export function useThread(id: string) {
                     id: state.id,
                     message: state.message,
                     mailbox: state.mailbox,
+                    folder: state.folder,
+                    flagged: state.flagged,
                     seen: state.seen,
                     receivedAt: state.received_at,
                 })),
-        { queryKey: ['mail-thread', id], pageSize: PAGE }
+        { queryKey: ['mail-thread', id, build], pageSize: PAGE }
     )
     // The subject is that of the first message: a thread row has it in lower case. G156: the query gets the full row
-    const { data: first } = useLiveQuery({
+    const {
+        data: first,
+        isLoadingError: isSubjectFailed,
+        collection: subjectQuery,
+    } = useLiveQuery({
         queryKey: ['mail-first-of-thread', id],
         query: q =>
             q
@@ -39,12 +47,21 @@ export function useThread(id: string) {
                 .orderBy(({ message }) => message.received_at, 'asc')
                 .limit(1),
     })
-    const pages = useListPages(query, PAGE)
+    const pages = useListPages(query)
     return {
         rows: query.data,
         subject: first?.[0]?.subject,
         mailbox: query.data[0]?.mailbox,
         pages,
+        rebuild,
+        reloadStale: () => {
+            reloadSources([states]).catch(error => logFailure('mail.thread', error))
+        },
+        /** For a card that reads its message again: a refusal took the subject too. */
+        retrySubject: () => {
+            if (!isSubjectFailed) return
+            reloadList([messages], subjectQuery).catch(error => logFailure('mail.subject', error))
+        },
         isReady: query.isReady,
         isError: query.isLoadingError || query.isCrashed,
         retry: () => {

@@ -30,7 +30,11 @@ Press **Unread only** above the list. Press it again to see all mail.
 
 ## To read older mail
 
-The list shows the newest mail first. Scroll down, or press **Show older mail**. A list reads at most 950 messages, and **Drafts** at most 200 drafts. A draft that another member wrote shows their name.
+The list shows the newest mail first. Scroll down, or press **Show older mail**. A draft that another member wrote shows their name.
+
+With more than 10,000 messages in a view, a change of view can show **Your mail did not load**. Press **Try again**, or reload the page.
+
+If a text above a list says that new mail may be missing, press **Load the list again**.
 
 ## Shared mailboxes
 
@@ -38,5 +42,6 @@ The members of a mailbox share its folders and marks. When one person reads or m
 
 ## See also
 
+- [Organize mail](help://mail:organizing-mail)
 - [Reading threads](help://mail:reading-threads)
 - [Labels](help://mail:labels)

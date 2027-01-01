@@ -4,8 +4,9 @@ import { logFailure } from '@tinycld/core/client/lib/errors'
 import { groupByThread } from '../lib/group-by-thread'
 import { scopeOf } from '../lib/list-scope'
 import { STATES_PAGE } from '../lib/list-step'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import type { ThreadListView } from '../lib/thread-view'
+import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
@@ -20,6 +21,7 @@ export function useThreadList(view: ThreadListView) {
     const { list } = useMailboxes()
     const scope = scopeOf(view, list)
     const isStarredOnly = view.folder === 'starred'
+    const { build, rebuild } = useListBuild()
 
     const query = useLiveInfiniteQuery(
         q => {
@@ -64,6 +66,7 @@ export function useThreadList(view: ThreadListView) {
                 scope.except.flat().join(' '),
                 isStarredOnly,
                 view.isUnreadOnly,
+                build,
             ],
             pageSize: STATES_PAGE,
         }
@@ -73,23 +76,29 @@ export function useThreadList(view: ThreadListView) {
         ...row,
         isStarred: (row.stars ?? 0) > 0 || row.flagged,
     }))
-    const pages = useListPages(query, STATES_PAGE)
+    const pages = useListPages(query)
 
     const loadMore = usePageStep({
         list: query.collection,
         pages,
         rows: rows.length,
         isReady: query.isReady,
-        pageSize: STATES_PAGE,
     })
 
     return {
         rows,
         hasMore: pages.hasMore,
         isStopped: pages.isStopped,
+        isStale: pages.isStale,
+        reloadStale: () => {
+            reloadSources([states, threads, threadStates]).catch(error =>
+                logFailure('mail.threads', error)
+            )
+        },
         isLoadingMore: pages.isLoadingMore,
         isNextFailed: pages.isNextFailed,
         loadMore,
+        rebuild,
         isReady: query.isReady,
         isError: query.isLoadingError || query.isCrashed,
         retry: () => {

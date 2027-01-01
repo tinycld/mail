@@ -98,6 +98,9 @@ test('a reconcile, a delivery, a removal of a user and a delete of a mailbox run
         const left = await rows(owner, 'mailproto/mailboxes')
         expect(left.map(row => row.id)).not.toContain(mailbox)
     })
+    // A mailbox in delete is hidden at once, and its job runs again after a delay for each part. `settleJobs` does not
+    // run a delayed job, so the delete of its address would run in the next test
+    await mail.server.jobs.drain({ withinMs: 60_000 })
     await settleJobs(mail.server)
 
     expect(guardsIn(log.read().slice(mark))).toEqual([])

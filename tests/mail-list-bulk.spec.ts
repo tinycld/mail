@@ -4,71 +4,28 @@ import {
     expect,
     expectTouchSize,
     login,
-    loginAs,
     navigateToPackage,
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, type Person, withMailbox } from './mail-box'
+import { mail, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, folder, heading, openBox, row, scrollTo } from './mail-page'
-import { deliver } from './smtp'
+import { numbered, openMail, sendAll, talk } from './mail-send'
 
 test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
 test.afterAll(stopDns)
 
-type Page = Parameters<typeof login>[0]
-type Server = Parameters<typeof mail>[0]
-
-// A few connections at a time: the order of these mails is of no interest
-const AT_ONCE = 5
-
-const numbered = (count: number, subject: (n: number) => string) =>
-    Array.from({ length: count }, (_, index) => subject(index + 1))
-
-async function inParallel(subjects: string[], send: (subject: string) => Promise<void>) {
-    for (let from = 0; from < subjects.length; from += AT_ONCE) {
-        await Promise.all(subjects.slice(from, from + AT_ONCE).map(send))
-    }
-}
-
-/** One thread: a first mail and its replies. */
-async function talk(server: Server, person: Person, subject: string, replies: number) {
-    const port = server.listeners['mailproto.smtp']?.port
-    if (port === undefined) throw new Error('the server has no SMTP listener')
-    const root = `<talk-${person.id}-${subject.replaceAll(/\W/g, '')}@example.test>`
-    const send = (title: string, headers: Record<string, string>) =>
-        deliver(port, {
-            from: 'writer@example.test',
-            to: person.address,
-            subject: title,
-            text: 'Hello.',
-            headers,
-        })
-    await send(subject, { 'Message-ID': root })
-    await inParallel(
-        numbered(replies, () => `Re: ${subject}`),
-        title => send(title, { 'In-Reply-To': root, References: root })
-    )
-}
-
-async function openMail(page: Page, person: Person) {
-    await loginAs(page, person.email, person.password)
-    await navigateToPackage(page, 'mail')
-}
-
-// A page of the list is 95 messages (G201: the list reads messages and groups them)
+// A page of the list is 99 messages (G201: the list reads messages and groups them)
 test('a thread of 300 messages does not hide the threads below it', async ({
     page,
     newMember,
     server,
 }) => {
     const person = await withMailbox(server, await newMember())
-    await inParallel(
-        numbered(30, n => `Older ${n}.`),
-        subject => mail(server, person.address, subject)
-    )
+    const older = numbered(30, n => `Older ${n}.`)
+    await sendAll(server, person, older)
     await talk(server, person, 'Long talk', 299)
 
     await openMail(page, person)
@@ -120,10 +77,8 @@ test.describe('on a phone', () => {
     }) => {
         const person = await withMailbox(server, await newMember())
         await mail(server, person.address, 'Mail 0.')
-        await inParallel(
-            numbered(129, n => `Mail ${n}.`),
-            subject => mail(server, person.address, subject)
-        )
+        const newer = numbered(129, n => `Mail ${n}.`)
+        await sendAll(server, person, newer)
         // The link to Mail is in the rail of a wide window
         await page.setViewportSize({ width: 1280, height: 720 })
         await openMail(page, person)

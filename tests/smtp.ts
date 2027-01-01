@@ -29,16 +29,22 @@ export interface Mail {
 }
 
 /** Delivers one mail. It rejects with the reply line of the server when the server refuses a step. */
-export async function deliver(port: number, mail: Mail): Promise<void> {
+export const deliver = (port: number, mail: Mail) => deliverAll(port, [mail])
+
+/**
+ * Delivers mails in this order on one connection. A spec with hundreds of mails needs this: the server takes 600
+ * connections in 5 minutes from one address.
+ */
+export async function deliverAll(port: number, mails: Mail[]): Promise<void> {
     const socket = connect({ host: '127.0.0.1', port })
     try {
-        await transaction(socket, mail)
+        await session(socket, mails)
     } finally {
         socket.destroy()
     }
 }
 
-async function transaction(socket: Socket, mail: Mail): Promise<void> {
+async function session(socket: Socket, mails: Mail[]): Promise<void> {
     const replies = repliesOf(socket)
     const expect = async (step: string) => {
         const reply = await replies()
@@ -51,12 +57,14 @@ async function transaction(socket: Socket, mail: Mail): Promise<void> {
 
     await expect('greeting')
     await send('EHLO', 'EHLO client.example.test')
-    await send('MAIL', `MAIL FROM:<${mail.envelopeFrom ?? mail.from}> BODY=8BITMIME`)
-    await send('RCPT', `RCPT TO:<${mail.to}>`)
-    await send('DATA', 'DATA')
-    // A line that starts with a dot gets a second one, so that no line of the mail ends the data. Only CRLF ends a line: a
-    // lone CR or U+2028 does not
-    await send('message', `${messageOf(mail).replace(/(^|\r\n)\./g, '$1..')}\r\n.`)
+    for (const mail of mails) {
+        await send('MAIL', `MAIL FROM:<${mail.envelopeFrom ?? mail.from}> BODY=8BITMIME`)
+        await send('RCPT', `RCPT TO:<${mail.to}>`)
+        await send('DATA', 'DATA')
+        // A line that starts with a dot gets a second one, so that no line of the mail ends the data. Only CRLF ends a
+        // line: a lone CR or U+2028 does not
+        await send('message', `${messageOf(mail).replace(/(^|\r\n)\./g, '$1..')}\r\n.`)
+    }
     await send('QUIT', 'QUIT')
 }
 

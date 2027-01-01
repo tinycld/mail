@@ -1,12 +1,6 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { describe, expect, test } from 'vitest'
-import {
-    DRAFTS_PAGE,
-    isListStopped,
-    MOST_DRAFTS,
-    MOST_ROWS,
-    STATES_PAGE,
-    wantsPage,
-} from './list-step'
+import { isListFull, STATES_PAGE, wantsPage } from './list-step'
 
 const start = { pages: 0, threads: 0 }
 
@@ -24,8 +18,7 @@ describe('wantsPage', () => {
 
     test('with fewer than 20 threads the pages load by themselves (ruling 326)', () => {
         expect(wantsPage({ pages: 3, threads: 1 }, start, true)).toBe(true)
-        expect(wantsPage({ pages: 9, threads: 19 }, start, true)).toBe(true)
-        expect(wantsPage({ pages: 10, threads: 19 }, start, true)).toBe(false)
+        expect(wantsPage({ pages: 500, threads: 19 }, start, true)).toBe(true)
         expect(wantsPage({ pages: 4, threads: 1 }, start, false)).toBe(false)
     })
 
@@ -38,28 +31,30 @@ describe('wantsPage', () => {
     test('the end of the list ends the step', () => {
         expect(wantsPage({ pages: 1, threads: 1 }, start, false)).toBe(false)
     })
+
+    test('a page and its one row more are at most the 100 values of an inArray', () => {
+        expect(STATES_PAGE + 1).toBeLessThanOrEqual(100)
+    })
 })
 
-describe('the stop of the list (G194)', () => {
-    const last = MOST_ROWS / STATES_PAGE
+describe('isListFull', () => {
+    const refused = (code: 'too_many_subscriptions' | 'not_ready') => ({
+        error: { cause: new FerrobaseError(code, code) },
+        failureReason: null,
+        sources: [],
+    })
+    const fine = { error: null, failureReason: null, sources: [] }
 
-    test('the list stops at 950 rows', () => {
-        expect(MOST_ROWS).toBe(950)
-        expect(last).toBe(10)
-        expect(isListStopped(last - 1, STATES_PAGE, true)).toBe(false)
-        expect(isListStopped(last, STATES_PAGE, true)).toBe(true)
-        expect(wantsPage({ pages: last, threads: 1 }, { pages: last - 1, threads: 0 }, true)).toBe(
-            false
-        )
+    // The shapes of a real client: `list-health.test.ts`
+    test('a refused subscription of the list itself, not of a collection that it reads', () => {
+        expect(isListFull(refused('too_many_subscriptions'))).toBe(true)
+        const below = { ...fine, sources: [refused('too_many_subscriptions')] }
+        expect(isListFull(below)).toBe(false)
     })
 
-    test('a list that ends before that did not stop', () => {
-        expect(isListStopped(last, STATES_PAGE, false)).toBe(false)
-    })
-
-    // Each page is a subscription, and a connection has 100
-    test('the drafts stop at 20 pages', () => {
-        expect(isListStopped(19, DRAFTS_PAGE, true, MOST_DRAFTS)).toBe(false)
-        expect(isListStopped(20, DRAFTS_PAGE, true, MOST_DRAFTS)).toBe(true)
+    test('no error, and another error, are not the end of a list', () => {
+        expect(isListFull(undefined)).toBe(false)
+        expect(isListFull(fine)).toBe(false)
+        expect(isListFull(refused('not_ready'))).toBe(false)
     })
 })

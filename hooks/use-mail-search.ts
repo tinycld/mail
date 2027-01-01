@@ -14,7 +14,7 @@ import {
     searchNote,
     snippetOf,
 } from '../lib/search-hits'
-import type { SpecialFolder } from '../lib/thread-view'
+import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
 import { filterPlan, type SearchForm, searchFormSchema, searchPlan } from '../shared/search-form'
 import { useMailSearchStore } from '../stores/mail-search-store'
 import { useFilterHits } from './use-filter-hits'
@@ -77,6 +77,8 @@ function useHits() {
     const rows = inFolder(joined.hits, form.folder, states.byMessage, specialOf).map(hit => {
         const state = states.byMessage.get(hit.id)
         const isOwnText = hit.direction !== 'in'
+        // The actions of the page of the thread change the messages of this folder
+        const opensIn: ViewFolder = (state && specialOf.get(state.folder)) || 'all'
         return {
             id: hit.id,
             thread: hit.thread,
@@ -92,6 +94,7 @@ function useHits() {
             hasAttachments: hit.has_attachments,
             mailbox: list.length > 1 ? (labels.get(hit.mailbox) ?? null) : null,
             folder: folderLabel(state ? folderOf.get(state.folder) : undefined),
+            opensIn,
         }
     })
     const failure = found.find(each => each.failure)?.failure

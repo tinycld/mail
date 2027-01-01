@@ -10,12 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { connect, newId } from '@ferrobase/client'
 import { untilPasses } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import {
-    filesAndSearchRows,
-    fillMailbox,
-    nothingOfMailbox,
-    rowsOfMailbox,
-} from '../tests/mail-fill'
+import { filesAndSearchRows, fillMailbox, nothingOfMailbox, rowsOfMailbox } from './mail-fill'
 
 const PUBLIC_URL = 'http://127.0.0.1'
 const app = join(import.meta.dirname, '../../..')
@@ -148,31 +143,12 @@ function dropStaleSummaries(database: DatabaseSync, mailbox: string) {
 }
 
 test('a delete goes on after a stop, and a delete with no mark does nothing', async () => {
-    // The first start makes the tables
+    // The first start makes the database
     await (await serve()).stop()
     const admin = newId()
     const person = ['--id', admin, '--email', 'admin@example.test', '--role', 'admin']
     auth(['create-user', ...person, '--password-stdin'])
     const [box, cancelled, emptied] = [newId(), newId(), newId()]
-    withDatabase(database => {
-        const mailbox = database.prepare(
-            "INSERT INTO mailproto_mailboxes (id, kind, name, _version, _seq) VALUES (?, 'shared', ?, 1, 0)"
-        )
-        mailbox.run(box, 'Big')
-        mailbox.run(cancelled, 'Cancelled')
-        mailbox.run(emptied, 'Emptied')
-        // Only a member reads a mailbox, and so deletes it
-        const member = database.prepare(
-            "INSERT INTO mailproto_members (id, mailbox, user, role, _version, _seq) VALUES (?, ?, ?, 'owner', 1, 0)"
-        )
-        member.run(newId(), box, admin)
-        member.run(newId(), cancelled, admin)
-        fillMailbox(database, box, MESSAGES)
-        fillMailbox(database, cancelled, MESSAGES)
-        member.run(newId(), emptied, admin)
-        fillMailbox(database, emptied, MESSAGES)
-    })
-
     const first = await serve()
     const signedIn = await fetch(`${first.url}/api/auth/sign-in`, {
         method: 'POST',
@@ -188,6 +164,22 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
         auth: () => accessToken,
     })
     await untilPasses(() => expect(connection.status()).toBe('open'))
+    const mailboxes = [
+        [box, 'Big'],
+        [cancelled, 'Cancelled'],
+        [emptied, 'Emptied'],
+    ] as const
+    for (const [id, name] of mailboxes) {
+        await connection.write([
+            { op: 'insert', collection: 'mailproto/mailboxes', row: { id, kind: 'shared', name } },
+        ])
+        // Only a member reads a mailbox, and so deletes it
+        const member = { id: newId(), mailbox: id, user: admin, role: 'owner' }
+        await connection.write([{ op: 'insert', collection: 'mailproto/members', row: member }])
+    }
+    withDatabase(database => {
+        for (const [id] of mailboxes) fillMailbox(database, id, MESSAGES)
+    })
     await connection.call('mail.deleteMailbox', { mailbox: box, name: 'Big' })
     await connection.call('mail.deleteMailbox', { mailbox: cancelled, name: 'Cancelled' })
     await connection.call('mail.deleteMailbox', { mailbox: emptied, name: 'Emptied' })
@@ -205,7 +197,8 @@ test('a delete goes on after a stop, and a delete with no mark does nothing', as
     // A stop in the middle of the parts
     expect(rowsOf(box).mailproto_messages).toBeLessThan(MESSAGES)
     // A stop just before the last step: nothing is left but the mailbox and its mark. A stop between the last part and the
-    // last step cannot be timed, so the test makes the state. The rows of `box` that stay are few, so its end is soon
+    // last step cannot be timed, so the test makes the state. The rows of `box` that stay are few, so its end is soon.
+    // Direct writes: no function of the server makes these states, and `cancelled` loses its mark, which no function does
     withDatabase(database => {
         keep(database, emptied, 0)
         keep(database, box, 200)
