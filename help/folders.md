@@ -32,6 +32,8 @@ Press **Unread only** above the list. Press it again to see all mail.
 
 The list shows the newest mail first. Scroll down, or press **Show older mail**. A draft that another member wrote shows their name.
 
+With more than 10,000 messages in a view, a change of view can show **Your mail did not load**. Press **Try again**, or reload the page.
+
 ## Shared mailboxes
 
 The members of a mailbox share its folders and marks. When one person reads or moves a message, it is read or moved for each member.
