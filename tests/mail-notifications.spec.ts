@@ -9,7 +9,7 @@ import {
     PHONE,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { isRead, withMailbox } from './mail-box'
+import { isRead, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, heading } from './mail-page'
 import { deliver } from './smtp'
@@ -21,11 +21,19 @@ test.afterAll(stopDns)
 type Server = Parameters<typeof withMailbox>[0]
 type Page = Parameters<typeof loginAs>[0]
 
-/** Waits for the window of the delivered mail, and ends it. */
-async function endWindow(server: Server) {
+/**
+ * Waits for the window of the mailbox. The server answers a delivery before it makes the jobs of the mail, and it keeps
+ * the window jobs of earlier tests of the worker: so the name of the job says nothing.
+ */
+async function windowOpens(server: Server, { mailbox }: Person) {
     await expect
-        .poll(async () => (await server.jobs.list()).jobs.map(job => job.name))
-        .toContain('mail-notify-window')
+        .poll(async () => (await server.jobs.list()).jobs.map(job => job.key))
+        .toContain(`mail-notify-window:${mailbox}`)
+}
+
+/** Waits for the window of the delivered mail, and ends it. */
+async function endWindow(server: Server, person: Person) {
+    await windowOpens(server, person)
     await server.jobs.drain({ withinMs: 150_000 })
 }
 
@@ -42,9 +50,13 @@ async function opensTheMail(
 ) {
     const person = await withMailbox(server, await newMember())
     await signIn(page, person)
+    // The server of a worker keeps the window jobs of earlier tests. This mailbox stands for them
+    const other = await withMailbox(server, await newMember())
+    await deliverToPerson(server, other.address, 'Older news', {})
+    await windowOpens(server, other)
     const first = `<lunch-${person.id}@example.test>`
     await deliverToPerson(server, person.address, 'Lunch on Friday', { 'Message-ID': first })
-    await endWindow(server)
+    await endWindow(server, person)
 
     const notices = page.getByTestId('notification-row')
     await expectUnread(page, isPhone)
@@ -62,7 +74,7 @@ async function opensTheMail(
         'In-Reply-To': first,
         References: first,
     })
-    await endWindow(server)
+    await endWindow(server, person)
 
     // The first message is read and not the newest of its thread, so only the link of its notification opens it
     await expectUnread(page, isPhone)

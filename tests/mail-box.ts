@@ -12,7 +12,7 @@ import { deliver } from './smtp'
 
 const DOMAIN = 'example.test'
 
-export type Person = NewMember & { address: string }
+export type Person = NewMember & { address: string; mailbox: string }
 
 /** Makes the profile and the personal mailbox of a new account now, not within the hour (G203). */
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
@@ -21,7 +21,8 @@ export async function withMailbox(server: TestServer, member: NewMember): Promis
     const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
     expect(response.status).toBe(200)
     const profile = await findRow(server, 'mailproto/profiles', 'user', member.id)
-    return { ...member, address: `${profile.email_name}@${DOMAIN}` }
+    const mailbox = String(profile.inbox)
+    return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }
 
 /** One mail by SMTP, from a person outside. */
