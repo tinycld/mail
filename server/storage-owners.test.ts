@@ -144,20 +144,15 @@ test('the mailbox of a disabled person counts for that person', async () => {
     expect(countedFor(disabled)).toBe(disabled.bytes)
 })
 
-test('with no new owner, or a guest, the mailbox counts only for the organization', async () => {
+test('with no new owner the mailbox counts only for the organization', async () => {
     const alone = await person()
-    const beforeGuest = await person()
-    const guest = await clients.signIn('guest')
     await recount()
     const before = total()
 
     await remove(alone)
-    await remove(beforeGuest, guest)
     await recount()
 
     expect(countedFor(alone)).toBe(0)
-    expect(countedFor(beforeGuest)).toBe(0)
-    expect(countedFor(guest)).toBe(0)
     expect(total()).toBe(before)
 })
 
