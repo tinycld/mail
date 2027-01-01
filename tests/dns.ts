@@ -9,17 +9,22 @@ const NO_SUCH_NAME = 0x8183
 export interface NoDns {
     /** `127.0.0.1:<port>`, the form of `pkg.mailproto.dns.servers`. */
     address: string
+    /** The number of questions that the server got. */
+    queries(): number
     stop(): Promise<void>
 }
 
 export async function startNoDns(): Promise<NoDns> {
     const socket = createSocket('udp4')
+    let count = 0
     socket.on('message', (query, from) => {
+        count += 1
         socket.send(answerTo(query), from.port, from.address)
     })
     await new Promise<void>(bound => socket.bind(0, '127.0.0.1', bound))
     return {
         address: `127.0.0.1:${socket.address().port}`,
+        queries: () => count,
         stop: () => new Promise<void>(closed => socket.close(() => closed())),
     }
 }

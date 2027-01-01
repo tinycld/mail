@@ -17,10 +17,15 @@ export interface MailServer<Server extends TestServer> {
     server: Server
     /** The port of the SMTP listener on 127.0.0.1. */
     smtpPort: number
+    /** The number of questions that the DNS server of the test got. */
+    dnsQueries(): number
     stop(): Promise<void>
 }
 
-/** `start` starts the test server with the settings that it gets. */
+/**
+ * `start` starts the test server with the settings that it gets. Start one server after the other, not two at one time:
+ * the bind of the listener goes through the environment of this process.
+ */
 export async function startMailServer<Server extends TestServer>(
     start: (settings: Record<string, string>) => Promise<Server>
 ): Promise<MailServer<Server>> {
@@ -35,6 +40,7 @@ export async function startMailServer<Server extends TestServer>(
         return {
             server,
             smtpPort: smtp.port,
+            dnsQueries: dns.queries,
             stop: () => server.stop().finally(dns.stop),
         }
     } catch (error) {

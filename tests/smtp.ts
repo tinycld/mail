@@ -47,8 +47,9 @@ async function transaction(socket: Socket, mail: Mail): Promise<void> {
     await send('MAIL', `MAIL FROM:<${mail.from}> BODY=8BITMIME`)
     await send('RCPT', `RCPT TO:<${mail.to}>`)
     await send('DATA', 'DATA')
-    // A line that starts with a dot gets a second one, so that no line of the mail ends the data
-    await send('message', `${messageOf(mail).replace(/^\./gm, '..')}\r\n.`)
+    // A line that starts with a dot gets a second one, so that no line of the mail ends the data. Only CRLF ends a line: a
+    // lone CR or U+2028 does not
+    await send('message', `${messageOf(mail).replace(/(^|\r\n)\./g, '$1..')}\r\n.`)
     await send('QUIT', 'QUIT')
 }
 
