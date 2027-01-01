@@ -34,7 +34,8 @@ export function useListActions({ list, folder, mailboxes, rows }: ListActions) {
         isAllStarred: targetRows.length > 0 && targetRows.every(row => row.isStarred),
     })
     const actions = useThreadActions(folder)
-    const run = (id: ActionId, chosen: string[]) => runAction(actions, id, chosen, selection.clear)
+    const run = (id: ActionId, chosen: string[]) =>
+        runAction(actions, id, chosen, () => selection.unselect(chosen))
     useListShortcuts({
         list,
         rows: threads,

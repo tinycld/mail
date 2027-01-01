@@ -13,6 +13,22 @@ export const section = (page: Page, mailbox: string) =>
 export const folder = (page: Page, mailbox: string, name: string) =>
     section(page, mailbox).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) })
 
+export const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Message actions' })
+
+/**
+ * Presses a button of the toolbar, which can be in its More menu. The toolbar draws all its buttons and More, not shown,
+ * until it has their widths, and it does so again when a button changes: so only a fitted row says where the button is.
+ */
+export async function act(page: Page, name: string) {
+    const fitted = toolbar(page).locator('[data-testid="toolbar-row"][data-fit-width]')
+    const direct = fitted.getByRole('button', { name, exact: true })
+    const more = fitted.getByRole('button', { name: /^More/ })
+    await expect(direct.or(more).first()).toBeVisible()
+    if (await direct.isVisible()) return direct.click()
+    await more.click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+}
+
 /** Opens the section of a mailbox that is closed, which also shows its inbox. Its name has its number. */
 export async function openBox(page: Page, mailbox: string) {
     await section(page, mailbox)

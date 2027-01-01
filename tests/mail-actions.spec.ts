@@ -10,7 +10,7 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { change, mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { button, folder, heading, row, rows } from './mail-page'
+import { act, button, folder, heading, row, rows, toolbar } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
 
 test.use(E2E_SMTP_SERVER)
@@ -34,7 +34,6 @@ async function withMails(page: Page, server: Server, person: Person, subjects: s
     await expect(rows(page)).toHaveCount(subjects.length)
 }
 
-const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Message actions' })
 // The row shows the subject of a thread in lower case (G221)
 const box = (page: Page, subject: string) =>
     page.getByRole('checkbox', { name: new RegExp(`^Select ${subject}$`, 'i') })
@@ -47,16 +46,6 @@ async function shareAddress(server: Server, mailbox: string, local: string, read
         { local_part: local, domain: domain.id, mailbox },
     ])
     await insertRows(server, 'mailproto/members', [{ mailbox, user: reader, role: 'reader' }])
-}
-
-/** A button of the toolbar, which can be in its More menu. */
-async function act(page: Page, name: string) {
-    const direct = toolbar(page).getByRole('button', { name, exact: true })
-    const more = toolbar(page).getByRole('button', { name: /^More/ })
-    await expect(direct.or(more).first()).toBeVisible()
-    if (await direct.isVisible()) return direct.click()
-    await more.click()
-    await page.getByRole('menuitem', { name, exact: true }).click()
 }
 
 async function showFolder(page: Page, name: string) {
@@ -85,6 +74,32 @@ test('the selected threads move together, and undo puts them back', async ({
     await expect(rows(page)).toHaveCount(3)
 })
 
+test('a selection made while an action is on its way stays', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    let release = () => {}
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            if (JSON.parse(String(message)).t !== 'write') return upstream.send(message)
+            release = () => upstream.send(message)
+        })
+    })
+    const person = await withMailbox(server, await newMember())
+    await withMails(page, server, person, ['Junk', 'Old'])
+
+    await box(page, 'Junk').click()
+    await act(page, 'Report spam')
+    await expect(row(page, 'Junk')).toHaveCount(0)
+    await box(page, 'Old').click()
+    await expect(page.getByText('1 selected')).toBeVisible()
+    release()
+    await expect(toast(page, 'Reported as spam')).toBeVisible()
+    await expect(box(page, 'Old')).toBeChecked()
+})
+
 test('select all, mark and star from the list', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     await withMails(page, server, person, ['One', 'Two'])
@@ -92,16 +107,20 @@ test('select all, mark and star from the list', async ({ page, newMember, server
     await box(page, 'One').click()
     await page.getByRole('checkbox', { name: 'Select all' }).click()
     await expect(page.getByText('2 selected')).toBeVisible()
+    // The rows stay selected until the action ends, and the toolbar goes then
     await act(page, 'Mark as read')
     await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox')
+    await expect(toolbar(page)).toHaveCount(0)
 
     await box(page, 'One').click()
     await act(page, 'Add star')
     await expect(row(page, 'One').getByRole('img', { name: 'Starred' })).toBeVisible()
+    await expect(toolbar(page)).toHaveCount(0)
 
     await box(page, 'One').click()
     await act(page, 'Remove star')
     await expect(row(page, 'One').getByRole('img', { name: 'Starred' })).toHaveCount(0)
+    await expect(toolbar(page)).toHaveCount(0)
 
     await box(page, 'Two').click()
     await act(page, 'Mark as unread')

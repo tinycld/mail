@@ -6,6 +6,7 @@ const NONE: string[] = []
 export function useSelection(list: string, keys: string[]) {
     const kept = useMailSelectionStore(s => (s.list === list ? s.selected : NONE))
     const select = useMailSelectionStore(s => s.select)
+    const unselect = useMailSelectionStore(s => s.unselect)
     const inList = new Set(keys)
     const selected = kept.filter(key => inList.has(key))
     const chosen = new Set(selected)
@@ -21,5 +22,7 @@ export function useSelection(list: string, keys: string[]) {
             ),
         toggleAll: () => select(list, selected.length === keys.length ? [] : keys),
         clear: () => select(list, []),
+        /** Takes these rows out, and keeps each other one. */
+        unselect: (gone: string[]) => unselect(list, gone),
     }
 }

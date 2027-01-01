@@ -1,14 +1,25 @@
-// Many messages in one mailbox, and what stays of them after a delete. By SMTP a few thousand mails take too long, and no
-// user can write a message, so the rows go straight into the database file. Only Vitest loads this file.
-import type { DatabaseSync } from 'node:sqlite'
+// Many messages in one mailbox, and what stays of them after a delete. The rows go straight into the database file: 10,000
+// messages by SMTP take minutes, and the tests are about the delete of many rows, not about their arrival. Only the server
+// tests of the delete of a mailbox load this file, so no spec can take it.
 import { newId } from '@ferrobase/client'
+
+type Value = string | number | null
+
+/** What this file uses of a database of `node:sqlite`, whose types server code does not have. */
+interface Database {
+    exec(sql: string): void
+    prepare(sql: string): {
+        run(...values: Value[]): unknown
+        get(...values: Value[]): Record<string, unknown> | undefined
+    }
+}
 
 /**
  * `count` read messages in `mailbox`, two in each thread, each with its state, and the summary of each thread.
  * `deliveredTo` is the address that took them.
  */
 export function fillMailbox(
-    database: DatabaseSync,
+    database: Database,
     mailbox: string,
     count: number,
     deliveredTo: string | null = null
@@ -63,11 +74,11 @@ const OF_MAILBOX = [
     'mail_arrivals',
 ] as const
 
-const one = (database: DatabaseSync, sql: string, ...values: string[]) =>
+const one = (database: Database, sql: string, ...values: string[]) =>
     Number(database.prepare(sql).get(...values)?.n)
 
 /** The rows of `mailbox` in each table that can have one. The names are constants of this file. */
-export function rowsOfMailbox(database: DatabaseSync, mailbox: string) {
+export function rowsOfMailbox(database: Database, mailbox: string) {
     const rows: Record<string, number> = {
         mailproto_mailboxes: one(
             database,
@@ -86,7 +97,7 @@ export const nothingOfMailbox = Object.fromEntries(
 )
 
 /** What the whole database holds of files and of search rows. */
-export const filesAndSearchRows = (database: DatabaseSync) => ({
+export const filesAndSearchRows = (database: Database) => ({
     files: one(database, 'SELECT count(*) AS n FROM _files'),
     fileRefs: one(database, 'SELECT count(*) AS n FROM _file_refs'),
     searchRows: one(database, 'SELECT count(*) AS n FROM "_mailproto_messages:fts_docsize"'),
