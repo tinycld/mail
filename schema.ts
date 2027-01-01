@@ -76,6 +76,22 @@ const arrivals = collection({
 })
 
 /**
+ * The person whom a removal named as the new owner of a personal mailbox, for the storage limit (`server/storage.ts`):
+ * the member rows of `mailproto` do not say which `owner` row a removal made. Only the offboard writes it. With no rule,
+ * no user reads or writes a row.
+ */
+const heirs = collection({
+    fields: {
+        // A text for the reason above (G212)
+        mailbox: text({ required: true }),
+        // The delete of a user keeps the row: the read asks if the user can still be the heir
+        user: relation('users', { required: true, onDelete: 'cascade' }),
+    },
+    indexes: [{ fields: ['mailbox'], unique: true }],
+    rules: {},
+})
+
+/**
  * One row for each message that a notification is still about, or will be (`server/notify.ts`), with the id of the
  * message. It has no rule, so only server code reads and writes it.
  */
@@ -103,4 +119,4 @@ const settings = collection({
     },
 })
 
-export default defineSchema({ arrivals, notices, settings })
+export default defineSchema({ arrivals, heirs, notices, settings })

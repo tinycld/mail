@@ -50,7 +50,7 @@ If the deployment has no mail provider configured, sending fails with a clear er
 
 ### Storage limit
 
-Stored messages, with their attachments, count toward the storage limit within an hour: new mail still arrives over the limit, but you may be unable to add files elsewhere until you free space.
+Stored messages, with their attachments, count toward the storage limit within an hour: new mail still arrives over the limit, but you may be unable to add files elsewhere until you free space. The mail of your personal mailbox counts for you. When you get the mailbox of a removed person, its storage counts for you too.
 
 ## Inline replies
 
