@@ -2,10 +2,11 @@
 // does not have these limits: above its own ones it refuses the delete and keeps the mailbox.
 
 /**
- * A value with care until measure P9 gives the number. A delete counts the bytes of each row of the mailbox to a limit of
- * 256 MiB, and one message row can have 2 MiB of text.
+ * Measured: a delete of 1,000 messages takes about 0.4 s, and each other write waits that long. 5,000 take 1.4 s. The
+ * final measure P9 can still change the number. A delete also counts the bytes of its rows to a limit of 256 MiB, and one
+ * message row can have 2 MiB of text: such a mailbox is refused by the database below this number.
  */
-export const MOST_MESSAGES = 100
+export const MOST_MESSAGES = 1000
 
 /** G217: the audit hook of each member row shares 100 ms in the delete, which passes no more at about 800 rows. */
 export const MOST_MEMBER_ROWS = 500
