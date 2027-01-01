@@ -13,6 +13,15 @@ const settingsFor = (dnsServers: string) => ({
     'pkg.mailproto.dns.servers': dnsServers,
 })
 
+/**
+ * For `test.use` of a spec, whose server gets no DNS server of its own: nothing listens on the port of the DNS server, so a
+ * check of a name fails at once. The listener gets a free port on 127.0.0.1.
+ */
+export const E2E_MAIL_SERVER = {
+    serverSettings: settingsFor('127.0.0.1:9'),
+    serverEnv: { [LISTENERS]: 'mailproto.smtp=127.0.0.1:0/plain' },
+}
+
 export interface MailServer<Server extends TestServer> {
     server: Server
     /** The port of the SMTP listener on 127.0.0.1. */
