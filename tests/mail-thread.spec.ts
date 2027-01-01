@@ -92,14 +92,12 @@ const sidewaysInFrame = (page: Page) =>
         .locator('#surface')
         .evaluate(node => node.scrollWidth - node.clientWidth)
 const sidewaysOfPage = (page: Page) =>
-    page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    )
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 // As a newsletter is made: tables in tables, each with the width of the sender, and no `style`
 const NEWSLETTER = `
-<table width="600"><tr><td width="600">
-<table width="600">
+<table width="600" cellpadding="0" cellspacing="0"><tr><td width="600">
+<table width="600" cellpadding="0" cellspacing="0">
 <tr><td width="600"><img src="${FAR}/picture.png" width="600" height="80" alt="Banner"></td></tr>
 <tr><td nowrap>This line of the news is long, and its sender said that it must not wrap on any screen.</td></tr>
 <tr><td>${'Averylongword'.repeat(8)}</td></tr>
