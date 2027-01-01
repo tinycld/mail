@@ -2,8 +2,9 @@
 import { FerrobaseError } from '@ferrobase/client'
 
 /**
- * Not 100: a page asks for one row more than its size, and the join reads the threads of those rows with one `inArray`,
- * which takes at most 100 values.
+ * Not 100: a page asks for one row more than its size, and each join reads the rows of those threads with one `inArray`.
+ * For `threads`, joined by its id, the client makes a set of keys with no limit. For `thread_states`, joined by `thread`,
+ * it is a filter, which takes at most 100 values: at 100 the first load fails.
  */
 export const STATES_PAGE = 99
 
