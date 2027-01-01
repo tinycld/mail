@@ -23,7 +23,8 @@ export const E2E_DRAFTS_SERVER = {
 
 type Row = Record<string, SQLInputValue>
 
-function openDb() {
+/** The database of the server of the worker, for a spec with `E2E_DRAFTS_SERVER`. */
+export function openDb() {
     const path = readdirSync(TEMP)
         .map(name => join(TEMP, name, 'db/data.sqlite'))
         .find(file => existsSync(file))

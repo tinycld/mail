@@ -1,39 +1,36 @@
-import type { FerrobaseCollection } from '@ferrobase/client'
-import { createLiveQueryCollection, inArray } from '@tanstack/db'
+import { useDb } from '@tinycld/core/client/lib/data-context'
 import { logFailure } from '@tinycld/core/client/lib/errors'
-import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
-import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
-import { MOST_IN_LIST } from '../lib/list-scope'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { type ActionVerb, partialText } from '../lib/action-texts'
+import {
+    offerRetry,
+    offerUndo,
+    progressToast,
+    showError,
+    showNotice,
+    showWait,
+} from '../lib/action-toasts'
+import { Busy, type Change, changeStates, Refused, Stopped } from '../lib/change-states'
 import {
     moveChanges,
     type RowChange,
-    type StateRow,
     seenChanges,
     starChanges,
     undoChanges,
 } from '../lib/rows-to-change'
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
-import { writeRefusal } from '../lib/write-refusal'
-import type mailproto from '../shared/mailproto'
+import { MOST_STATES_IN_A_WRITE } from '../shared/write-limits'
+import { useMailActionStore } from '../stores/mail-action-store'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 
-const LOAD_MS = 15_000
-const UNDO_MS = 8000
-const FAILURE_MS = 8000
-
-type States = FerrobaseCollection<typeof mailproto.states>
-type Plan = (rows: StateRow[]) => RowChange[]
-
-interface Job {
-    threads: string[]
-    plan: Plan
+interface Job extends Change {
+    verb: ActionVerb
     /** The title of the message with Undo, for a move. */
     done?: string
+    /** What the parts before a "Try again" changed. */
+    earlier?: RowChange[]
 }
-
-/** The action is over the bound of one write. The message is the text for the person. */
-class TooLarge extends Error {}
 
 const DONE: Record<SpecialFolder, string> = {
     inbox: 'Moved to inbox',
@@ -44,123 +41,94 @@ const DONE: Record<SpecialFolder, string> = {
     drafts: 'Moved',
 }
 
-/** Waits for the rows. With no network the load has no end, so it has a limit. */
-async function ready(load: Promise<unknown>) {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('the rows did not load')), LOAD_MS)
-    })
-    try {
-        await Promise.race([load, late])
-    } finally {
-        clearTimeout(timer)
-    }
+/** False, with a message, when the action must wait for the large one that runs. */
+function canRun(threads: string[], isLarge: boolean) {
+    const mustWait = useMailActionStore.getState().mustWait(threads, isLarge)
+    if (mustWait) showWait()
+    return !mustWait
 }
 
-const partsOf = (ids: string[]) =>
-    Array.from({ length: Math.ceil(ids.length / MOST_IN_LIST) }, (_, part) =>
-        ids.slice(part * MOST_IN_LIST, (part + 1) * MOST_IN_LIST)
-    )
+const threadsOf = (changes: RowChange[]) => [...new Set(changes.map(change => change.thread))]
 
-/** One update for the rows that get the same values: one for each row is slow for many rows. */
-function writeChanges(states: States, changes: RowChange[]) {
-    const alike = new Map<string, RowChange[]>()
-    for (const change of changes) {
-        const key = JSON.stringify(change.set)
-        const group = alike.get(key)
-        if (group) group.push(change)
-        else alike.set(key, [change])
-    }
-    for (const group of alike.values()) {
-        const ids = group.map(change => change.id)
-        states.update(ids, drafts => {
-            for (const draft of drafts) Object.assign(draft, group[0]?.set)
-        })
-    }
-}
+const undoJob = (changes: RowChange[]): Job => ({
+    threads: threadsOf(changes),
+    plan: rows => undoChanges(rows, changes),
+    verb: 'Undoing',
+})
 
-/**
- * Reads each state of the threads, and holds the rows while the one write runs: a change needs them in the store. A list
- * has only one state of each thread.
- */
-async function changeStates(states: States, { threads, plan }: Job) {
-    const held: { cleanup: () => Promise<void> }[] = []
-    try {
-        const rows: StateRow[] = []
-        for (const part of partsOf(threads)) {
-            const found = createLiveQueryCollection({
-                query: q =>
-                    q
-                        .from({ state: states })
-                        .where(({ state }) => inArray(state.thread, part))
-                        .orderBy(({ state }) => state.id),
-            })
-            held.push(found)
-            await ready(found.toArrayWhenReady())
-            rows.push(...found.toArray)
-        }
-        // Before the first write: an action is never half done
-        const changes = plan(rows)
-        const refusal = writeRefusal(changes, threads.length)
-        if (refusal !== null) throw new TooLarge(refusal)
-        if (changes.length > 0) {
-            await performMutations(function* () {
-                yield atomic(() => writeChanges(states, changes))
-            })
-        }
-        return changes
-    } finally {
-        await Promise.all(held.map(found => found.cleanup()))
-    }
-}
-
-function showFailure(error: unknown) {
-    const isLarge = error instanceof TooLarge
-    if (!isLarge) logFailure('mail.actions', error)
-    useToastStore.getState().addToast({
-        title: isLarge ? error.message : 'Your mail did not change. Try again.',
-        variant: 'error',
-        duration: FAILURE_MS,
+/** The message with Undo for a move that changed something. */
+function showUndo(job: Job, changes: RowChange[], run: (job: Job) => void, also?: () => void) {
+    if (!job.done || changes.length === 0) return null
+    return offerUndo(job.done, () => {
+        const undo = undoJob(changes)
+        if (!canRun(undo.threads, changes.length > MOST_STATES_IN_A_WRITE)) return false
+        also?.()
+        run(undo)
+        return true
     })
 }
 
-/** A thread with sent messages only has nothing to archive from All Mail, and the press must not be silent. */
-function showNothingMoved() {
-    useToastStore
-        .getState()
-        .addToast({ title: 'Nothing to move', variant: 'info', duration: FAILURE_MS })
+/** What changed and what did not, with "Try again" for the rest only. The finished parts can be undone. */
+function showStopped(stopped: Stopped, job: Job, run: (job: Job) => void) {
+    logFailure('mail.actions', stopped.cause)
+    const earlier = job.earlier ?? []
+    const changed = [...earlier, ...stopped.written]
+    const title = partialText(changed.length, earlier.length + stopped.total)
+    let takeUndo: (() => void) | null = null
+    const takeRetry = offerRetry(title, () => {
+        const rest = { ...job, threads: stopped.rest, earlier: changed }
+        if (!canRun(rest.threads, true)) return false
+        takeUndo?.()
+        run(rest)
+        return true
+    })
+    takeUndo = showUndo(job, changed, run, takeRetry)
 }
 
-function showUndo(title: string, undo: () => void) {
-    const action = {
-        label: 'Undo',
-        onPress: () => {
-            const { toasts, removeToast } = useToastStore.getState()
-            const shown = toasts.find(toast => toast.action === action)
-            if (shown) removeToast(shown.id)
-            undo()
-        },
-    }
-    useToastStore.getState().addToast({ title, action, variant: 'success', duration: UNDO_MS })
+function showFailure(error: unknown, job: Job, run: (job: Job) => void) {
+    if (error instanceof Busy) return showWait()
+    if (error instanceof Refused) return showError(error.message)
+    if (error instanceof Stopped) return showStopped(error, job, run)
+    logFailure('mail.actions', error)
+    showError('Your mail did not change. Try again.')
 }
 
 /** The actions on the state rows that threads have in the view `view`. */
 export function useThreadActions(view: ViewFolder) {
     const { states } = useMailCollections()
     const { list: boxes } = useMailboxes()
+    const connection = useDb()?.connection
 
     const { mutate } = useMutation({
-        mutationFn: (job: Job) => changeStates(states, job),
-        onSuccess: (changes: RowChange[], { done }: Job) => {
-            if (!done) return
-            if (changes.length === 0) return showNothingMoved()
-            const threads = [...new Set(changes.map(change => change.thread))]
-            showUndo(done, () => mutate({ threads, plan: rows => undoChanges(rows, changes) }))
+        mutationFn: async (job: Job) => {
+            if (!connection) throw new Error('no connection')
+            const progress = progressToast(job.verb)
+            const { mustWait, start, end } = useMailActionStore.getState()
+            const writer = {
+                states,
+                connection,
+                runs: { mustWait, start, end },
+                progress: progress.show,
+            }
+            try {
+                return [...(job.earlier ?? []), ...(await changeStates(writer, job))]
+            } finally {
+                progress.end()
+            }
         },
-        onError: showFailure,
+        onSuccess: (changes: RowChange[], job: Job) => {
+            if (!job.done) return
+            // A thread with sent messages only has nothing to archive from All Mail, and the press must not be silent
+            if (changes.length === 0) return showNotice('Nothing to move')
+            showUndo(job, changes, mutate)
+        },
+        onError: (error: Error, job: Job) => showFailure(error, job, mutate),
     })
 
-    const run = (job: Job, onDone?: () => void) => mutate(job, { onSuccess: onDone })
+    // `onDone` runs only while the screen of the press is there
+    const run = (job: Job, onDone?: () => void) => {
+        if (canRun(job.threads, false)) mutate(job, { onSuccess: onDone })
+    }
 
     return {
         moveThreads: (threads: string[], special: SpecialFolder, onDone?: () => void) =>
@@ -168,14 +136,21 @@ export function useThreadActions(view: ViewFolder) {
                 {
                     threads,
                     plan: rows => moveChanges(rows, view, special, boxes),
+                    verb: 'Moving',
                     done: DONE[special],
                 },
                 onDone
             ),
         setSeen: (threads: string[], seen: boolean, onDone?: () => void) =>
-            run({ threads, plan: rows => seenChanges(rows, view, seen, boxes) }, onDone),
+            run(
+                { threads, plan: rows => seenChanges(rows, view, seen, boxes), verb: 'Changing' },
+                onDone
+            ),
         setStar: (threads: string[], on: boolean, onDone?: () => void) =>
-            run({ threads, plan: rows => starChanges(rows, view, on, boxes) }, onDone),
+            run(
+                { threads, plan: rows => starChanges(rows, view, on, boxes), verb: 'Changing' },
+                onDone
+            ),
     }
 }
 

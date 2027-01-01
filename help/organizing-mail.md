@@ -37,7 +37,9 @@ Press **Undo** in the message at the bottom. Each message goes back to the folde
 
 ## Large selections
 
-One step changes at most 1,000 messages. Above that, nothing changes, and a message says why: select fewer conversations. A single conversation with more than 1,000 messages cannot be changed here.
+An action on more than 900 messages runs in steps, and a message shows the count. You can go on while it runs. If a step fails, the message says how many changed, and **Try again** does the rest. A single conversation with more than 900 messages cannot be changed here.
+
+If you close the app or lose the connection during such an action, the steps that are done stay, and the app does not do the rest later.
 
 ## Who can act
 

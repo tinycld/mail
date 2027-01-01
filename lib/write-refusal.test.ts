@@ -11,11 +11,9 @@ describe('a write over the bound', () => {
         expect(writeRefusal(changes(MOST, 'a'), 1)).toBeNull()
     })
 
-    test('many conversations: the person can select fewer', () => {
+    test('many conversations over the bound together run in parts, with no refusal', () => {
         const many = [...changes(MOST, 'a'), ...changes(1, 'b')]
-        expect(writeRefusal(many, 2)).toBe(
-            `Nothing changed. One step changes at most ${shown} messages. Select fewer conversations.`
-        )
+        expect(writeRefusal(many, 2)).toBeNull()
     })
 
     test('one conversation: a selection cannot be smaller', () => {
