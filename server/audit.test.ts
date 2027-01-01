@@ -116,6 +116,10 @@ test('each change of a domain, a member and an address has an entry', async () =
     await remove(owner, members, row)
     await remove(owner, 'mailproto/domains', domain)
 
+    // One entry for each change: create, update, delete
+    for (const record of [domain, row, address]) {
+        expect(await entriesOf(record)).toHaveLength(3)
+    }
     const domains = 'mailproto/domains'
     expect(await logOf(domain)).toEqual({
         created: made(domains, 'audit.example.test'),

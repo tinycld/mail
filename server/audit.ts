@@ -1,9 +1,10 @@
 // The audit log of what a person changes in the setup of mail: `mailproto` has its own log of the state of a message
 // only. A write of the server, as a delivery, has no user and gives no entry.
 //
-// `mailproto/mailboxes` has no entry here (G217), and no hook of this package can be on it: each delivery writes the
-// counters of the mailbox, so a hook of it runs in the transaction of the delivery, and a failure of it would refuse the
-// mail. `README.md` has the rule.
+// G217: there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but
+// mailboxes. No hook of this package can be on `mailproto/mailboxes`: each delivery writes the counters of the mailbox, so
+// a hook of it runs in the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the
+// rule.
 import { hooks } from 'ferrobase:server'
 import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
 
