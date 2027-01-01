@@ -7,6 +7,8 @@ import { Button, ButtonIcon } from '@tinycld/core/client/ui/button'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     type Control,
+    type FieldErrors,
+    FormErrorSummary,
     MultiSelectInput,
     SelectInput,
     TextInput,
@@ -107,8 +109,11 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
     const submit = form.handleSubmit(values => {
         if (!create.isPending) create.mutate(values)
     })
+    // An error of the whole list has no field of its own. With an error in a row too, it is on the list, else in `root`
+    const list = form.formState.errors.members
     return {
         control: form.control,
+        listError: list?.root?.message ?? list?.message,
         isDirty: form.formState.isDirty,
         isBusy: create.isPending,
         userId: user.id,
@@ -118,7 +123,7 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
 
 /** Give it a new `key` for each open. */
 export function CreateMailboxDialog(props: CreateProps) {
-    const { control, isDirty, isBusy, userId, submit } = useCreateMailbox(props)
+    const { control, listError, isDirty, isBusy, userId, submit } = useCreateMailbox(props)
     const close = () => {
         if (!isBusy) props.onClose()
     }
@@ -142,6 +147,7 @@ export function CreateMailboxDialog(props: CreateProps) {
                     emptyText="There is no active domain."
                 />
                 <MemberRows control={control} />
+                <MemberListError message={listError} />
                 <CreatorNote control={control} userId={userId} />
             </Dialog.Body>
             <Dialog.Footer>
@@ -155,6 +161,11 @@ export function CreateMailboxDialog(props: CreateProps) {
             </Dialog.Footer>
         </Dialog>
     )
+}
+
+function MemberListError({ message }: { message?: string }) {
+    const errors: FieldErrors = message ? { members: { type: 'custom', message } } : {}
+    return <FormErrorSummary errors={errors} title={null} showFieldNames={false} isEnabled />
 }
 
 function CreatorNote({ control, userId }: { control: Control<CreateValues>; userId: string }) {

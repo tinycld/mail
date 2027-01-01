@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MOST_MEMBERS_IN_A_CREATE } from '../shared/write-limits'
 import { type AddressRules, addressSchema, createSchema } from './address-schema'
 
 const rules: AddressRules = {
@@ -77,6 +78,22 @@ describe('createSchema', () => {
         expect(errors({ members: [row('user:ann'), row('user:ann')] })).toEqual([
             'members.1.principal: This one is in the list already',
         ])
+    })
+
+    const people = (count: number) => Array.from({ length: count }, (_, n) => row(`user:${n}`))
+    const tooMany = [
+        `members: A new mailbox can have at most ${MOST_MEMBERS_IN_A_CREATE} members, you included. Add more after the create, or add a group.`,
+    ]
+
+    it('takes the most members of one create, with the row of the maker', () => {
+        expect(errors({ members: people(MOST_MEMBERS_IN_A_CREATE - 1) })).toEqual([])
+        expect(errors({ members: people(MOST_MEMBERS_IN_A_CREATE) })).toEqual(tooMany)
+    })
+
+    it('counts the maker one time when the list has that person', () => {
+        const others = [row('user:me', 'owner'), ...people(MOST_MEMBERS_IN_A_CREATE - 1)]
+        expect(errors({ members: others })).toEqual([])
+        expect(errors({ members: [...others, row('group:crew')] })).toEqual(tooMany)
     })
 
     it('needs an owner when the maker takes another role', () => {

@@ -4,6 +4,9 @@
 // no admin.
 import { z } from '@tinycld/core/client/ui/form'
 import { withCreatorAsOwner } from '../shared/creator-owner'
+import { MOST_MEMBERS_IN_A_CREATE } from '../shared/write-limits'
+
+const TOO_MANY_MEMBERS = `A new mailbox can have at most ${MOST_MEMBERS_IN_A_CREATE} members, you included. Add more after the create, or add a group.`
 
 export interface AddressRules {
     isManager: boolean
@@ -82,6 +85,9 @@ export function createSchema(rules: AddressRules, userId: string) {
                 })
             })
             const all = withCreatorAsOwner(value.members, userId)
+            if (all.length > MOST_MEMBERS_IN_A_CREATE) {
+                ctx.addIssue({ code: 'custom', path: ['members'], message: TOO_MANY_MEMBERS })
+            }
             if (all.some(member => member.role === 'owner')) return
             // Only when the list has the maker with another role
             const own = value.members.findIndex(row => row.principal === `user:${userId}`)
