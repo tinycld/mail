@@ -22,7 +22,13 @@ interface ThreadViewProps {
 export function ThreadView({ id, folder, message }: ThreadViewProps) {
     const thread = useThread(id)
     const canMarkRead = useCanMarkRead(thread.mailbox)
-    const page = usePageActions({ id, folder, rows: thread.rows, canWrite: canMarkRead })
+    const page = usePageActions({
+        id,
+        folder,
+        rows: thread.rows,
+        isWhole: !thread.pages.hasMore && !thread.pages.isStopped,
+        canWrite: canMarkRead,
+    })
     const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
