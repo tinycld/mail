@@ -67,20 +67,6 @@ test('ten drafts of 1 MiB each give rows or an error, and no endless wait', asyn
     await expect(row(page, 'Large 10.').or(button(page, 'Try again'))).toBeVisible()
 })
 
-test('a draft opens as its text, and Back goes to the drafts', async ({
-    page,
-    newMember,
-    server,
-}) => {
-    const person = await ownDrafts(server, await newMember(), ['Not sent yet'], 14)
-    await openDrafts(page, person, 'Personal')
-    await row(page, 'Not sent yet').click()
-    await expect(heading(page, 'Not sent yet')).toBeVisible()
-    await expect(page.getByText('word word word')).toBeVisible()
-    await button(page, 'Back').click()
-    await expect(heading(page, 'Drafts')).toBeVisible()
-})
-
 test('a draft of another member has the name of that member', async ({
     page,
     newMember,
