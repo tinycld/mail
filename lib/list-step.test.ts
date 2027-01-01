@@ -1,0 +1,49 @@
+import { describe, expect, test } from 'vitest'
+import { DRAFTS_PAGE, isListStopped, MOST_ROWS, STATES_PAGE, wantsPage } from './list-step'
+
+const start = { pages: 0, threads: 0 }
+
+describe('wantsPage', () => {
+    test('a page with few threads gets the next one', () => {
+        expect(wantsPage({ pages: 1, threads: 12 }, start, true)).toBe(true)
+    })
+
+    test('a step with 20 new threads is done', () => {
+        expect(wantsPage({ pages: 1, threads: 20 }, start, true)).toBe(false)
+        const later = { pages: 2, threads: 50 }
+        expect(wantsPage({ pages: 3, threads: 69 }, later, true)).toBe(true)
+        expect(wantsPage({ pages: 3, threads: 70 }, later, true)).toBe(false)
+    })
+
+    test('a step has at most 3 pages', () => {
+        expect(wantsPage({ pages: 2, threads: 1 }, start, true)).toBe(true)
+        expect(wantsPage({ pages: 3, threads: 1 }, start, true)).toBe(false)
+    })
+
+    test('the end of the list ends the step', () => {
+        expect(wantsPage({ pages: 1, threads: 1 }, start, false)).toBe(false)
+    })
+})
+
+describe('the stop of the list (G194)', () => {
+    const last = MOST_ROWS / STATES_PAGE
+
+    test('the list stops at 950 rows', () => {
+        expect(MOST_ROWS).toBe(950)
+        expect(last).toBe(10)
+        expect(isListStopped(last - 1, STATES_PAGE, true)).toBe(false)
+        expect(isListStopped(last, STATES_PAGE, true)).toBe(true)
+        expect(wantsPage({ pages: last, threads: 1 }, { pages: last - 1, threads: 0 }, true)).toBe(
+            false
+        )
+    })
+
+    test('a list that ends before that did not stop', () => {
+        expect(isListStopped(last, STATES_PAGE, false)).toBe(false)
+    })
+
+    test('the drafts have the same stop', () => {
+        expect(isListStopped(MOST_ROWS / DRAFTS_PAGE - 1, DRAFTS_PAGE, true)).toBe(false)
+        expect(isListStopped(MOST_ROWS / DRAFTS_PAGE, DRAFTS_PAGE, true)).toBe(true)
+    })
+})
