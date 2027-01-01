@@ -6,6 +6,7 @@ import { MOST_IN_LIST } from '../lib/list-scope'
 import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
+import { THREAD_PAGE } from './use-thread'
 
 /** G156: a message row comes with its text, so a page is small. */
 const PAGE = 10
@@ -29,14 +30,15 @@ function isIn(field: Parameters<typeof inArray>[0], [first, ...more]: ReturnType
 
 /**
  * The message rows of a thread, newest first, and the deliveries of `open`. One list for all cards: each live query is
- * a subscription, and a connection has 100 of them. A message row comes with its texts: the page of a link reads those of
- * `open` only, because its thread has loaded each state down to the linked one. Else the list reads until each card of
- * `loaded` has its row, for the sender and the first words of a closed card.
+ * a subscription, and a connection has 100 of them. The list reads until each card of `loaded` has its row, for the
+ * sender and the first words of a closed card. A message row comes with its texts, and the page of a link loads each
+ * state down to the linked one: it reads the rows of the newest page of the thread and of `open` only.
  */
 export function useMessages(thread: string, loaded: string[], open: string[], isLinked: boolean) {
     const { messages, deliveries } = useMailCollections()
-    const wanted = isLinked ? open : loaded
-    const only = isLinked ? listsOf(open) : null
+    // `loaded` is newest first
+    const wanted = isLinked ? [...new Set([...loaded.slice(0, THREAD_PAGE), ...open])] : loaded
+    const only = isLinked ? listsOf(wanted) : null
     const query = useLiveInfiniteQuery(
         q =>
             q
@@ -50,7 +52,8 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
         { queryKey: ['mail-messages', thread, only?.join(' ') ?? ''], pageSize: PAGE }
     )
     const pages = useListPages(query)
-    // A card that opens changes the query of a link: the rows of the other cards stay until the new ones are in
+    // An old card that opens changes the query of a link: the rows of the other cards stay until the new ones are in.
+    // A held row of a removed message cannot show: a card is drawn only for a state row of the thread, which is live
     const held = useRef(new Map<string, (typeof query.data)[number]>())
     if (!isLinked) held.current.clear()
     for (const row of query.data) held.current.set(row.id, row)
@@ -70,6 +73,8 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
     })
     return {
         byId,
+        /** True for a closed card whose row the page of a link does not read. */
+        isLeftOut: (id: string) => isLinked && !byId.has(id) && !wanted.includes(id),
         isStale: pages.isStale,
         reloadStale: () => {
             reloadSources([messages]).catch(error => logFailure('mail.messages', error))

@@ -185,7 +185,42 @@ test('a hit far down a thread opens and shows, and a message that is gone loads 
     await expect(button(page, 'Show older messages')).toBeVisible()
 })
 
-test('a hit far down a thread of read messages reads the text of the open cards only', async ({
+test('a link into a short thread shows the sender of each closed card', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const first = '<first-of-short@example.test>'
+    await send(server, person, {
+        subject: 'Short',
+        text: 'The word is quoll.',
+        headers: { 'Message-ID': first },
+    })
+    for (let n = 1; n < 4; n += 1) {
+        await send(server, person, {
+            subject: 'Re: Short',
+            text: `Reply ${n}.`,
+            headers: { 'In-Reply-To': first, References: first },
+        })
+    }
+    await openMail(page, person)
+    await page.getByRole('checkbox', { name: /^Select short/i }).click()
+    await act(page, 'Mark as read')
+    await expect(rows(page).first().getByRole('img', { name: 'Unread' })).toHaveCount(0)
+
+    await box(page).fill('quoll')
+    await expect(rows(page).first()).toContainText('quoll')
+    await rows(page).first().click()
+    await expect(
+        page.getByRole('article').filter({ hasText: 'The word is quoll.' })
+    ).toBeInViewport()
+    // The newest card and the linked one are open, so two are closed
+    const closed = page.getByRole('button', { name: /^Show message of .* from writer@/ })
+    await expect(closed).toHaveCount(2)
+})
+
+test('a hit far down a long thread reads the newest 25 messages and the open cards', async ({
     page,
     newMember,
     server,
@@ -221,10 +256,12 @@ test('a hit far down a thread of read messages reads the text of the open cards 
     await expect(linked).toBeInViewport()
     await expect(page.getByText('Answer 29.', { exact: true })).toBeVisible()
 
-    // The newest card and the linked one are open. No other message of the thread came with its text
+    // The newest 25 cards (answers 5 to 29) and the open linked one came with their text, and no message between
     const texts = received.join('\n')
-    expect(texts).toContain('Answer 29.')
-    expect([...texts.matchAll(/Answer (\d+)\./g)].filter(found => found[1] !== '29')).toEqual([])
+    const came = [...texts.matchAll(/Answer (\d+)\./g)].map(found => Number(found[1]))
+    expect(texts).toContain('Answer 5.')
+    expect(Math.min(...came)).toBe(5)
+    await expect(page.getByText('Open to read')).toHaveCount(4)
 
     // The wheel ends the hold on the linked card: a card that opens after it does not move the view back
     await linked.hover()
@@ -232,9 +269,19 @@ test('a hit far down a thread of read messages reads the text of the open cards 
     await expect(linked).not.toBeInViewport()
     const second = page.getByRole('article').nth(1)
     await second.getByRole('button', { name: /^Show message of/ }).click()
-    await expect(second).toContainText('Answer 28.')
+    await expect(second.getByRole('button', { name: /^Hide message of/ })).toBeVisible()
+    // The view learns its new size after a layout, and a move back would come then
+    await page.evaluate(
+        () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    )
     await expect(second).toBeInViewport()
     await expect(linked).not.toBeInViewport()
+
+    // A card with no row reads it when it opens
+    const older = page.getByRole('article').nth(25)
+    await older.getByRole('button', { name: /^Show message of/ }).click()
+    await expect(older).toContainText('Answer 4.')
+    await expect(page.getByText('Open to read')).toHaveCount(3)
 })
 
 test('the next person does not get the search of the one before', async ({
