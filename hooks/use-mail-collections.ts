@@ -16,5 +16,6 @@ export function useMailCollections() {
         threadStates: mail.collection(mailproto.thread_states),
         states: mail.collection(mailproto.states),
         messages: mail.collection(mailproto.messages),
+        deliveries: mail.collection(mailproto.deliveries),
     }
 }

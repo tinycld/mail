@@ -26,6 +26,7 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 | Gap | What is missing | What this package does until then |
 |---|---|---|
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
+| G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage
 
@@ -346,6 +347,8 @@ Per-domain verify runs are serialized via `verifyLocks` so the user-triggered Ve
 `startDomainReverifyLoop` runs every hour: lists every `mail_domains` row where `verified`, `spf_verified`, `dkim_verified` or `return_path_verified` is false, and re-runs verification. `verified` covers receiving only (MX and Provider pass and the provider enrollment is not `no`), so a domain that receives but cannot send yet is re-checked too. The result is persisted back to `verification_details`. So DNS records that propagate slowly eventually flip the row green without user intervention.
 
 ### Image proxy
+
+`mail.imageToken` has no rate limit: only a person who reads the mailbox can call it in a loop.
 
 The proxy endpoint at `/api/mail/image-proxy` is auth-gated by a *query token*, not a header — sandboxed iframes used for rendering HTML email bodies can't send custom headers. The token is a PocketBase auth token resolved via `app.FindAuthRecordByToken`; same token your web client already has.
 

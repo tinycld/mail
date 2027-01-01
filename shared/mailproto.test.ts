@@ -38,6 +38,7 @@ test.each([
     'threads',
     'thread_states',
     'states',
+    'deliveries',
 ])('mailproto/%s has each field of the pin', name => {
     expect(ours(name)).toEqual(theirs(name))
 })
