@@ -11,6 +11,12 @@ const CSS = `
 body { font-family: system-ui, sans-serif; font-size: 14px; padding: 12px; overflow-wrap: anywhere }
 img { max-width: 100%; height: auto }
 pre { white-space: pre-wrap }
+/* In a narrow frame the widths of the sender give way, so that nothing is cut. The HTML has no \`style\`, and a rule wins
+   over an attribute such as \`width\` or \`nowrap\` */
+@media (max-width: 640px) {
+    table, col, tr, th, td { width: auto; min-width: 0; max-width: 100% }
+    th, td, nobr { white-space: normal }
+}
 `
 
 // Fewer than the 6 requests that a browser sends to one server at one time, so the rest of the app does not wait, and

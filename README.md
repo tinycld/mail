@@ -27,6 +27,7 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 |---|---|---|
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, so nobody gets a notification of new mail. A seeded profile has `all` until its next write (the seed runs no hook) |
 | G226 | The delete of a mail address rewrites each message that came in on it, in one transaction, so the removal of a person with a very large mailbox fails | Nothing in code. `help/mailboxes.md` says to disable such an account |
+| G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage
 
@@ -35,6 +36,9 @@ The mail counts for the storage limit of core (`server/storage.ts`, `server/stor
 - A personal mailbox counts for its owner. A shared mailbox counts only for the organization.
 - The mailbox of a removed person keeps that person as its owner, so its bytes stay under that person, also with a new owner.
 - A mailbox in delete keeps its bytes until its row goes, at the end of the delete: a delete of a message row does not change `used_bytes`. A reconcile in the meantime computes it again.
+- One mail to N mailboxes is stored one time but counts N times in the total of the organization.
+- The HTML file that `mailproto` makes from a message is not counted.
+- The list of use by person hides removed people, so their bytes show only in the total, and only the limit of the organization applies to them.
 
 ## Delete of a mailbox
 
@@ -75,7 +79,6 @@ User-facing features:
 - **Realtime updates** — message arrivals, read-state changes, and folder moves propagate via PocketBase's built-in collection-realtime subscriptions (`pbtsdb` `useLiveQuery`). IMAP IDLE notifications are dispatched through an internal mailbox-keyed notifier so IMAP clients see new messages within a second.
 - **Audit logging** — `mail_domains`, `mail_mailboxes`, `mail_mailbox_members`, `mail_addresses`, `mail_mailbox_aliases`, `mail_messages`, and `mail_thread_state` all register with `core/audit` from `registerShared` in `server/register.go`.
 - **Notifications** — every new received `mail_messages` row (not drafts or outgoing mail, see [Notification batcher](#notification-batcher)) is buffered per-user and dispatched in batched core-notify pings every two minutes, so users get one summary notification per cycle instead of one per message. Each user picks the mode, all messages (batched) or important only, in **Settings → Notifications** under **New messages** (`settings/NotificationBatching.tsx`); turning the **New messages** switch off mutes new-mail notifications in both modes. Mail sends a second type, `mail.sender_contained`, only to owners and admins when sender containment (below) suspends an account; its switch in **Settings → Notifications** is **An account suspended after delivery failures (administrators)**. Help topic: `help/notifications.md`.
-- **Storage quota** — `registerShared` (`server/register.go`) registers `mail_messages` / `total_size` as a source with `core/quota`. There is no `quota` block in `manifest.ts`. A mailbox is shared, so there is no `ownerField`: message bytes count toward the deployment-wide ceiling only. A create or growth that would cross it is refused with HTTP 413 `storage limit exceeded`.
 - **Outbound stats** — `registerShared` also registers `sendsSince` (`server/send_gate.go`, which counts `sent` and `bounced` messages since a time) with core's `outboundstats` as `mail`, so the code that composes the app can read how much this deployment has sent.
 - **Sender containment** — `registerShared` also registers `ConcentratedSender` and `ContainSender` (`server/sender_containment.go`) with core's `sendercontainment` as `mail`. A caller passes a time window: `sendercontainment.Find` reports the one account that sent at least 80% of the window's hard bounces and spam complaints, when the window holds 5 or more of them, and `sendercontainment.Contain` disables that account and tells the administrators once: a `notify.Administrators` notice of type `mail.sender_contained` to every owner and admin, which links to Settings → Members. The app has no control to re-enable the account; an owner or admin calls core's `POST /api/account/enable`. Soft bounces and unclassified bounces do not count.
 - **Read-only package access** — a user whose mail access level is below full (`pkgaccess.CanWrite`) is enforced over the protocol servers as well as REST: SMTP submission refuses at AUTH with `535 Your mail access is read-only; sending is not permitted` (`smtp_session.go`), and IMAP answers STORE / APPEND / EXPUNGE / COPY / MOVE / CREATE / DELETE / RENAME with `NO Your mail access is read-only` (`requireWritable` in `imap_session.go`).
@@ -345,6 +348,8 @@ Per-domain verify runs are serialized via `verifyLocks` so the user-triggered Ve
 `startDomainReverifyLoop` runs every hour: lists every `mail_domains` row where `verified`, `spf_verified`, `dkim_verified` or `return_path_verified` is false, and re-runs verification. `verified` covers receiving only (MX and Provider pass and the provider enrollment is not `no`), so a domain that receives but cannot send yet is re-checked too. The result is persisted back to `verification_details`. So DNS records that propagate slowly eventually flip the row green without user intervention.
 
 ### Image proxy
+
+`mail.imageToken` has no rate limit: only a person who reads the mailbox can call it in a loop.
 
 The proxy endpoint at `/api/mail/image-proxy` is auth-gated by a *query token*, not a header — sandboxed iframes used for rendering HTML email bodies can't send custom headers. The token is a PocketBase auth token resolved via `app.FindAuthRecordByToken`; same token your web client already has.
 

@@ -1,6 +1,12 @@
 // The HTML of `GET /api/mailproto/messages/<id>/html`: where its images come from.
 import { expect, test } from 'vitest'
-import { imageAddress, inlinePartIds, remoteImageUrls, rewriteImages } from './mail-html'
+import {
+    imageAddress,
+    inlinePartIds,
+    remoteImageReader,
+    remoteImageUrls,
+    rewriteImages,
+} from './mail-html'
 
 const PARTS = '/api/mailproto/messages/m1/parts/'
 
@@ -43,6 +49,50 @@ test('an address that the sender wrote for the queue of the frame goes away', ()
 
 test('an image that the caller has no address for keeps no source', () => {
     expect(rewriteImages(`<img src="${PARTS}9" alt="logo">`, () => null)).toBe('<img alt="logo">')
+})
+
+/** The URLs that the reader gives for the bytes of `html` in the parts that end at `cuts`. */
+function readInParts(html: string, cuts: number[]) {
+    const bytes = new TextEncoder().encode(html)
+    const reader = remoteImageReader()
+    const urls = [0, ...cuts].flatMap((from, at) => reader.push(bytes.slice(from, cuts[at])))
+    return [...urls, ...reader.end()]
+}
+
+const CUT =
+    'a > "b" = <p title="x > <img data-src=&quot;no&quot;> =" lang="de">ü €</p><img data-src="https://example.test/ü?a=1&amp;b=>2" alt="<b>"><br/><img\r\n width="1" data-src="https://example.test/😀"></p>='
+
+test('a reader of parts gives the same URLs as the whole text, at each byte', () => {
+    const whole = remoteImageUrls(CUT)
+    expect(whole).toHaveLength(2)
+    const length = new TextEncoder().encode(CUT).length
+    const bytes = Array.from({ length: length + 1 }, (_, at) => at)
+    for (const at of bytes) expect([at, readInParts(CUT, [at])]).toEqual([at, whole])
+    expect(readInParts(CUT, bytes)).toEqual(whole)
+})
+
+test('a reader of parts keeps a U+FEFF at the start of a part', () => {
+    const html = '<img data-src="https://example.test/\uFEFFa">'
+    const at = new TextEncoder().encode('<img data-src="https://example.test/').length
+    expect(readInParts(html, [at])).toEqual(['https://example.test/\uFEFFa'])
+})
+
+test('a reader of parts drops a tag above 256 KiB and reads the next one', () => {
+    // Values in quotes, which can hold `>` and `<`, also after the bound
+    const values = ` title="a>b<img data-src=x>"`.repeat(20_000)
+    const html = `<img data-src="https://example.test/big"${values}><img data-src="https://example.test/next">`
+    const parts = Array.from({ length: 10 }, (_, at) => (at + 1) * 60_000)
+    expect(readInParts(html, parts)).toEqual(['https://example.test/next'])
+})
+
+test('a reader of parts keeps a bounded start of a long value', () => {
+    const long = 'x'.repeat(100_000)
+    const html = `<img alt="${long}" data-src="https://example.test/a"><img data-src="https://example.test/${long}">`
+    const parts = Array.from({ length: 30 }, (_, at) => at * 7_000)
+    const [first, second = ''] = readInParts(html, parts)
+    expect(first).toBe('https://example.test/a')
+    // Longer than a request can have, so no picture is asked for with it
+    expect(second).toHaveLength(16 * 1024)
 })
 
 test('the address of a picture is on the server of the page, with the token and the URL', () => {

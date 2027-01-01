@@ -9,8 +9,6 @@ export default defineManifest({
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2', mailproto: '>=0.0.1 <1' },
     // `server/image-proxy.ts` gets the remote images of a mail, from any public host
     capabilities: { fetch: ['*'] },
-    // The route of a picture holds up to 10 MiB and the HTML of a message
-    routeMemoryMb: 32,
     config: {
         imageProxyExtraPort: {
             type: 'int',

@@ -1,5 +1,6 @@
 // The body of a message as the screen shows it: the HTML of `mailproto`, with an address on each image that can load.
 
+import { FerrobaseError } from '@ferrobase/client'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import type { ServerFetch } from '@tinycld/core/client/lib/server-fetch'
 import { refusalCodeOf, refusalOf } from '@tinycld/core/client/lib/server-fetch'
@@ -50,18 +51,45 @@ async function inlineImages(ids: string[], { id, serverFetch, signal }: Source) 
     return new Map(loaded.filter(each => each !== null))
 }
 
-export async function loadBody(source: Source): Promise<Body> {
-    const { id, parts, serverFetch, imageToken, signal } = source
+/** The HTML of the message, or null for a message with no HTML. */
+async function htmlOf({ id, serverFetch, signal }: Source) {
     const response = await serverFetch(`/api/mailproto/messages/${id}/html`, { signal })
-    if (response.status === 404 && (await refusalCodeOf(response)) === 'mail_no_html') {
-        return { html: null, shown: [] }
-    }
+    if (response.status === 404 && (await refusalCodeOf(response)) === 'mail_no_html') return null
     if (!response.ok) throw await refusalOf(response, FAILED)
-    const html = await response.text()
-    const token = remoteImageUrls(html).length > 0 ? await imageToken() : ''
+    return response.text()
+}
+
+const isNotReady = (error: unknown) =>
+    error instanceof FerrobaseError && error.reason === 'body_not_ready'
+
+// G237: the server gives a token only when it has stored the HTML. `mailproto` stores it at a read, and loses that store
+// when the message changes in the same moment (the text of a new message is read then), so one more read stores it. When
+// that store is lost too, there is no token (null), and the next open asks again
+async function tokenFor(source: Source) {
+    try {
+        return await source.imageToken()
+    } catch (error) {
+        if (!isNotReady(error)) throw error
+    }
+    await htmlOf(source)
+    try {
+        return await source.imageToken()
+    } catch (error) {
+        if (!isNotReady(error)) throw error
+        // Else a store that always fails takes the pictures away with no trace. The refusal has nothing of the mail
+        logFailure('mail.body', error)
+        return null
+    }
+}
+
+export async function loadBody(source: Source): Promise<Body> {
+    const { id, parts } = source
+    const html = await htmlOf(source)
+    if (html === null) return { html: null, shown: [] }
+    const token = remoteImageUrls(html).length > 0 ? await tokenFor(source) : ''
     const inline = await inlineImages(inlineToLoad(inlinePartIds(html, id), parts), source)
     const rewritten = rewriteImages(html, image => {
-        if (image.kind === 'remote') return imageAddress(token, image.url)
+        if (image.kind === 'remote') return token === null ? null : imageAddress(token, image.url)
         return image.message === id ? (inline.get(image.part) ?? null) : null
     })
     return { html: rewritten, shown: [...inline.keys()] }
