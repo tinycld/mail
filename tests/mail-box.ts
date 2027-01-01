@@ -12,7 +12,7 @@ import { deliver } from './smtp'
 
 const DOMAIN = 'example.test'
 
-export type Person = NewMember & { address: string }
+export type Person = NewMember & { address: string; mailbox: string }
 
 /** Makes the profile and the personal mailbox of a new account now, not within the hour (G203). */
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
@@ -21,7 +21,8 @@ export async function withMailbox(server: TestServer, member: NewMember): Promis
     const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
     expect(response.status).toBe(200)
     const profile = await findRow(server, 'mailproto/profiles', 'user', member.id)
-    return { ...member, address: `${profile.email_name}@${DOMAIN}` }
+    const mailbox = String(profile.inbox)
+    return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }
 
 /** One mail by SMTP, from a person outside. */
@@ -82,4 +83,12 @@ export async function change(
     await ask(auth, 'write', {
         ops: [{ op: 'update', collection: 'mailproto/states', id: state.id, set }],
     })
+}
+
+/** True when the one message of the thread with this subject is read. */
+export async function isRead(server: TestServer, person: NewMember, subject: string) {
+    const auth = await signInOnDevice(server, person)
+    const thread = await firstRow(auth, 'mailproto/threads', { subject: subject.toLowerCase() })
+    const state = await firstRow(auth, 'mailproto/states', { thread: thread.id })
+    return state.seen === true
 }
