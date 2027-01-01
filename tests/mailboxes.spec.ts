@@ -52,6 +52,7 @@ async function addRow(page: Page, index: number, choice: string | RegExp, role: 
 /** Makes the profile and the personal mailbox of a new account now, not within the hour. */
 async function reconcile(server: Parameters<typeof ownerOf>[0]) {
     const owner = await ownerOf(server)
+    // raw write: no screen starts the reconcile; the server does it by itself each hour
     const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
     expect(response.status).toBe(200)
 }
