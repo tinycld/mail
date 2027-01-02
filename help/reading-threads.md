@@ -30,8 +30,10 @@ Pictures always show. Our server gets them for you, so the sender does not see y
 The files of a message are below its text, with name and size.
 
 - To save a file, press **Download**.
-- To look at a picture, press **Preview**. On the web, a PDF has a preview too.
+- To look at a picture or a PDF, press **Preview**. This works on the web and on a phone.
 - To save the full message as it arrived, press **Download original message**.
+
+On a phone, a saved file goes to the share sheet. An Android device cannot show or save a file over 8 MB, and also not a message of that size: open it on the web.
 
 At most 20 pictures and 10 MB show inside the text of one message. The others are in the list of files.
 

@@ -43,14 +43,17 @@ const partsOf = (value: unknown): MessagePart[] => {
 
 /**
  * A file name from a mail, which anybody wrote: no path, no control character, and no character that is not seen or that
- * turns the direction of the text (`\p{Cf}`), so that `exe.pdf` does not show as `pdf.exe`.
+ * turns the direction of the text (`\p{Cf}`), so that `exe.pdf` does not show as `pdf.exe`. A run of spaces and of
+ * blank characters is one space, and no dot or space ends the name, so that nothing pushes the true end out of view.
  */
 export function safeName(name: string | null | undefined): string {
     const clean = (name ?? '')
-        .replace(/[\p{Cc}\p{Cf}]/gu, '')
+        .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+        // U+2800, the empty braille pattern, is no space to Unicode
+        .replace(/[\s\u2800]+/g, ' ')
         .replace(/[/\\:*?"<>|]/g, '_')
-        .replace(/^[\s.]+/, '')
-        .trim()
+        .replace(/^[ .]+/, '')
+        .replace(/[ .]+$/, '')
     if (clean === '') return 'attachment'
     const letters = [...clean]
     if (letters.length <= MAX_NAME) return clean
@@ -102,8 +105,5 @@ export function inlineToLoad(ids: readonly string[], parts: unknown): string[] {
     return load
 }
 
-/** How the app shows a file itself, or null for a download. A phone has no viewer for a PDF (G38). */
-export function previewKind(type: string, isWeb: boolean): 'image' | 'pdf' | null {
-    if (PICTURES.has(type)) return 'image'
-    return isWeb && type === 'application/pdf' ? 'pdf' : null
-}
+/** True when the app shows a file of this type itself: a picture or a PDF. Each other file is only for a download. */
+export const hasPreview = (type: string) => PICTURES.has(type) || type === 'application/pdf'

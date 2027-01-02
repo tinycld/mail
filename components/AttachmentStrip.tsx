@@ -1,13 +1,12 @@
-import { PdfCanvasViewer } from '@tinycld/core/client/file-viewer/PdfCanvasViewer'
 import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
-import { Platform, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { useMessageFiles } from '../hooks/use-message-files'
 import type { Message } from '../hooks/use-messages'
 import { CARD_EDGE } from '../lib/card-edge'
-import { type Attachment, attachmentsOf, previewKind } from '../shared/attachments'
+import { partAddress } from '../lib/load-body'
+import { type Attachment, attachmentsOf, hasPreview } from '../shared/attachments'
 
 type Files = ReturnType<typeof useMessageFiles>
 
@@ -29,8 +28,7 @@ export function AttachmentStrip({ message, shown }: { message: Message; shown: s
             >
                 <ButtonText>Download original message</ButtonText>
             </Button>
-            <ImageViewer files={files} />
-            <PdfViewer files={files} />
+            <Viewer messageId={message.id} files={files} />
         </View>
     )
 }
@@ -39,9 +37,8 @@ function FileRow({ file, files }: { file: Attachment; files: Files }) {
     return (
         <View className="flex-row flex-wrap items-center gap-2 rounded border border-border p-2">
             <View className="min-w-32 flex-1">
-                <Text numberOfLines={1} className="text-sm text-foreground">
-                    {file.name}
-                </Text>
+                {/* Never cut: the end of a name says what the file is */}
+                <Text className="text-sm text-foreground web:break-all">{file.name}</Text>
                 <Text className="text-xs text-muted-foreground">{formatBytes(file.size)}</Text>
             </View>
             <PreviewButton file={file} files={files} />
@@ -59,46 +56,35 @@ function FileRow({ file, files }: { file: Attachment; files: Files }) {
 }
 
 function PreviewButton({ file, files }: { file: Attachment; files: Files }) {
-    const kind = previewKind(file.type, Platform.OS === 'web')
-    if (kind === null) return null
+    if (!hasPreview(file.type)) return null
     return (
         <Button
             variant="outline"
             size="sm"
             accessibilityLabel={`Preview ${file.name}`}
-            isDisabled={files.open.isPending}
-            onPress={() => files.open.mutate({ file, kind })}
+            onPress={() => files.open(file)}
         >
             <ButtonText>Preview</ButtonText>
         </Button>
     )
 }
 
-function ImageViewer({ files: { preview, close, download } }: { files: Files }) {
-    if (preview?.kind !== 'image') return null
-    const { file, url } = preview
+function Viewer({ messageId, files }: { messageId: string; files: Files }) {
+    const { preview, close, download } = files
+    if (preview === null) return null
     const source = {
-        fileId: file.id,
-        displayName: file.name,
-        mimeType: file.type,
-        size: file.size,
-        url,
+        fileId: `${messageId}/${preview.id}`,
+        displayName: preview.name,
+        mimeType: preview.type,
+        size: preview.size,
+        route: partAddress(messageId, preview.id),
     }
     return (
         <PreviewModal
             isVisible
             source={source}
             onClose={close}
-            onDownload={() => download.mutate(file)}
+            onDownload={() => download.mutate(preview)}
         />
-    )
-}
-
-function PdfViewer({ files: { preview, close } }: { files: Files }) {
-    if (preview?.kind !== 'pdf') return null
-    return (
-        <Dialog isOpen onClose={close} title={preview.file.name} size="full" presentation="dialog">
-            <PdfCanvasViewer file={preview.blob} />
-        </Dialog>
     )
 }
