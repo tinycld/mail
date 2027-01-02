@@ -30,9 +30,9 @@ An admin or an owner of the workspace sees each shared mailbox in this list, wit
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
-When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are.
+When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are, and each address of the personal mailbox of the removed person closes: mail to it is refused (`550`). A new person who gets the same email name gets no address from it, and no screen can open the closed address yet.
 
-The address that the address rule gave to the removed person goes to the personal mailbox of the new owner: new mail to it arrives there. The mail that came before stays in the mailbox of the removed person.
+With a new owner, each address of the personal mailbox of the removed person goes to the personal mailbox of the new owner: new mail to it arrives there. The mail that came before stays in the mailbox of the removed person.
 
 Within an hour, the storage of the mailbox counts for the new owner. An inherited mailbox stays with the person named first, while that person can use it. If that person can no longer use the mailbox, it counts for another owner: the one who was added first. A guest does not count. With no owner who is still here, the storage counts only for the organization.
 

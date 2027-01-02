@@ -12,6 +12,7 @@ import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
+import { withoutDeleted } from './notice-messages'
 import {
     LOST_JOB,
     type LostJob,
@@ -279,7 +280,7 @@ async function tell(tx: Tx, mailbox: string, window: string, notices: readonly N
     const box = await tx.get('mailproto/mailboxes', mailbox, { fields: ['name'] })
     const named = { id: mailbox, name: shownMailboxName(box?.name) }
     const told = new Map<string, string[]>()
-    for (const { messages, users } of notices) {
+    for (const { messages, users } of await withoutDeleted(tx, notices)) {
         const notice = noticeOf(messages, named)
         await notifyUsers(users, { type: TYPE, ...notice }, { key: `mail:${window}` })
         told.set(notice.record.id, [...(told.get(notice.record.id) ?? []), ...users])

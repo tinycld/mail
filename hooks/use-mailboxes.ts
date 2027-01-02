@@ -58,7 +58,8 @@ export function useMailboxes() {
             return box.name || box.displayName || 'Mailbox without a name'
         }
         if (box.owner === user.id) return 'Personal'
-        // The email name of a removed person is free again, so the mailbox has the name of the person
+        // The email name of a removed person can be the name of a new person (who gets no address from it), so the mailbox
+        // has the name of the removed person
         return box.person?.name || box.displayName || 'Mailbox of a removed person'
     }
     const own = (boxes.data ?? []).filter(box => memberships.mailboxIds.has(box.id))
