@@ -82,19 +82,19 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     // The rows above the linked card give its place, and its text is the last thing that it waits for
     const hasLinkedCard = thread.rows.some(row => row.message === message)
     // Its frame draws the text some time after the load of it, and the card has its height only then
-    const [settledCard, setSettledCard] = useState('')
-    const onSettled = useStableCallback((card: string) => {
-        if (card === message) setSettledCard(card)
+    const [isFrameEnded, setFrameEnded] = useState(false)
+    const onFrameEnd = useStableCallback((card: string) => {
+        if (card === message) setFrameEnded(true)
     })
-    const isCardSettled = settledCard === message || !messages.byId.has(message ?? '')
-    const isLinkSettled =
+    const isThreadSettled =
         !linked.isComing &&
-        (!hasLinkedCard ||
-            (turns.isFirstDone && (messages.isReady || messages.isError) && isCardSettled))
+        (!hasLinkedCard || (turns.isFirstDone && (messages.isReady || messages.isError)))
     const isPlaced = useLinkPlace({
         isLink: Boolean(message),
         isReady: thread.isReady,
-        isSettled: isLinkSettled,
+        isThreadSettled,
+        card: hasLinkedCard ? messages.byId.get(message ?? '') : undefined,
+        isFrameEnded,
         place: then =>
             show((to, y) => {
                 // The height of now: the event of the last change can still be on its way
@@ -167,7 +167,7 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
                     onToggle={toggle}
                     onRetry={retry}
                     onMarkRead={markRead}
-                    onSettled={onSettled}
+                    onFrameEnd={onFrameEnd}
                 />
             </View>
         )

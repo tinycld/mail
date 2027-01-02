@@ -40,8 +40,8 @@ interface CardProps {
     onToggle: (id: string, isOpen: boolean) => void
     onRetry: () => void
     onMarkRead: (id: string) => void
-    /** The open card has nothing more to wait for: see `useTextShown`. */
-    onSettled: (message: string) => void
+    /** The frame of the open card ended its loader: see `useTextShown`. */
+    onFrameEnd: (message: string) => void
 }
 
 const isSameList = (a: unknown[], b: unknown[]) =>
@@ -136,7 +136,7 @@ function Shown(props: CardProps & { message: Message }) {
     const { row, canMarkRead, isWanted, onToggle, onMarkRead, message, sent } = props
     const text = useMessageBody(message, isWanted)
     // A text that still loads, is not drawn yet, or cannot show is not read
-    const { isShown, onShown } = useTextShown({ message, text, onSettled: props.onSettled })
+    const { isShown, onShown } = useTextShown({ message, text, onFrameEnd: props.onFrameEnd })
     useMarkRead(row.id, canMarkRead && !row.seen && props.isOnScreen && isShown, onMarkRead)
     const from = message.from_name
         ? `${message.from_name} <${message.from_address ?? ''}>`
