@@ -38,6 +38,13 @@ export const TALKS = { count: 19, messages: 48 }
 export const LISTER = person('long-list', 'Long Lister')
 export const LONG_TALK = { subject: 'Long talk', messages: 1000, older: 3 }
 
+/**
+ * In the environment `test-long-list` too: `TIED_MAILS` mails of one time. A read of the list gets all of them, which is
+ * more threads than a filter of the server takes values.
+ */
+export const TIED = person('tied', 'Tied Times')
+export const TIED_MAILS = 105
+
 /** The names of the shared mailboxes of the two pairs. */
 export const SHARED = { team: 'Team drafts', left: 'Left drafts' }
 

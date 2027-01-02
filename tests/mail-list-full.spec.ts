@@ -189,6 +189,8 @@ test('a next page that waits for the server says so, and comes by itself', async
     // More than one page of 99 messages
     await personWithMail(server, person, 110)
     const down = await serverSwitch(page)
+    // The app waits longer between its tries at each failure, and the test moves its clock past those waits
+    await page.clock.install()
     await openMail(page, person)
     await expect(row(page, 'Mail 110.')).toBeVisible()
 
@@ -207,9 +209,15 @@ test('a next page that waits for the server says so, and comes by itself', async
     await expect(button(page, 'Show older mail')).toHaveCount(0)
     await expect(button(page, 'Try again')).toHaveCount(0)
 
+    // A long loss: the app then waits its longest time before the next try
+    for (let tries = 0; tries < 8; tries += 1) await page.clock.fastForward(30_000)
     await down.stop()
+    // The text ends when the server answers the app again, which is at its next try
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(waiting).toHaveCount(0, { timeout: 500 })
+    }).toPass()
     await scrollTo(page, 'Mail 1.')
-    await expect(waiting).toHaveCount(0)
 })
 
 test('a thread says the same when only its messages are ended', async ({
