@@ -6,7 +6,7 @@ A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a 
 
 ## Rule of the server code
 
-**No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
+**No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `beforeCommit` hook on one of them, and thus no `auditCollection`, and no `before` hook of a create or an update. A `before` hook of a delete is permitted, because a delivery deletes no row: `mailproto/messages` has two. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
 
 So the audit log has no entry for the create or rename of a mailbox (G217). Ferrobase has a native audit of domains, mailboxes, members and addresses, but the screen "Audit log" of core reads only `core/audit_logs`, so an admin does not see those rows. This package makes the entries for all but mailboxes, and one entry for the delete of a mailbox (`server/audit.ts`). They stay until a screen shows the native rows.
 
