@@ -35,7 +35,9 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
 
         const measure = (at: number, then: (y: number, ofCard: number) => void) => {
             const node = nodes.current.get(list[at] ?? '')
-            node?.measureLayout(all, (_x, y, _width, ofCard) => then(y, ofCard))
+            // A card that went away ends this look: what it found stays, also the answers that are still to come
+            if (!node) setTimeout(() => add(found))
+            else node.measureLayout(all, (_x, y, _width, ofCard) => then(y, ofCard))
         }
         // The answers come in the order of the calls, so the last one ends the group
         const collect = (start: number) => {

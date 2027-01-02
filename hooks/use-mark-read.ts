@@ -1,6 +1,7 @@
-import { mutation, useMutation } from '@tinycld/core/client/lib/mutations'
+import { performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
+import { markStates } from '../lib/mark-states'
 import { useMailCollections } from './use-mail-collections'
 import { useStableCallback } from './use-stable-callback'
 
@@ -17,20 +18,20 @@ const isActive = () => AppState.currentState !== 'background'
 
 /**
  * Marks states as read, those of one moment in one write: a write for each card of a long thread changes the thread as
- * many times. A write that fails takes back each of its marks. The function that it gives does not change.
+ * many times. `markStates` says what a failed write does. The function that it gives does not change.
  */
 export function useMarkAsRead() {
     const { states } = useMailCollections()
-    const { mutate } = useMutation({
-        mutationFn: mutation(function* (ids: string[]) {
+    const write = (ids: string[]) =>
+        performMutations(function* () {
             // A message can be removed before the write goes
             const here = ids.filter(id => states.has(id))
             if (here.length === 0) return
             yield states.update(here, drafts => {
                 for (const draft of drafts) draft.seen = true
             })
-        }),
-    })
+        })
+    const { mutate } = useMutation({ mutationFn: (ids: string[]) => markStates(ids, write) })
     const waiting = useRef<string[]>([])
     return useStableCallback((id: string) => {
         waiting.current.push(id)

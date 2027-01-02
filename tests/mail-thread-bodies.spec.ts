@@ -10,7 +10,7 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { fromOutside, type Person, smtpPort, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { row } from './mail-page'
+import { button, row } from './mail-page'
 import { deliverAll } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
@@ -128,6 +128,62 @@ test('a thread of mails with text only asks for no HTML', async ({ page, newMemb
     // there is at most one write for each page
     await expect(cards(page).getByRole('img', { name: 'Unread' })).toHaveCount(0)
     expect(writes.length).toBeLessThanOrEqual(3)
+})
+
+const unread = (page: Page) => page.getByRole('img', { name: 'Unread' })
+
+test('a refused write of the marks sends each mark alone', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Refused', false, 3)
+    // The server refuses the first write, which has the three marks
+    let writes = 0
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            if (frame.t === 'write') writes += 1
+            if (frame.t !== 'write' || writes > 1) return upstream.send(message)
+            const answer = { t: 'error', id: frame.id, code: 'forbidden', message: 'no' }
+            socket.send(JSON.stringify(answer))
+        })
+    })
+    await openMail(page, person)
+    await row(page, 'Refused').click()
+
+    await expect.poll(() => writes).toBe(4)
+    await expect(cards(page).getByRole('img', { name: 'Unread' })).toHaveCount(0)
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+})
+
+test('the marks go also when the person leaves before their write', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Left', false, 3)
+    const { writes } = watch(page)
+    await page.clock.install()
+    await openMail(page, person)
+    await expect(row(page, 'Left')).toBeVisible()
+    // The time stands, and the spec moves it: the write goes 250 ms after the two seconds of the cards
+    await page.clock.pauseAt(Date.now() + 1000)
+    await row(page, 'Left').click()
+    await expect(async () => {
+        await page.clock.runFor(1)
+        expect(await cards(page).getByText(/^To: /).count()).toBe(3)
+    }).toPass()
+
+    await page.clock.runFor(2000)
+    await button(page, 'Back').click()
+    await expect(cards(page)).toHaveCount(0)
+    expect(writes).toHaveLength(0)
+    await page.clock.runFor(300)
+
+    await expect.poll(() => writes.length).toBe(1)
+    await page.clock.resume()
+    await expect(row(page, 'Left')).toBeVisible()
+    await expect(unread(page)).toHaveCount(0)
 })
 
 const GONE = '01ZZZZZZZZZZZZZZZZZZZZZZZZ'

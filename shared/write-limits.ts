@@ -13,6 +13,12 @@
 export const MOST_STATES_IN_A_WRITE = 900
 
 /**
+ * The most state rows in one write of the marks as read of open messages. One write can have as many marks as the
+ * thread has open cards, which has no bound, and `MOST_STATES_IN_A_WRITE` does not prove 950.
+ */
+export const MOST_MARKS_IN_A_WRITE = 100
+
+/**
  * The most member rows of a new shared mailbox, the row of its maker included. The create is one write, and the audit
  * hook of its member rows has 100 ms of CPU. Measured on an M4 Pro with other work (load 160 to 190), with that limit at
  * a quarter: 100 rows passed 20 of 20 writes, 150 rows 19 of 20. The hook takes some 11 ms of CPU for 100 rows there
