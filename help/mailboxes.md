@@ -30,7 +30,7 @@ An admin or an owner of the workspace sees each shared mailbox in this list, wit
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
-When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are, and each address of the personal mailbox of the removed person closes: mail to it is refused (`550`). A new person who gets the same email name gets no address from it, and no screen can open the closed address yet.
+When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are, and each address of the personal mailbox of the removed person closes: mail to it is refused (`550`). A new person with the same email name does not get that address: the server gives them the name with a number. An admin or an owner can give them the closed address (see [Closed addresses](#closed-addresses)).
 
 With a new owner, each address of the personal mailbox of the removed person goes to the personal mailbox of the new owner: new mail to it arrives there. The mail that came before stays in the mailbox of the removed person.
 
@@ -77,6 +77,22 @@ To add an address, open the mailbox and click **Add address**. Only an admin or 
 To remove an address, click the cross next to it. New mail to it is then refused, also when the domain has a `*` address. The mail that came before stays. To use the address again, add it again. Only an admin, or an owner of both mailboxes, can add it to another mailbox.
 
 An address marked **From the domain rule** comes from the setting of a domain. You cannot remove it here.
+
+## Closed addresses
+
+A removed address is closed: mail to it is refused. An address of a removed person with no new owner is closed too.
+
+An admin or an owner of the workspace can open it again:
+
+1. Open **Settings → Closed addresses**. Type the start of the address in the search box to find it. Each address shows the mailbox that it was in.
+2. Click **Open again** to open it in that mailbox, or click **Give to another mailbox** and choose a shared mailbox or a person.
+3. The question says where new mail goes. The mail that came before stays in its mailbox.
+
+Think before you open the address of a removed person again: only the members of the old mailbox can read its new mail.
+
+When the email name of a person who is here is a closed address, an admin sees it at the top of **Shared mailboxes** and of **Closed addresses**, with a button to give the address to that person.
+
+The audit log has one entry for each address that is removed, opened again or given to another mailbox. The removal of a person with no new owner has one entry for each address that closes. With a new owner, the personal mailbox goes to that owner with its addresses, which stay open, and the log has the entry of the new member of the mailbox.
 
 ## Shared state
 

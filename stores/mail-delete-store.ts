@@ -1,4 +1,5 @@
 import { create } from '@tinycld/core/client/lib/store'
+import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import type { Erasable } from '../lib/delete-forever'
 
 /** A delete for good that waits for the person to confirm it. */
@@ -24,3 +25,5 @@ export const useMailDeleteStore = create<MailDeleteState>()((set, get) => ({
         return pending
     },
 }))
+// A question that waits has message ids of the person
+resetOnUserChange(useMailDeleteStore)

@@ -1,5 +1,4 @@
 import { useDb } from '@tinycld/core/client/lib/data-context'
-import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useEffect } from 'react'
 import {
@@ -12,6 +11,7 @@ import {
     takeKept,
 } from '../lib/action-failure'
 import { progressToast, showError } from '../lib/action-toasts'
+import { askToErase, tellEraseFailure } from '../lib/ask-erase'
 import { changeStates, holdStates } from '../lib/change-states'
 import {
     moveChanges,
@@ -96,23 +96,19 @@ export function useThreadActions(
     const ask = useMailDeleteStore(s => s.ask)
     // Reads the messages of the threads in the shown folder, and asks with their count
     const { mutate: askErase } = useMutation({
-        mutationFn: async ({ threads, folder, onDone }: EraseJob) => {
-            const held = await holdStates(states, threads)
-            try {
-                const messages = held.rows
-                    .filter(row => boxes.some(box => box.folders[folder] === row.folder))
-                    .flatMap(({ message, folder: at }) =>
-                        message ? [{ id: message, folder: at }] : []
-                    )
-                if (messages.length > 0) ask({ kind: 'messages', messages, onDone })
-            } finally {
-                await held.release()
-            }
-        },
-        onError: error => {
-            logFailure('mail.delete', error)
-            showError('The messages could not be read. Nothing was deleted.')
-        },
+        mutationFn: ({ threads, folder, onDone }: EraseJob) =>
+            askToErase({
+                hold: () => holdStates(states, threads),
+                pick: rows =>
+                    rows
+                        .filter(row => boxes.some(box => box.folders[folder] === row.folder))
+                        .flatMap(({ message, folder: at }) =>
+                            message ? [{ id: message, folder: at }] : []
+                        ),
+                isGone: () => db?.isClosed ?? true,
+                ask: messages => ask({ kind: 'messages', messages, onDone }),
+            }),
+        onError: error => tellEraseFailure(error, showError),
     })
 
     return {

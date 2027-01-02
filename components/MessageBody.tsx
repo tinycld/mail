@@ -2,7 +2,7 @@ import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
-import { useMessageBody } from '../hooks/use-message-body'
+import type { useMessageBody } from '../hooks/use-message-body'
 import type { Message } from '../hooks/use-messages'
 import { CARD_EDGE } from '../lib/card-edge'
 import { AttachmentStrip } from './AttachmentStrip'
@@ -23,9 +23,14 @@ pre { white-space: pre-wrap }
 // fewer than the places of one user at the image route
 const PICTURES_AT_ONCE = 4
 
-/** The text of a message and its files. `isWanted` is false while the card waits for its turn to load. */
-export function MessageBody({ message, isWanted }: { message: Message; isWanted: boolean }) {
-    const { body, isError, retry } = useMessageBody(message, isWanted)
+/** The text of a message and its files. `text` is `useMessageBody` of the message, which its card asks. */
+export function MessageBody({
+    message,
+    text: { body, isError, retry },
+}: {
+    message: Message
+    text: ReturnType<typeof useMessageBody>
+}) {
     // A load that fails for a body that is here already keeps that body
     if (isError && !body) return <Failed retry={retry} message={message} />
     // The height keeps the place of the card, so that the cards below it do not all look near the screen

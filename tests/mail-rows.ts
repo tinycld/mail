@@ -33,6 +33,11 @@ export async function insertRows(server: Server, collection: string, rows: objec
     return ids
 }
 
+/** Changes one row as the seeded owner: what another manager does at the same time. */
+export async function updateRow(server: Server, collection: string, id: string, set: object) {
+    await ask(server, 'write', { ops: [{ op: 'update', collection, id, set }] })
+}
+
 /** The first row with this value, as the seeded owner reads it. */
 export async function findRow(server: Server, collection: string, field: string, value: string) {
     const where = { [field]: { _eq: value } }

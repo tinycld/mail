@@ -5,6 +5,7 @@ import { formatDateTime } from '@tinycld/core/shared/lib/format-utils'
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useMarkRead } from '../hooks/use-mark-read'
+import { useMessageBody } from '../hooks/use-message-body'
 import type { Delivery, Message } from '../hooks/use-messages'
 import type { ThreadMessage } from '../hooks/use-thread'
 import { CARD_EDGE } from '../lib/card-edge'
@@ -33,6 +34,8 @@ interface CardProps {
     canMarkRead: boolean
     /** False while the open card waits for its turn to load its HTML. */
     isWanted: boolean
+    /** The person sees this card now: see `isOnScreen`. */
+    isOnScreen: boolean
     onToggle: (id: string, isOpen: boolean) => void
     onRetry: () => void
     onMarkRead: (id: string) => void
@@ -128,7 +131,10 @@ function OpenContent(props: CardProps) {
 
 function Shown(props: CardProps & { message: Message }) {
     const { row, canMarkRead, isWanted, onToggle, onMarkRead, message, sent } = props
-    useMarkRead(row.id, canMarkRead && !row.seen, onMarkRead)
+    const text = useMessageBody(message, isWanted)
+    // A text that still loads, or did not load, is not read. A message with a virus shows all that it has
+    const hasText = text.body !== undefined || message.verdict === 'virus'
+    useMarkRead(row.id, canMarkRead && !row.seen && props.isOnScreen && hasText, onMarkRead)
     const from = message.from_name
         ? `${message.from_name} <${message.from_address ?? ''}>`
         : (message.from_address ?? '')
@@ -153,7 +159,7 @@ function Shown(props: CardProps & { message: Message }) {
             <View className={CARD_EDGE}>
                 <DeliveryBadge rows={sent} />
             </View>
-            <Content message={message} isWanted={isWanted} />
+            <Content message={message} text={text} />
         </>
     )
 }
@@ -168,7 +174,7 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 }
 
 // The server gives neither the text nor the files of such a message
-function Content({ message, isWanted }: { message: Message; isWanted: boolean }) {
+function Content({ message, text }: { message: Message; text: ReturnType<typeof useMessageBody> }) {
     if (message.verdict === 'virus') {
         return (
             <Text className={`py-3 text-sm text-danger ${CARD_EDGE}`}>
@@ -176,7 +182,7 @@ function Content({ message, isWanted }: { message: Message; isWanted: boolean })
             </Text>
         )
     }
-    return <MessageBody message={message} isWanted={isWanted} />
+    return <MessageBody message={message} text={text} />
 }
 
 function GutterMark({ isVisible }: { isVisible: boolean }) {

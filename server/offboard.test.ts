@@ -207,14 +207,61 @@ test('a removal with no new owner closes the address and changes no message of i
         )
     const addresses = () =>
         inDatabase('SELECT closed FROM mailproto_addresses WHERE mailbox = ?', leaver.mailbox)
-    await untilPasses(async () => expect(messages()[0]?.delivered_to).toBeTruthy())
+    // After the delivery, `mailproto` writes the text of the attachments, also of a mail with none: a write that is
+    // not there yet would count as one of the removal
+    await untilPasses(async () =>
+        expect(
+            inDatabase(
+                'SELECT attachment_text FROM mailproto_messages WHERE mailbox = ?',
+                leaver.mailbox
+            )
+        ).toEqual([{ attachment_text: '' }])
+    )
     const before = messages()
+    expect(before[0]?.delivered_to).toBeTruthy()
 
     expect((await remove(leaver)).status).toBe(200)
 
     expect(addresses()).toEqual([{ closed: 1 }])
     // Each change of a row raises its `_version`
     expect(messages()).toEqual(before)
+})
+
+test('a removal with no new owner has one entry for each address that it closes', async () => {
+    const leaver = await person('Closed Leaver')
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const second = newId()
+    await insert(owner, 'mailproto/addresses', {
+        id: second,
+        local_part: 'second-of-leaver',
+        domain: String(domain?.id),
+        mailbox: leaver.mailbox,
+    })
+    const ids = inDatabase(
+        'SELECT id FROM mailproto_addresses WHERE mailbox = ?',
+        leaver.mailbox
+    ).map(({ id }) => String(id))
+    expect(ids).toHaveLength(2)
+
+    expect((await remove(leaver)).status).toBe(200)
+
+    const removed = (await rows(owner, 'core/audit_logs')).filter(
+        entry => entry.verb === 'removed' && ids.includes(String(entry.resource_id))
+    )
+    const expected = (label: string) =>
+        expect.objectContaining({
+            actor: owner.id,
+            resource_type: 'mailproto/addresses',
+            resource_label: label,
+            metadata: { mailbox: 'Closed Leaver' },
+        })
+    expect(removed).toHaveLength(2)
+    expect(removed).toEqual(
+        expect.arrayContaining([
+            expected(leaver.address),
+            expected('second-of-leaver@example.test'),
+        ])
+    )
 })
 
 test('a disabled person hands over the mailbox in the same way', async () => {

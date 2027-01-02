@@ -5,6 +5,7 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { ClosedNameNotice } from '../components/ClosedNameNotice'
 import { CreateMailboxDialog } from '../components/CreateMailboxDialog'
 import { MailboxDrawer } from '../components/MailboxDrawer'
 import { MailboxList } from '../components/MailboxList'
@@ -31,6 +32,7 @@ function useMailboxScreen() {
     const [creations, setCreations] = useState(0)
     const [isCreating, setCreating] = useState(false)
     return {
+        isAdmin,
         list,
         domains,
         canCreate: canWrite && isAdmin,
@@ -63,6 +65,7 @@ function MailboxScreen() {
                     />
                     <HelpIcon topic="mail:mailboxes" />
                 </View>
+                <ForAdmin isVisible={screen.isAdmin} />
                 <MailboxList
                     mailboxes={screen.list.mailboxes}
                     isReady={screen.list.isReady}
@@ -79,6 +82,11 @@ function MailboxScreen() {
             </View>
         </KeyboardScrollView>
     )
+}
+
+function ForAdmin({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <ClosedNameNotice />
 }
 
 function NewButton({

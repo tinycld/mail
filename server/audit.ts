@@ -19,6 +19,7 @@ import {
     findNamed,
     viaOf,
 } from '@tinycld/core/server/audit'
+import { addressLabels, MOST_IN_LIST, personNames } from './audit-names'
 import { mailboxesInDelete } from './delete-mark'
 
 auditCollection({ hooks }, 'mailproto/domains', { label: 'name', typeName: 'Mail domain' })
@@ -38,9 +39,6 @@ const unlessDeleting: AuditHooks = {
         })
     },
 }
-
-// The server takes at most 100 values in one list of a filter
-const MOST_IN_LIST = 100
 
 interface Mailbox {
     kind: string
@@ -63,6 +61,20 @@ async function findMailboxes(db: AuditHookDb, ids: readonly string[]) {
     return found
 }
 
+/**
+ * The name of each of these mailboxes in the log. A personal mailbox has the name of its owner: a person can change the
+ * name of the mailbox, and the log must still say whose mail it is.
+ */
+async function mailboxNames(db: AuditHookDb, ids: readonly string[]) {
+    const mailboxes = await findMailboxes(db, ids)
+    const owners = [...mailboxes.values()].map(({ owner }) => textOf(owner)).filter(Boolean)
+    const people = await personNames(db, owners)
+    return (id: string) => {
+        const mailbox = mailboxes.get(id)
+        return mailbox?.kind === 'personal' ? people.get(textOf(mailbox.owner)) : mailbox?.name
+    }
+}
+
 // A row of two ids says nothing to a person. The label is who got the right, and on which mailbox
 auditCollection({ hooks: unlessDeleting }, 'mailproto/members', {
     typeName: 'Member of a mailbox',
@@ -70,16 +82,9 @@ auditCollection({ hooks: unlessDeleting }, 'mailproto/members', {
         const ids = (field: string) =>
             records.map(record => textOf(record[field])).filter(id => id !== '')
         // The delete of a mailbox takes its rows, and then the mailbox is not there to read
-        const mailboxes = await findMailboxes(db, ids('mailbox'))
-        const owners = [...mailboxes.values()].map(({ owner }) => textOf(owner)).filter(Boolean)
-        const people = await findNamed(db, 'users', [...ids('user'), ...owners])
+        const mailboxName = await mailboxNames(db, ids('mailbox'))
+        const people = await personNames(db, ids('user'))
         const groups = await findNamed(db, 'user_groups', ids('group_id'))
-        // A personal mailbox has the name of its owner: a person can change the name of the mailbox, and the log must still
-        // say whose mail it is
-        const mailboxName = (id: string) => {
-            const mailbox = mailboxes.get(id)
-            return mailbox?.kind === 'personal' ? people.get(textOf(mailbox.owner)) : mailbox?.name
-        }
         return records.map(({ user, group_id, mailbox }) => {
             const who = people.get(textOf(user)) ?? groups.get(textOf(group_id))
             if (!who) return null
@@ -107,7 +112,75 @@ export function logMailboxDeleted(
     })
 }
 
-auditCollection({ hooks: unlessDeleting }, 'mailproto/addresses', {
-    label: 'local_part',
-    typeName: 'Mail address',
+type Change = Parameters<Parameters<AuditHooks['beforeCommit']>[1]>[0]['changes'][number]
+
+// A person removes an address, opens it again or gives it to another mailbox. "Updated" with the ids of two mailboxes
+// says nothing of that, so these changes have their own entry and no generic one
+const isRemoveOrGive = ({ record, old }: Change) =>
+    record !== null &&
+    old !== null &&
+    (Boolean(record.closed) !== Boolean(old.closed) ||
+        textOf(record.mailbox) !== textOf(old.mailbox) ||
+        textOf(record.group_id) !== textOf(old.group_id))
+
+auditCollection(
+    {
+        hooks: {
+            beforeCommit: (address, run) =>
+                unlessDeleting.beforeCommit(address, context =>
+                    run({
+                        ...context,
+                        changes: context.changes.filter(change => !isRemoveOrGive(change)),
+                    })
+                ),
+        },
+    },
+    'mailproto/addresses',
+    {
+        typeName: 'Mail address',
+        async labelRecords(records, db) {
+            const labelOf = await addressLabels(
+                db,
+                records.map(record => textOf(record.domain))
+            )
+            return records.map(record => labelOf(textOf(record.local_part), textOf(record.domain)))
+        },
+    }
+)
+
+/** What the entry says of the mailbox, or of the group, that the address delivers to. */
+async function targetNames(db: AuditHookDb, rows: readonly Change['old'][]) {
+    const ids = (field: string) => rows.map(row => textOf(row?.[field])).filter(id => id !== '')
+    const mailboxName = await mailboxNames(db, ids('mailbox'))
+    const groups = await findNamed(db, 'user_groups', ids('group_id'))
+    return (row: Change['old']) =>
+        mailboxName(textOf(row?.mailbox)) ?? groups.get(textOf(row?.group_id)) ?? null
+}
+
+hooks.beforeCommit('mailproto/addresses', async ({ changes, user, db }) => {
+    const done = changes.filter(isRemoveOrGive)
+    if (user === null || done.length === 0) return
+    const nameOf = await targetNames(
+        db,
+        done.flatMap(({ record, old }) => [record, old])
+    )
+    const labelOf = await addressLabels(
+        db,
+        done.map(({ record }) => textOf(record?.domain))
+    )
+    for (const { id, record, old } of done) {
+        const isRemoved = Boolean(record?.closed)
+        await auditEvent(db, {
+            key: null,
+            verb: isRemoved ? 'removed' : 'reopened',
+            resourceType: 'mailproto/addresses',
+            resourceId: id,
+            label: labelOf(textOf(record?.local_part), textOf(record?.domain)),
+            actor: user.id,
+            via: viaOf(user.session),
+            metadata: isRemoved
+                ? { mailbox: nameOf(record) }
+                : { old_mailbox: nameOf(old), new_mailbox: nameOf(record) },
+        })
+    }
 })
