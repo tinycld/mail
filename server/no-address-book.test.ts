@@ -119,5 +119,9 @@ test('an unknown "sender is in my contacts" matches neither way', async () => {
         ])
     }
     const states = await rows(person, 'mailproto/states')
-    expect(states).toMatchObject([{ seen: false, flagged: false }])
+    const folders: Row[] = await rows(person, 'mailproto/folders')
+    const special = (id: unknown) => folders.find(folder => folder.id === id)?.special
+    expect(states.map(state => ({ ...state, folder: special(state.folder) }))).toMatchObject([
+        { folder: 'inbox', seen: false, flagged: false },
+    ])
 })
