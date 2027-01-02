@@ -21,6 +21,7 @@ import { X } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { useAddressRules } from '../hooks/use-address-rules'
+import { useClosedAddresses } from '../hooks/use-closed-addresses'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { principalColumns, usePrincipals } from '../hooks/use-principals'
 import { type CreateValues, createSchema } from '../lib/address-schema'
@@ -50,6 +51,7 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
         },
     })
     const record = useNewRecordId()
+    const closed = useClosedAddresses()
     // The same rows at each try: after a lost answer the next save then finds them
     const [ids] = useState(() => ({
         creator: newId(),
@@ -58,6 +60,14 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
     const create = useMutation({
         mutationFn: (values: CreateValues) => {
             const rowIdOf = new Map(values.members.map(member => [member.principal, member.rowId]))
+            // A removed address keeps its row, which this save opens
+            const reopened = new Set<string>()
+            for (const domain of values.domains) {
+                const removed = closed.find(values.local_part, domain)
+                if (!removed) continue
+                reopened.add(removed.id)
+                ids.addresses.set(domain, removed.id)
+            }
             const stored = {
                 kind: 'shared' as const,
                 name: values.name,
@@ -83,7 +93,8 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                         mailboxes.insert({ id, kind: stored.kind, name: stored.name })
                         for (const row of stored.members) members.insert({ ...row, mailbox: id })
                         for (const row of stored.addresses) {
-                            addresses.insert({ ...row, mailbox: id })
+                            if (reopened.has(row.id)) closed.open(row.id, id)
+                            else addresses.insert({ ...row, mailbox: id })
                         }
                     }),
                 change: (id, changed) =>

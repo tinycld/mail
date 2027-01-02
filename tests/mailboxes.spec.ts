@@ -13,11 +13,14 @@ import {
     settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
+import { mail } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { heading } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
-import { E2E_MAIL_SERVER } from './mail-server'
 
-test.use(E2E_MAIL_SERVER)
+test.use(E2E_SMTP_SERVER)
+test.beforeAll(startDns)
+test.afterAll(stopDns)
 
 type Page = Parameters<typeof login>[0]
 
@@ -203,7 +206,50 @@ test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
     await makeMailbox(page, 'Next', 'temporary')
 })
 
-test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
+test('a removed address that has mail goes, and comes back in this or another mailbox', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await makeMailbox(page, 'Front', 'front')
+    await makeMailbox(page, 'Back', 'back')
+    await row(page, 'Front').click()
+    const add = async (local: string) => {
+        await button(page, 'Add address').click()
+        await field(page, 'Address before the @').fill(local)
+        await button(page, 'Add').click()
+    }
+    const removeIt = async (value: string) => {
+        await button(page, `Remove ${value}`).click()
+        await dialog(page, 'Remove address')
+            .getByRole('button', { name: 'Remove', exact: true })
+            .click()
+        await expect(address(page, value)).toHaveCount(0)
+    }
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'Kept')
+
+    await removeIt('visitors@example.test')
+    await expect(mail(server, 'visitors@example.test', 'Refused')).rejects.toThrow('550')
+
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'Taken again')
+
+    await removeIt('visitors@example.test')
+    await page.keyboard.press('Escape')
+    await expect(row(page, 'Front')).not.toContainText('visitors@example.test')
+    await row(page, 'Back').click()
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'To the back')
+})
+
+test('an admin removes an owner, and leaves as an owner', async({ page, newMember }) => {
     const admin = await newMember('admin')
     const owner = await newMember()
     await loginAs(page, admin.email, admin.password)

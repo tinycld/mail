@@ -1,9 +1,10 @@
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
-import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { SelectInput, TextInput, useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { useAddressRules } from '../hooks/use-address-rules'
+import { useClosedAddresses } from '../hooks/use-closed-addresses'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { type AddressValues, addressSchema } from '../lib/address-schema'
 import { asFieldError, takenText } from '../lib/refusals'
@@ -23,6 +24,11 @@ const REFUSALS: Record<string, [string, string]> = {
     invalid_row: ['domain', 'This domain does not exist now'],
 }
 
+const ELSEWHERE: [string, string] = [
+    'local_part',
+    'This address was removed from another mailbox. Only an admin, or an owner of both mailboxes, can add it here.',
+]
+
 function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
     const { addresses } = useMailCollections()
     const rules = useAddressRules()
@@ -31,8 +37,15 @@ function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
         defaultValues: { local_part: '', domain: domains[0]?.id ?? '' },
     })
     const record = useNewRecordId()
+    const closed = useClosedAddresses()
     const add = useMutation({
         mutationFn: ({ local_part, domain }: AddressValues) => {
+            const removed = closed.find(local_part, domain)
+            if (removed) {
+                return performMutations(function* () {
+                    yield atomic(() => closed.open(removed.id, mailboxId))
+                })
+            }
             const values = { mailbox: mailboxId, local_part, domain }
             return saveNewRecord(addresses, record, {
                 values,
@@ -51,7 +64,15 @@ function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
                 operation: 'mail.address.add',
             })
             const taken = takenText(local_part, [rules.domains.get(domain) ?? ''])
-            showError(asFieldError(error, { ...REFUSALS, conflict: ['local_part', taken] }))
+            const removed = closed.find(local_part, domain)
+            const isElsewhere = removed !== undefined && removed.mailbox !== mailboxId
+            showError(
+                asFieldError(error, {
+                    ...REFUSALS,
+                    ...(isElsewhere && { rule_denied: ELSEWHERE }),
+                    conflict: ['local_part', taken],
+                })
+            )
         },
     })
     const submit = form.handleSubmit(values => {

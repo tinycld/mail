@@ -74,6 +74,8 @@ A mailbox can have more than one address. Mail to each address arrives in the sa
 
 To add an address, open the mailbox and click **Add address**. Only an admin or an owner of the workspace can make `*`, `postmaster`, `abuse` or an address with the email name of a person.
 
+To remove an address, click the cross next to it. New mail to it is then refused, also when the domain has a `*` address. The mail that came before stays. To use the address again, add it again. Only an admin, or an owner of both mailboxes, can add it to another mailbox.
+
 An address marked **From the domain rule** comes from the setting of a domain. You cannot remove it here.
 
 ## Shared state

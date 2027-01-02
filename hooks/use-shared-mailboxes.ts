@@ -31,7 +31,9 @@ export function useSharedMailboxes() {
     const rows = (data ?? []).map(box => ({
         ...box,
         name: shownMailboxName(box.name),
+        // A removed address stays as a closed row
         addresses: box.addresses
+            .filter(a => !a.closed)
             .map(a => ({
                 id: a.id,
                 source: a.source,

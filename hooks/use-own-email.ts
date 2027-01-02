@@ -1,5 +1,5 @@
 import { newId } from '@ferrobase/client'
-import { eq } from '@tanstack/db'
+import { and, eq } from '@tanstack/db'
 import { materialize, useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
@@ -21,7 +21,11 @@ export function useOwnEmail() {
     const { data: ownAddresses } = useLiveQuery({
         queryKey: ['mail-own-addresses', inbox ?? ''],
         query: q =>
-            inbox ? q.from({ a: addresses }).where(({ a }) => eq(a.mailbox, inbox)) : null,
+            inbox
+                ? q
+                      .from({ a: addresses })
+                      .where(({ a }) => and(eq(a.mailbox, inbox), eq(a.closed, false)))
+                : null,
     })
     const { data: ownIdentities } = useLiveQuery({
         queryKey: ['mail-own-identities', user.id],
@@ -42,7 +46,7 @@ export function useOwnEmail() {
                 })),
     })
     const known = (ownIdentities ?? []).flatMap(({ addressRow, ...identity }) =>
-        addressRow ? [{ ...identity, address: addressRow }] : []
+        addressRow && !addressRow.closed ? [{ ...identity, address: addressRow }] : []
     )
     // Each personal address stands for its identity, also before one is there
     const candidates = (ownAddresses ?? []).map(address => {
