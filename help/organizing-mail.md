@@ -27,6 +27,15 @@ Open the conversation. The buttons are below its subject. After a move or **Mark
 
 On a phone app, swipe a row to the left to archive it or to move it to the trash.
 
+## To delete forever
+
+A message that is deleted forever does not come back. The app asks first, with the count of the messages.
+
+- To delete some messages, open **Trash** or **Spam**, select the conversations or open one, and press **Delete forever**.
+- To delete all messages of the folder, press **Empty Trash** or **Empty Spam** above the list. A large folder takes some time: a message shows the count. If it stops, press the button again.
+
+In a shared mailbox, the messages are gone for all members.
+
 ## Which messages change
 
 An action changes the messages of the conversation that are in the folder that you opened. In **All Mail** and **Starred**, it does not change messages in **Spam** or **Trash**, and your sent messages stay in **Sent** unless you move the conversation to the trash. A message that arrives during a move stays in the inbox.

@@ -130,6 +130,10 @@ const listsOf = (threads: string[]) =>
         threads.slice(part * MOST_IN_LIST, (part + 1) * MOST_IN_LIST)
     )
 
+/** The state rows of these threads, held until `release`. */
+export const holdStates = (states: States, threads: string[]) =>
+    together(states, listsOf(threads), threads.length)
+
 /**
  * The changes of the action, from the rows as they are at its start. The rows of a small action stay held, for its one
  * write. A large one lets them go: each part reads its own rows again.

@@ -405,6 +405,24 @@ test('a message that goes for good takes its notification and its row', async ()
     expect(await subjectsTo(reader)).toEqual([])
 })
 
+// At once, and not at the daily pass: the notification has the sender and the subject
+test('a message that a member deletes for good takes its notification and its row', async () => {
+    const reader = await person()
+    const team = await shared([reader])
+    const subject = await toTeam(team)
+    await arrived(reader, subject)
+    await endWindows()
+    expect(await subjectsTo(reader)).toEqual([subject])
+    const { message } = await stateOf(reader, subject)
+
+    const answer = await reader.fetch(`/api/mailproto/messages/${message}`, { method: 'DELETE' })
+    expect(answer.status).toBe(200)
+
+    await mail.server.jobs.drain({ withinMs: 60_000 })
+    await untilPasses(() => expect(noticeRows(message)).toBe(0))
+    expect(await subjectsTo(reader)).toEqual([])
+})
+
 test('the daily pass keeps the notification of a mail that is there', async () => {
     const reader = await person()
     const subject = await send(reader)

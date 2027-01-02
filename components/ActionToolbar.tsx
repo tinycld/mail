@@ -22,6 +22,7 @@ const ICONS: Record<ActionId, typeof Archive> = {
     notJunk: ShieldCheck,
     trash: Trash2,
     inbox: FolderInput,
+    erase: Trash2,
     read: MailOpen,
     unread: Mail,
     star: Star,

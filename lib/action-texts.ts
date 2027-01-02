@@ -1,6 +1,6 @@
 // The texts of an action that runs in parts. The counts are messages
 
-export type ActionVerb = 'Moving' | 'Changing' | 'Undoing'
+export type ActionVerb = 'Moving' | 'Changing' | 'Undoing' | 'Deleting'
 
 const count = (n: number) => n.toLocaleString('en-US')
 

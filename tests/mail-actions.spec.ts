@@ -149,6 +149,58 @@ test('spam and trash from the list, and back to the inbox', async ({ page, newMe
     await expect(rows(page)).toHaveCount(2)
 })
 
+test('a message is deleted forever, and Trash and Spam are emptied, each after a question', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const subjects = ['Gone one', 'Gone two', 'Gone three', 'Junk one', 'Stays here']
+    for (const subject of subjects) await mail(server, person.address, subject)
+    for (const subject of subjects.slice(0, 3)) {
+        await change(server, person, subject, { folder: 'trash' })
+    }
+    await change(server, person, 'Junk one', { folder: 'junk' })
+    await openMail(page, person)
+    const asked = (name: string) => page.getByRole('dialog', { name, exact: true })
+    const confirm = (title: string, label = title) =>
+        asked(title).getByRole('button', { name: label, exact: true }).click()
+    // Only Trash and Spam have these
+    await expect(button(page, 'Empty Trash')).toHaveCount(0)
+
+    await showFolder(page, 'Trash')
+    await box(page, 'Gone one').click()
+    await act(page, 'Delete forever')
+    await expect(asked('Delete forever')).toContainText('Delete 1 message forever?')
+    await asked('Delete forever').getByRole('button', { name: 'Cancel' }).click()
+    await expect(row(page, 'Gone one')).toBeVisible()
+    await act(page, 'Delete forever')
+    await confirm('Delete forever')
+    await expect(row(page, 'Gone one')).toHaveCount(0)
+    await expect(rows(page)).toHaveCount(2)
+
+    // From the page of a thread, which goes back to the list
+    await row(page, 'Gone two').click()
+    await act(page, 'Delete forever')
+    await confirm('Delete forever')
+    await expect(heading(page, 'Trash')).toBeVisible()
+    await expect(rows(page)).toHaveCount(1)
+
+    await button(page, 'Empty Trash').click()
+    await expect(asked('Empty Trash')).toContainText('Delete the 1 message in Trash forever?')
+    await confirm('Empty Trash')
+    await expect(rows(page)).toHaveCount(0)
+    await expect(button(page, 'Empty Trash')).toHaveCount(0)
+
+    await showFolder(page, 'Spam')
+    await button(page, 'Empty Spam').click()
+    await confirm('Empty Spam')
+    await expect(rows(page)).toHaveCount(0)
+
+    await showFolder(page, 'Inbox')
+    await expect(row(page, 'Stays here')).toBeVisible()
+})
+
 test('a thread that left the folder of its address still has its actions', async ({
     page,
     newMember,
@@ -330,12 +382,20 @@ test('two members see one state, and a reader sees no action', async ({
 
 test('a person with the level readonly sees no action', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
+    for (const subject of ['Look', 'Binned']) await mail(server, person.address, subject)
+    await change(server, person, 'Binned', { folder: 'trash' })
     await setPackageAccess(server, person.id, 'mail', 'readonly')
-    await withMails(page, server, person, ['Look'])
+    await openMail(page, person)
     await expect(page.getByRole('checkbox')).toHaveCount(0)
     await row(page, 'Look').click()
     await expect(heading(page, 'Look')).toBeVisible()
     await expect(toolbar(page)).toHaveCount(0)
+    // The server does not refuse a delete for good of this level, so no screen offers it
+    await button(page, 'Back').click()
+    await showFolder(page, 'Trash')
+    await expect(row(page, 'Binned')).toBeVisible()
+    await expect(button(page, 'Empty Trash')).toHaveCount(0)
+    await expect(page.getByRole('checkbox')).toHaveCount(0)
 })
 
 test('on a phone, a long press selects, and the actions are in a sheet', async ({

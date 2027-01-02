@@ -11,7 +11,7 @@ import {
     takeKept,
 } from '../lib/action-failure'
 import { progressToast } from '../lib/action-toasts'
-import { changeStates } from '../lib/change-states'
+import { changeStates, holdStates } from '../lib/change-states'
 import {
     moveChanges,
     type RowChange,
@@ -22,6 +22,7 @@ import {
 import type { SpecialFolder, ViewFolder } from '../lib/thread-view'
 import { writeStates } from '../lib/write-states'
 import { useMailActionStore } from '../stores/mail-action-store'
+import { useMailDeleteStore } from '../stores/mail-delete-store'
 import { useMailCollections } from './use-mail-collections'
 import { useMailboxes } from './use-mailboxes'
 
@@ -32,6 +33,12 @@ const DONE: Record<SpecialFolder, string> = {
     trash: 'Moved to trash',
     sent: 'Moved',
     drafts: 'Moved',
+}
+
+interface EraseJob {
+    threads: string[]
+    folder: 'trash' | 'junk'
+    onDone?: () => void
 }
 
 /**
@@ -85,7 +92,27 @@ export function useThreadActions(
     // One for each action: it keeps its view over its parts and its retry
     const viewOfAction = () => decide?.() ?? (() => view)
 
+    const ask = useMailDeleteStore(s => s.ask)
+    // Reads the messages of the threads in the shown folder, and asks with their count
+    const { mutate: askErase } = useMutation({
+        mutationFn: async ({ threads, folder, onDone }: EraseJob) => {
+            const held = await holdStates(states, threads)
+            try {
+                const ids = held.rows
+                    .filter(row => boxes.some(box => box.folders[folder] === row.folder))
+                    .flatMap(row => (row.message ? [row.message] : []))
+                if (ids.length > 0) ask({ kind: 'messages', ids, onDone })
+            } finally {
+                await held.release()
+            }
+        },
+    })
+
     return {
+        eraseThreads: (threads: string[], onDone?: () => void) => {
+            const folder = viewOfAction()([])
+            if (folder === 'trash' || folder === 'junk') askErase({ threads, folder, onDone })
+        },
         moveThreads: (threads: string[], special: SpecialFolder, onDone?: () => void) => {
             const viewOf = viewOfAction()
             run(

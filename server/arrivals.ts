@@ -43,17 +43,31 @@ hooks.after('mailproto/mailboxes', 'delete', async ({ record }) => {
     await jobs.enqueue(MAILBOX_JOB, { mailbox: record.id }, { key: `${MAILBOX_JOB}:${record.id}` })
 })
 
-jobs.define<{ mailbox: string; after?: string }>(MAILBOX_JOB, async ({ payload, db }) => {
-    const { mailbox, after = '' } = mailboxSchema.parse(payload)
-    const next = await deleteMailboxArrivals(db, mailbox, after, budget())
-    if (next !== null) {
-        await jobs.enqueue(
-            MAILBOX_JOB,
-            { mailbox, after: next },
-            { key: `${MAILBOX_JOB}.next:${mailbox}` }
-        )
-    }
+// A message that is deleted for good takes its row at once. One job waits for each mailbox, also for many messages
+hooks.after('mailproto/messages', 'delete', async ({ record }) => {
+    await jobs.enqueue(
+        MAILBOX_JOB,
+        { mailbox: record.mailbox },
+        { key: `${MAILBOX_JOB}:${record.mailbox}` }
+    )
 })
+
+// One at a time: two runs of one mailbox would delete the same rows, and the second one would fail
+jobs.define<{ mailbox: string; after?: string }>(
+    MAILBOX_JOB,
+    async ({ payload, db }) => {
+        const { mailbox, after = '' } = mailboxSchema.parse(payload)
+        const next = await deleteMailboxArrivals(db, mailbox, after, budget())
+        if (next !== null) {
+            await jobs.enqueue(
+                MAILBOX_JOB,
+                { mailbox, after: next },
+                { key: `${MAILBOX_JOB}.next:${mailbox}` }
+            )
+        }
+    },
+    { concurrency: 1 }
+)
 
 // `after` is there when the old rows are gone, and the search for rows with no message goes on
 const cleanupSchema = z.object({ after: z.string().optional() }).nullable()
