@@ -11,7 +11,6 @@ import {
     type TestServer,
     taken,
     testClients,
-    unseen,
     update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -239,14 +238,6 @@ test('the database takes an address of a domain that is not active', async () =>
         coverage: 'manual',
     })
     await insert(boss, ADDRESSES, address('early', box.id, pending))
-})
-
-test('a manager who is no member reads and writes nothing of a mailbox (G209)', async () => {
-    const id = newId()
-    await insert(admin, MAILBOXES, { id, kind: 'shared', name: 'alone' })
-    await insert(admin, MEMBERS, member(id, boss.id, 'owner'))
-    expect((await rows(admin, MAILBOXES)).map(row => row.id)).not.toContain(id)
-    await expect(update(admin, MAILBOXES, id, { name: 'x' })).rejects.toMatchObject(unseen)
 })
 
 // The unique index has `user` and `group_id`, and one of the two is null, so it does not stop a second row. The screen

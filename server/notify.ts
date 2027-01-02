@@ -12,11 +12,14 @@ import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
+import { isBeingDeleted } from './delete-mark'
+import { withoutDeleted } from './notice-messages'
 import {
     LOST_JOB,
     type LostJob,
     lostJob,
     mayLose,
+    readsNotice,
     removeOrphans,
     withdrawLost,
 } from './notify-lost'
@@ -44,7 +47,12 @@ provideNotificationKinds('mail', [
             // One of many mails is about the mailbox: its members read it
             if (collection === 'mailproto/mailboxes') {
                 const box = await db.get('mailproto/mailboxes', id)
-                return box !== null && can(reader, 'read', 'mailproto/mailboxes', box)
+                if (box === null) return false
+                return readsNotice(
+                    reader.id,
+                    () => memberIds(db, id),
+                    () => can(reader, 'read', 'mailproto/mailboxes', box)
+                )
             }
             const message = await db.get('mailproto/messages', id)
             return message !== null && can(reader, 'read', 'mailproto/messages', message)
@@ -93,7 +101,7 @@ async function allRows<R extends { id: string }>(read: (after: string) => Promis
 const byId = [{ field: 'id', direction: 'asc' }] as const
 
 /** The members of a mailbox, direct or by a group. A person can be in the list two times. */
-async function memberIds(db: Db, mailbox: string) {
+async function memberIds(db: Pick<Db, 'find'>, mailbox: string) {
     const members = await allRows(after =>
         db.find('mailproto/members', {
             where: { mailbox: { _eq: mailbox }, id: { _gt: after } },
@@ -273,7 +281,7 @@ async function tell(tx: Tx, mailbox: string, window: string, notices: readonly N
     const box = await tx.get('mailproto/mailboxes', mailbox, { fields: ['name'] })
     const named = { id: mailbox, name: shownMailboxName(box?.name) }
     const told = new Map<string, string[]>()
-    for (const { messages, users } of notices) {
+    for (const { messages, users } of await withoutDeleted(tx, notices)) {
         const notice = noticeOf(messages, named)
         await notifyUsers(users, { type: TYPE, ...notice }, { key: `mail:${window}` })
         told.set(notice.record.id, [...(told.get(notice.record.id) ?? []), ...users])
@@ -431,14 +439,32 @@ hooks.after('group_members', 'delete', async ({ record, db }) => {
 // A deleted mailbox loses its members first, so the job of a lost mailbox takes its notifications. This daily pass takes
 // those of a message that is gone, and those that such a job did not take. It asks for the members, and not for the role:
 // a person who becomes a guest keeps the notifications
-const orphanSchema = z.object({ after: z.string().optional() }).nullable()
+const orphanSchema = z
+    .object({ after: z.string().optional(), mailbox: z.string().optional() })
+    .nullable()
 
-jobs.define<{ after?: string } | null>(ORPHAN_JOB, async ({ payload, db }) => {
+type OrphanPayload = z.infer<typeof orphanSchema>
+
+// A message that is deleted for good takes its notification at once, and not at the daily pass. Not an `after` hook,
+// which stores one run for each deleted message: see the hook of `arrivals.ts`, which also says when this does nothing
+hooks.before('mailproto/messages', 'delete', async ({ record }) => {
+    const { mailbox } = record
+    if (await isBeingDeleted(mailbox)) return
+    await jobs.enqueue(ORPHAN_JOB, { mailbox }, { key: `${ORPHAN_JOB}:${mailbox}` })
+})
+
+const removeGone: Parameters<typeof jobs.define<OrphanPayload>>[1] = async ({ payload, db }) => {
+    // With a mailbox, the rows of that one only
+    const { after: start = '', mailbox: only } = orphanSchema.parse(payload) ?? {}
     await removeOrphans(
         {
             rows: async (after, most) => {
                 const rows = await db.find('mail/notices', {
-                    where: { sent: { _eq: true }, id: { _gt: after } },
+                    where: {
+                        sent: { _eq: true },
+                        id: { _gt: after },
+                        ...(only !== undefined && { mailbox: { _eq: only } }),
+                    },
                     orderBy: byId,
                     fields: ['mailbox', 'users'],
                     limit: most,
@@ -472,12 +498,20 @@ jobs.define<{ after?: string } | null>(ORPHAN_JOB, async ({ payload, db }) => {
                         remove: async id => {
                             await tx.delete('mail/notices', id)
                         },
-                        enqueue: (after, key) => jobs.enqueue(ORPHAN_JOB, { after }, { key }),
+                        enqueue: (after, key) =>
+                            jobs.enqueue(
+                                ORPHAN_JOB,
+                                { after, mailbox: only },
+                                { key: only === undefined ? key : `${key}:${only}` }
+                            ),
                     })
                 ),
         },
-        orphanSchema.parse(payload)?.after ?? ''
+        start
     )
-})
+}
+
+// One at a time: two runs would remove the same rows, and the second one would fail
+jobs.define<OrphanPayload>(ORPHAN_JOB, removeGone, { concurrency: 1 })
 
 cron.schedule(ORPHAN_JOB, '50 3 * * *', ORPHAN_JOB)

@@ -8,6 +8,7 @@ export type ActionId =
     | 'notJunk'
     | 'trash'
     | 'inbox'
+    | 'erase'
     | 'read'
     | 'unread'
     | 'star'
@@ -25,6 +26,8 @@ export function actionsFor(view: ViewFolder, { isAllRead, isAllStarred }: Chosen
     moves.push(view === 'junk' ? 'notJunk' : 'junk')
     if (view !== 'trash') moves.push('trash')
     if (view === 'archive' || view === 'trash' || view === 'all') moves.push('inbox')
+    // For good only from the two folders that a person empties
+    if (view === 'trash' || view === 'junk') moves.push('erase')
     return [...moves, isAllRead ? 'unread' : 'read', isAllStarred ? 'unstar' : 'star']
 }
 
@@ -34,6 +37,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
     notJunk: 'Not spam',
     trash: 'Move to trash',
     inbox: 'Move to inbox',
+    erase: 'Delete forever',
     read: 'Mark as read',
     unread: 'Mark as unread',
     star: 'Add star',

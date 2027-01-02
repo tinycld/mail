@@ -18,7 +18,12 @@ export default function MailPage() {
     return (
         <View className="flex-1 bg-background">
             <DocumentTitle pkg="Mail" title={page.leaf} />
-            <ListHeader title={page.title} mailbox={page.mailboxName} unread={page.unread} />
+            <ListHeader
+                title={page.title}
+                mailbox={page.mailboxName}
+                unread={page.unread}
+                view={page.view}
+            />
             <MailSearch params={params as Record<string, string | undefined>}>
                 <Notice text={page.notice} />
                 <List page={page} />

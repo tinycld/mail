@@ -48,19 +48,7 @@ export async function logRuleChange(
 ) {
     const found = await mailbox(changed.mailbox)
     if (found?.kind === 'personal' && found.owner === owner) return
-    // The correct place for the way `rule` is the type of `via` of `auditEvent` in core, which refuses it. Only
-    // `auditCollection` of core writes it, so this sets it on the row
-    const asRule: AuditDb = {
-        get: (collection, id, options) => db.get(collection, id, options),
-        batch: operations =>
-            db.batch(
-                operations.map(({ create, record }) => ({
-                    create,
-                    record: { ...record, via: 'rule' },
-                }))
-            ),
-    }
-    await auditEvent(asRule, {
+    await auditEvent(db, {
         // The rule and the version name one write, and the server makes both
         key: `${rule}:${changed.version}`,
         verb: 'updated',
@@ -68,7 +56,7 @@ export async function logRuleChange(
         resourceId: changed.state,
         label: [action, await nameOf(db, found)].filter(Boolean).join(': '),
         actor: owner,
-        via: null,
+        via: 'rule',
         metadata: { rule },
     })
 }

@@ -1,9 +1,9 @@
-import { and, eq, inArray, or } from '@tanstack/db'
+import { and, eq } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { useEffect, useRef } from 'react'
-import { MOST_IN_LIST } from '../lib/list-scope'
+import { isIn } from '../lib/is-in'
 import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
@@ -11,23 +11,6 @@ import { THREAD_PAGE } from './use-thread'
 
 /** G156: a message row comes with its text, so a page is small. */
 const PAGE = 10
-
-/** At least one list, and a list of no id still names one, so that a query with it reads no row. */
-function listsOf(ids: string[]): [string[], ...string[][]] {
-    const sorted = ids.toSorted()
-    const [first = '', ...others] = sorted.slice(0, MOST_IN_LIST)
-    const more = Array.from(
-        { length: Math.max(Math.ceil(sorted.length / MOST_IN_LIST) - 1, 0) },
-        (_, at) => sorted.slice((at + 1) * MOST_IN_LIST, (at + 2) * MOST_IN_LIST)
-    )
-    return [[first, ...others], ...more]
-}
-
-function isIn(field: Parameters<typeof inArray>[0], [first, ...more]: ReturnType<typeof listsOf>) {
-    const one = inArray(field, first)
-    const [two, ...rest] = more.map(list => inArray(field, list))
-    return two ? or(one, two, ...rest) : one
-}
 
 /**
  * The message rows of a thread, newest first, and the deliveries of `open`. One list for all cards: each live query is
@@ -39,7 +22,7 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
     const { messages, deliveries } = useMailCollections()
     // `loaded` is newest first
     const wanted = isLinked ? [...new Set([...loaded.slice(0, THREAD_PAGE), ...open])] : loaded
-    const only = isLinked ? listsOf(wanted) : null
+    const only = isLinked ? wanted.toSorted() : null
     const query = useLiveInfiniteQuery(
         q =>
             q
@@ -68,10 +51,10 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
     }, [wantsPage, fetch])
     const waitText = useNextPageWait(isShort && pages.isLoadingMore)
 
-    const lists = listsOf(open)
+    const ofOpen = open.toSorted()
     const sent = useLiveQuery({
-        queryKey: ['mail-deliveries', lists.join(' ')],
-        query: q => q.from({ d: deliveries }).where(({ d }) => isIn(d.message, lists)),
+        queryKey: ['mail-deliveries', ofOpen.join(' ')],
+        query: q => q.from({ d: deliveries }).where(({ d }) => isIn(d.message, ofOpen)),
     })
     return {
         byId,

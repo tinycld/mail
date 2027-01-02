@@ -11,6 +11,7 @@ import {
     type TestServer,
     testClients,
     untilPasses,
+    update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { messagesOf, messagesRequest, statesOf, statesRequest } from '../shared/filter-request'
@@ -229,15 +230,18 @@ test('a mailbox in delete gives a former reader no hit', async () => {
     expect((await searchOf(found.person, 'file')).toArray).toEqual([])
 })
 
-// An address that closes takes no access: a member still reads the mail. A former reader gets nothing by it
-test('a closed address gives a former reader no hit', async () => {
+// An address that closes takes no access: a member still reads the mail. Only the member row gives the hits
+test('a closed address keeps the hits of a member, and the removal of the member takes them', async () => {
     const found = await ownerOfMail()
     await untilPasses(async () => {
         expect((await searchOf(found.person, 'file')).toArray).toHaveLength(1)
     })
 
+    await update(owner, 'mailproto/addresses', found.address, { closed: true })
+
+    expect((await searchOf(found.person, 'file')).toArray).toHaveLength(1)
+
     await remove(keeper, 'mailproto/members', found.member)
-    await remove(owner, 'mailproto/addresses', found.address)
 
     expect((await searchOf(found.person, 'file')).toArray).toEqual([])
 })

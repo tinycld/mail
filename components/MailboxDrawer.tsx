@@ -254,9 +254,12 @@ function RemoveAddressDialog({
 }) {
     const { addresses } = useMailCollections()
     const remove = useMutation({
+        // Closed, not deleted: its mail keeps the link to it, and a delete of a row with mail is refused
         mutationFn: () =>
             atomic(() => {
-                addresses.delete(address.id)
+                addresses.update(address.id, draft => {
+                    draft.closed = true
+                })
             }),
         onSettled: onClose,
     })

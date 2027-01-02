@@ -166,6 +166,57 @@ test('the new owner gets the personal mailbox, its old mail and its arrival rows
     })
 })
 
+// Of `mailproto`, and our hand-over adds the access to the old mail only
+test('new mail to the address of a removed person arrives in the inbox of the new owner', async () => {
+    const leaver = await person('Moved Leaver')
+    const heir = await person('Taking Heir')
+    const post = (subject: string) =>
+        deliver(mail.smtpPort, {
+            from: 'sender@example.test',
+            to: leaver.address,
+            subject,
+            text: 'A text.',
+        })
+    const subjectsIn = (mailbox: string) =>
+        inDatabase('SELECT subject FROM mailproto_messages WHERE mailbox = ?', mailbox).map(
+            row => row.subject
+        )
+    await post('Old')
+
+    expect((await remove(leaver, heir)).status).toBe(200)
+    await post('New')
+
+    expect(subjectsIn(leaver.mailbox)).toEqual(['Old'])
+    expect(subjectsIn(heir.mailbox)).toContain('New')
+    expect(roles(leaver.mailbox)[heir.id]).toBe('owner')
+})
+
+// The address stays as a closed row, so the removal rewrites no message of it, whatever the size of the mailbox
+test('a removal with no new owner closes the address and changes no message of it', async () => {
+    const leaver = await person('Kept Leaver')
+    await deliver(mail.smtpPort, {
+        from: 'sender@example.test',
+        to: leaver.address,
+        subject: 'Kept',
+        text: 'A text.',
+    })
+    const messages = () =>
+        inDatabase(
+            'SELECT delivered_to, _version FROM mailproto_messages WHERE mailbox = ?',
+            leaver.mailbox
+        )
+    const addresses = () =>
+        inDatabase('SELECT closed FROM mailproto_addresses WHERE mailbox = ?', leaver.mailbox)
+    await untilPasses(async () => expect(messages()[0]?.delivered_to).toBeTruthy())
+    const before = messages()
+
+    expect((await remove(leaver)).status).toBe(200)
+
+    expect(addresses()).toEqual([{ closed: 1 }])
+    // Each change of a row raises its `_version`
+    expect(messages()).toEqual(before)
+})
+
 test('a disabled person hands over the mailbox in the same way', async () => {
     const leaver = await person('Dana Disabled')
     const heir = await person('Second Heir')

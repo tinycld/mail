@@ -1,26 +1,29 @@
 // A person with a mailbox, mail for it, and the moves of that mail that no screen has yet
 import { randomUUID } from 'node:crypto'
-import {
-    expect,
-    type NewMember,
-    ownerOf,
-    signInOnDevice,
-    type TestServer,
-} from '@tinycld/core/e2e-helpers'
-import { findRow } from './mail-rows'
+import { expect, type NewMember, signInOnDevice, type TestServer } from '@tinycld/core/e2e-helpers'
 import { deliver, deliverAll, type Mail } from './smtp'
 
 const DOMAIN = 'example.test'
 
 export type Person = NewMember & { address: string; mailbox: string }
 
-/** Makes the profile and the personal mailbox of a new account now, not within the hour (G203). */
+/**
+ * The profile of a new account. The server makes the profile, the personal mailbox and its address by itself, a moment
+ * after the account: a mail before the address goes to the catch-all address of the seed.
+ */
+export async function profileOf(server: TestServer, member: NewMember) {
+    // As the person: no other person reads a personal mailbox
+    const auth = await signInOnDevice(server, member)
+    let profile: Awaited<ReturnType<typeof firstRow>> | undefined
+    await expect(async () => {
+        profile = await firstRow(auth, 'mailproto/profiles', { user: member.id })
+        await firstRow(auth, 'mailproto/addresses', { mailbox: String(profile.inbox) })
+    }).toPass()
+    return profile as Awaited<ReturnType<typeof firstRow>>
+}
+
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
-    const owner = await ownerOf(server)
-    // raw write: no screen runs the reconciler, which else runs once an hour
-    const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
-    expect(response.status).toBe(200)
-    const profile = await findRow(server, 'mailproto/profiles', 'user', member.id)
+    const profile = await profileOf(server, member)
     const mailbox = String(profile.inbox)
     return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }

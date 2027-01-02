@@ -1,4 +1,5 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -51,29 +52,32 @@ function MailboxScreen() {
     const screen = useMailboxScreen()
     const scopeOwner = useShortcutScope('list')
     return (
-        <View testID="shared-mailboxes" className="gap-3">
-            <View className="flex-row items-center gap-2">
-                <NewButton
-                    isVisible={screen.canCreate && screen.domains.isReady}
-                    scopeOwner={scopeOwner}
-                    onPress={screen.startCreate}
+        // The frame of a settings screen of a package does not scroll
+        <KeyboardScrollView contentContainerClassName="p-4">
+            <View testID="shared-mailboxes" className="gap-3">
+                <View className="flex-row items-center gap-2">
+                    <NewButton
+                        isVisible={screen.canCreate && screen.domains.isReady}
+                        scopeOwner={scopeOwner}
+                        onPress={screen.startCreate}
+                    />
+                    <HelpIcon topic="mail:mailboxes" />
+                </View>
+                <MailboxList
+                    mailboxes={screen.list.mailboxes}
+                    isReady={screen.list.isReady}
+                    isError={screen.list.isError}
+                    onOpen={screen.open}
                 />
-                <HelpIcon topic="mail:mailboxes" />
+                <NewMailbox
+                    key={screen.creations}
+                    isOpen={screen.isCreating && screen.canCreate}
+                    domains={screen.domains.active}
+                    onClose={screen.endCreate}
+                />
+                <MailboxDrawer mailbox={screen.opened} onClose={screen.closeDrawer} />
             </View>
-            <MailboxList
-                mailboxes={screen.list.mailboxes}
-                isReady={screen.list.isReady}
-                isError={screen.list.isError}
-                onOpen={screen.open}
-            />
-            <NewMailbox
-                key={screen.creations}
-                isOpen={screen.isCreating && screen.canCreate}
-                domains={screen.domains.active}
-                onClose={screen.endCreate}
-            />
-            <MailboxDrawer mailbox={screen.opened} onClose={screen.closeDrawer} />
-        </View>
+        </KeyboardScrollView>
     )
 }
 

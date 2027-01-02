@@ -21,6 +21,7 @@ import { X } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { useAddressRules } from '../hooks/use-address-rules'
+import { useClosedAddresses } from '../hooks/use-closed-addresses'
 import { useMailCollections } from '../hooks/use-mail-collections'
 import { principalColumns, usePrincipals } from '../hooks/use-principals'
 import { type CreateValues, createSchema } from '../lib/address-schema'
@@ -50,14 +51,22 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
         },
     })
     const record = useNewRecordId()
+    const closed = useClosedAddresses()
     // The same rows at each try: after a lost answer the next save then finds them
     const [ids] = useState(() => ({
         creator: newId(),
         addresses: new Map(domains.map(domain => [domain.id, newId()])),
     }))
     const create = useMutation({
-        mutationFn: (values: CreateValues) => {
+        mutationFn: async (values: CreateValues) => {
             const rowIdOf = new Map(values.members.map(member => [member.principal, member.rowId]))
+            // A removed address keeps its row, which this save opens
+            const reopened = new Set<string>()
+            const held = await closed.read(values.local_part, values.domains)
+            for (const removed of held.rows) {
+                reopened.add(removed.id)
+                ids.addresses.set(removed.domain, removed.id)
+            }
             const stored = {
                 kind: 'shared' as const,
                 name: values.name,
@@ -72,7 +81,7 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                     domain,
                 })),
             }
-            return saveNewRecord(mailboxes, record, {
+            const save = saveNewRecord(mailboxes, record, {
                 values: stored,
                 rows: {
                     members: { collection: members, parent: 'mailbox', position: null },
@@ -83,7 +92,8 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                         mailboxes.insert({ id, kind: stored.kind, name: stored.name })
                         for (const row of stored.members) members.insert({ ...row, mailbox: id })
                         for (const row of stored.addresses) {
-                            addresses.insert({ ...row, mailbox: id })
+                            if (reopened.has(row.id)) closed.open(row.id, id)
+                            else addresses.insert({ ...row, mailbox: id })
                         }
                     }),
                 change: (id, changed) =>
@@ -91,6 +101,11 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                         Object.assign(draft, changed)
                     }),
             })
+            try {
+                await save
+            } finally {
+                await held.release()
+            }
         },
         onSuccess: onClose,
         onError: (error, values) => {

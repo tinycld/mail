@@ -38,6 +38,18 @@ type Member = { mailbox: string; user?: string | null; group_id?: string | null 
 export const mayLose = (old: Member, now: Member) =>
     old.mailbox !== now.mailbox || old.user !== now.user || old.group_id !== now.group_id
 
+/**
+ * Who may have a notification about a mailbox: a member of it who also passes its read rule. The rule alone is not
+ * enough: it lets an admin who is no member read the row of a shared mailbox, and no mail.
+ */
+export async function readsNotice(
+    readerId: string,
+    members: () => Promise<readonly string[]>,
+    mayRead: () => Promise<boolean>
+) {
+    return (await members()).includes(readerId) && mayRead()
+}
+
 /** The row of a notification of many mails has the id of the mailbox, and each other one the id of its message. */
 const recordOf = (row: string, mailbox: string) => ({
     collection: row === mailbox ? 'mailproto/mailboxes' : 'mailproto/messages',

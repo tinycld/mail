@@ -205,7 +205,7 @@ test('a link into a short thread shows the sender of each closed card', async ({
         })
     }
     await openMail(page, person)
-    await page.getByRole('checkbox', { name: /^Select short/i }).click()
+    await page.getByRole('checkbox', { name: /^Select re: short/i }).click()
     await act(page, 'Mark as read')
     await expect(rows(page).first().getByRole('img', { name: 'Unread' })).toHaveCount(0)
 
@@ -244,7 +244,7 @@ test('a hit far down a long thread reads the newest 25 messages and the open car
         socket.on('framereceived', ({ payload }) => received.push(String(payload)))
     )
     await openMail(page, person)
-    await page.getByRole('checkbox', { name: /^Select read/i }).click()
+    await page.getByRole('checkbox', { name: /^Select re: read/i }).click()
     await act(page, 'Mark as read')
     await expect(rows(page).first().getByRole('img', { name: 'Unread' })).toHaveCount(0)
 

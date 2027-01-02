@@ -143,10 +143,8 @@ test('only a manager starts the delete', async () => {
     const before = rowsOf(box.id)
     const outsider = await clients.signIn('member')
     const guest = await clients.signIn('guest')
-    const stranger = await clients.signIn('admin')
-    // An owner of the mailbox who is no manager, a member, a person with no row, and a manager who is no member and so
-    // does not read the mailbox (G209)
-    for (const as of [boss, person, outsider, stranger]) {
+    // An owner of the mailbox who is no manager, a member, and a person with no row
+    for (const as of [boss, person, outsider]) {
         await expect(call(as, box.id, box.name)).rejects.toMatchObject(refused)
     }
     // A guest with no row has no write in Mail
@@ -155,6 +153,21 @@ test('only a manager starts the delete', async () => {
         reason: 'package_no_access',
     })
     await isUnchanged(box, before)
+})
+
+// A manager reads the row of each shared mailbox, and manages it without reading its mail
+test('a manager who is no member deletes a shared mailbox', async () => {
+    const box = await shared('unread')
+    await settleJobs(mail.server)
+    const stranger = await clients.signIn('admin')
+
+    await call(stranger, box.id, box.name)
+
+    await settleJobs(mail.server)
+    await untilPasses(async () => {
+        const left = (await rows(stranger, MAILBOXES)).filter(row => row.id === box.id)
+        expect(left).toEqual([])
+    })
 })
 
 test('a personal mailbox is not deleted, and an unknown id gives the same refusal', async () => {
@@ -223,6 +236,15 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     await settleJobs(mail.server)
     withDatabase(database => fillMailbox(database, box.id, 2500, box.address))
     expect(rowsOf(box.id)).toMatchObject({ mailproto_messages: 2502, mail_arrivals: 2 })
+    const noticeRows = () =>
+        withDatabase(
+            database =>
+                database
+                    .prepare('SELECT count(*) AS n FROM mail_notices WHERE mailbox = ?')
+                    .get(box.id)?.n
+        )
+    // The two mails of the open window
+    expect(noticeRows()).toBe(2)
 
     const mailboxes = await live(person, MAILBOXES)
     const states = await live(person, 'mailproto/states')
@@ -244,6 +266,17 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     await untilPasses(() => expect(rowsOf(box.id).mail_arrivals).toBe(0))
     // The job is at work: the mailbox is still there, and no member reads it
     expect(rowsOf(box.id).mailproto_messages).toBeGreaterThan(0)
+    // No run is stored for each deleted message: such runs go one after the other, and hold each later `after` hook back.
+    // Asked when some parts of messages are gone: before that, no run could be there
+    await untilPasses(() => expect(rowsOf(box.id).mailproto_messages).toBeLessThan(2000))
+    const runsOfMessages = withDatabase(database =>
+        database
+            .prepare(
+                "SELECT count(*) AS n FROM _jobs WHERE name GLOB 'mailproto/messages:delete:*'"
+            )
+            .get()
+    )
+    expect(runsOfMessages?.n).toBe(0)
     // The mailbox cannot be opened again while its mail goes
     await expect(
         insert(admin, MEMBERS, { id: newId(), mailbox: box.id, user: admin.id, role: 'owner' })
@@ -305,6 +338,9 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
         fileRefs: empty.fileRefs + 2,
         searchRows: empty.searchRows + 2,
     })
+    // A row of a message that waits in a window goes when the window ends: no member is left to tell
+    await mail.server.jobs.drain({ withinMs: 150_000 })
+    expect(noticeRows()).toBe(0)
 })
 
 // The owner of a mailbox can write capital letters, and can read the id of another address. So the new name also has a part

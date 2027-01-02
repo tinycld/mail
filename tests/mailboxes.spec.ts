@@ -5,19 +5,22 @@ import {
     login,
     loginAs,
     navigateToPackage,
+    newUserId,
     openSettings,
     openSettingsItem,
-    ownerOf,
     PHONE,
     setPackageAccess,
     settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { heading } from './mail-page'
+import { mail, profileOf, withMailbox } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
+import { heading, section } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
-import { E2E_MAIL_SERVER } from './mail-server'
 
-test.use(E2E_MAIL_SERVER)
+test.use(E2E_SMTP_SERVER)
+test.beforeAll(startDns)
+test.afterAll(stopDns)
 
 type Page = Parameters<typeof login>[0]
 
@@ -51,14 +54,6 @@ async function addRow(page: Page, index: number, choice: string | RegExp, role: 
     await button(page, 'Add a person or a group').click()
     await pick(page, `Member ${index}`, choice)
     await pick(page, `Role of member ${index}`, role)
-}
-
-/** Makes the profile and the personal mailbox of a new account now, not within the hour. */
-async function reconcile(server: Parameters<typeof ownerOf>[0]) {
-    const owner = await ownerOf(server)
-    // raw write: no screen starts the reconcile; the server does it by itself each hour
-    const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
-    expect(response.status).toBe(200)
 }
 
 async function makeMailbox(page: Page, name: string, local: string) {
@@ -160,7 +155,10 @@ test('an admin makes a mailbox, and its owner takes care of it', async ({
     await expect(member(page, admin.email)).toContainText('Member')
     await drawer.getByRole('button', { name: 'Leave mailbox', exact: true }).click()
     await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
-    await expect(row(page, 'Sales')).toHaveCount(0)
+    // The admin still sees the mailbox, and is no member of it
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await expect(drawer.getByRole('button', { name: 'Leave mailbox' })).toHaveCount(0)
+    await expect(row(page, 'Sales')).toContainText('3 members')
 })
 
 test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
@@ -200,6 +198,177 @@ test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
     await makeMailbox(page, 'Next', 'temporary')
 })
 
+test('a removed address that has mail goes, and comes back in this or another mailbox', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await makeMailbox(page, 'Front', 'front')
+    await makeMailbox(page, 'Back', 'back')
+    await row(page, 'Front').click()
+    const add = async (local: string) => {
+        await button(page, 'Add address').click()
+        await field(page, 'Address before the @').fill(local)
+        await button(page, 'Add').click()
+        // The dialog closes when the server has the address. The row shows before that, and a mail would be too early
+        await expect(dialog(page, 'Add address')).toHaveCount(0)
+    }
+    const removeIt = async (value: string) => {
+        await button(page, `Remove ${value}`).click()
+        await dialog(page, 'Remove address')
+            .getByRole('button', { name: 'Remove', exact: true })
+            .click()
+        await expect(address(page, value)).toHaveCount(0)
+        // The row goes before the dialog does, and an Escape would then go to the dialog
+        await expect(dialog(page, 'Remove address')).toHaveCount(0)
+    }
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'Kept')
+
+    await removeIt('visitors@example.test')
+    await expect(mail(server, 'visitors@example.test', 'Refused')).rejects.toThrow('550')
+
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'Taken again')
+
+    await removeIt('visitors@example.test')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page, 'Front')).toHaveCount(0)
+    await expect(row(page, 'Front')).not.toContainText('visitors@example.test')
+    await row(page, 'Back').click()
+    await add('visitors')
+    await expect(address(page, 'visitors@example.test')).toBeVisible()
+    await mail(server, 'visitors@example.test', 'To the back')
+
+    // A new mailbox takes a removed address too
+    await removeIt('visitors@example.test')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page, 'Back')).toHaveCount(0)
+    await makeMailbox(page, 'Side', 'visitors')
+    await mail(server, 'visitors@example.test', 'To the side')
+})
+
+test('a save of an address with no answer of the server ends with an error', async ({
+    page,
+    newMember,
+}) => {
+    let hasAsked = () => {}
+    const asked = new Promise<void>(resolve => {
+        hasAsked = resolve
+    })
+    // The read of the removed addresses gets no answer, as with no network
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = String(message)
+            if (JSON.parse(frame).t !== 'sub' || !frame.includes('"closed"')) {
+                return upstream.send(message)
+            }
+            hasAsked()
+        })
+    })
+    await page.clock.install()
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await fillNewMailbox(page, 'Silent', 'silent')
+    await button(page, 'Create').click()
+
+    await asked
+    await page.clock.fastForward(15_000)
+    await expect(text(page, 'The server did not answer. Try again.')).toBeVisible()
+    await expect(button(page, 'Create')).toBeEnabled()
+})
+
+/** Holds each frame of the app that names `id`, so the read that has it gets no answer until `release`. */
+async function holdReadsOf(page: Page, id: string) {
+    const held: (() => void)[] = []
+    let isOpen = false
+    let hasAsked = () => {}
+    const asked = new Promise<void>(resolve => {
+        hasAsked = resolve
+    })
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            if (isOpen || !String(message).includes(id)) return upstream.send(message)
+            held.push(() => upstream.send(message))
+            hasAsked()
+        })
+    })
+    const release = () => {
+        isOpen = true
+        for (const send of held.splice(0)) send()
+    }
+    return { asked, release }
+}
+
+test('a mailbox of another admin leaves the drawer and its half-written text', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const added = newUserId()
+    const reads = await holdReadsOf(page, added)
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    const name = `Steady ${admin.id.slice(-6)}`
+    await makeMailbox(page, name, `steady-${admin.id.slice(-6).toLowerCase()}`)
+    await row(page, name).click()
+    await button(page, 'Add address').click()
+    await field(page, 'Address before the @').fill('half')
+
+    const other = `Newcomer ${admin.id.slice(-6)}`
+    await insertRows(server, 'mailproto/mailboxes', [{ id: added, kind: 'shared', name: other }])
+    await reads.asked
+
+    await expect(row(page, name)).toHaveCount(1)
+    await expect(field(page, 'Address before the @')).toHaveValue('half')
+    await expect(row(page, other)).toHaveCount(0)
+
+    reads.release()
+    await expect(row(page, other)).toHaveCount(1)
+    await expect(field(page, 'Address before the @')).toHaveValue('half')
+})
+
+test('a new group of a person leaves their mailboxes in the sidebar', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const group = newUserId()
+    const reads = await holdReadsOf(page, group)
+    const person = await newMember()
+    const { address } = await withMailbox(server, person)
+    await mail(server, address, 'Stays open')
+    const name = `Kept ${person.id.slice(-6)}`
+    await makeSharedMailbox(server, name, [{ user: person.id }], 'member')
+    const added = `Joined ${person.id.slice(-6)}`
+    await insertRows(server, 'user_groups', [{ id: group, name: added }])
+    await makeSharedMailbox(server, added, [{ group_id: group }], 'member')
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    await expect(section(page, name)).toBeVisible()
+
+    await insertRows(server, 'group_members', [{ group_id: group, user: person.id }])
+    await reads.asked
+
+    await expect(section(page, name)).toBeVisible()
+    await expect(section(page, added)).toHaveCount(0)
+    await expect(heading(page, 'All Inboxes')).toBeVisible()
+    await expect(page.getByText('Stays open')).toBeVisible()
+
+    reads.release()
+    await expect(section(page, added)).toBeVisible()
+    await expect(section(page, name)).toBeVisible()
+})
+
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
     const admin = await newMember('admin')
     const owner = await newMember()
@@ -224,7 +393,9 @@ test('an admin removes an owner, and leaves as an owner', async ({ page, newMemb
 
     await button(page, 'Leave mailbox').click()
     await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
-    await expect(row(page, 'Desk')).toHaveCount(0)
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await expect(button(page, 'Leave mailbox')).toHaveCount(0)
+    await expect(row(page, 'Desk')).toContainText('1 member')
 })
 
 test('an owner through a group sees where the access comes from', async ({
@@ -250,6 +421,74 @@ test('an owner through a group sees where the access comes from', async ({
     await expect(member(page, name)).toContainText('Owner')
     await expect(page.getByRole('button', { name: `Role of ${name}` })).toHaveCount(0)
     await expect(button(page, `Remove ${name}`)).toHaveCount(0)
+})
+
+// The server takes 100 values in a list, so the app asks for the member rows of the groups in parts
+test('a person in more than 100 groups sees the mailbox of each', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    // A mailbox for each group: whatever the order of the groups is, a cut loses one
+    const stem = `Crew ${person.id.slice(-6)}`
+    const names = Array.from({ length: 101 }, (_, at) => `${stem} ${at}`)
+    const groups = await insertRows(
+        server,
+        'user_groups',
+        names.map(name => ({ name }))
+    )
+    await insertRows(
+        server,
+        'group_members',
+        groups.map(group_id => ({ group_id, user: person.id }))
+    )
+    const mailboxes = await insertRows(
+        server,
+        'mailproto/mailboxes',
+        names.map(name => ({ kind: 'shared', name }))
+    )
+    await insertRows(
+        server,
+        'mailproto/members',
+        mailboxes.map((mailbox, at) => ({ mailbox, role: 'member', group_id: groups[at] }))
+    )
+
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+
+    await expect(page.getByRole('group', { name: new RegExp(`^${stem} `) })).toHaveCount(101)
+    await openMailboxes(page)
+    await expect(row(page, `${stem} 100`)).toContainText('1 member')
+})
+
+test('an admin who leaves a shared mailbox loses it from Mail at once, and keeps it in the settings', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const admin = await newMember('admin')
+    const owner = await newMember()
+    await profileOf(server, admin)
+    const name = `Loading dock ${admin.id.slice(-6)}`
+    await makeSharedMailbox(server, name, [{ user: owner.id }, { user: admin.id }])
+
+    await loginAs(page, admin.email, admin.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    await expect(section(page, name)).toBeVisible()
+
+    await openMailboxes(page)
+    // After all rows of the other tests, so the screen must scroll to it
+    await row(page, name).click()
+    await button(page, 'Leave mailbox').click()
+    await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog(page, name)).toHaveCount(0)
+    await expect(row(page, name)).toContainText('1 member')
+
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'Inbox') })
+    await expect(section(page, name)).toHaveCount(0)
 })
 
 test('an owner through two groups is not told of one', async ({ page, newMember, server }) => {
@@ -301,7 +540,7 @@ test('the dialog of "My email" goes when the level becomes readonly', async ({
     server,
 }) => {
     const person = await newMember()
-    await reconcile(server)
+    await profileOf(server, person)
     await loginAs(page, person.email, person.password)
     await openSettingsItem(page, 'My email', 'mail')
     await page.getByRole('button', { name: /^Change the name for / }).click()
@@ -331,7 +570,7 @@ test('a mailbox with too many members is not deleted', async ({ page, newMember,
 test('a person with the level none gets no screen of Mail', async ({ page, newMember, server }) => {
     const person = await newMember()
     await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
-    await reconcile(server)
+    await profileOf(server, person)
     const denied = page.getByTestId('pkg-access-denied')
     await loginAs(page, person.email, person.password)
     await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
@@ -363,7 +602,7 @@ test('a person with the level readonly gets no control that writes', async ({
     const person = await newMember()
     await makeSharedMailbox(server, 'Quiet', [{ user: person.id }])
     await setPackageAccess(server, person.id, 'mail', 'readonly')
-    await reconcile(server)
+    await profileOf(server, person)
 
     await loginAs(page, person.email, person.password)
     await openMailboxes(page)
@@ -382,12 +621,15 @@ test('a person with the level readonly gets no control that writes', async ({
 
 test('a person sets another address as the default', async ({ page, newMember, server }) => {
     const person = await newMember()
-    await reconcile(server)
-    const profile = await findRow(server, 'mailproto/profiles', 'user', person.id)
+    const profile = await profileOf(server, person)
     const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
     const second = `second.${person.id.toLowerCase()}`
+    // With no choice, the oldest address is the default, by the order of the ids. Another spec of the worker can have
+    // moved the clock of the server forward, so an id of this process can sort before the one of the first address. This
+    // one has the last time of all ids
+    const id = `7ZZZZZZZZZ${newUserId().slice(10)}`
     await insertRows(server, 'mailproto/addresses', [
-        { local_part: second, domain: domain.id, mailbox: profile.inbox },
+        { id, local_part: second, domain: domain.id, mailbox: profile.inbox },
     ])
 
     await loginAs(page, person.email, person.password)

@@ -1,4 +1,5 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { useState } from 'react'
@@ -33,14 +34,15 @@ function OwnAddresses() {
         />
     ))
     return (
-        <View className="gap-3">
+        // The frame of a settings screen of a package does not scroll
+        <KeyboardScrollView contentContainerClassName="gap-3 p-4">
             <View className="flex-row">
                 <HelpIcon topic="mail:mailboxes" />
             </View>
             <NoAddress isVisible={isReady && rows.length === 0} />
             {items}
             <NameDialog address={canWrite ? named : null} onClose={() => setNamed(null)} />
-        </View>
+        </KeyboardScrollView>
     )
 }
 

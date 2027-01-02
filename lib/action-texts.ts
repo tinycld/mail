@@ -1,8 +1,14 @@
 // The texts of an action that runs in parts. The counts are messages
 
-export type ActionVerb = 'Moving' | 'Changing' | 'Undoing'
+export type ActionVerb = 'Moving' | 'Changing' | 'Undoing' | 'Deleting'
 
 const count = (n: number) => n.toLocaleString('en-US')
+
+/** The messages of a delete for good that another person or device moved out of the folder. */
+export const movedText = (n: number) =>
+    n === 1
+        ? '1 message was not deleted, because it moved.'
+        : `${count(n)} messages were not deleted, because they moved.`
 
 export const progressText = (verb: ActionVerb, done: number, total: number) =>
     `${verb} ${count(done)} of ${count(total)}`

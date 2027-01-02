@@ -10,6 +10,8 @@ export interface StateRow {
     seen?: boolean
     flagged?: boolean
     received_at: number
+    /** There on a row of the server. A delete for good names the message. */
+    message?: string
 }
 
 export interface RowValues {

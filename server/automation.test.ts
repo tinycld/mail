@@ -659,8 +659,6 @@ describe('a right that is lost between the arrival and the run', () => {
 describe('what changes between two steps', () => {
     const NOT_SEEN = 'The message is not there, or the author of this rule may not see it now.'
 
-    // G206: no function deletes one message for good, only the delete of its mailbox takes it. So the test deletes the
-    // row with full authority
     test('a message that is deleted before the run is skipped', async () => {
         const person = await newPerson()
         const word = newWord()
@@ -668,7 +666,8 @@ describe('what changes between two steps', () => {
         const asked = await between(word, async () => {
             const arrival = (await rows(person, 'mail/arrivals')).find(row => row.subject === word)
             deleted = String(arrival?.message)
-            await mail.server.records.delete('mailproto/messages', deleted)
+            const path = `/api/mailproto/messages/${deleted}`
+            expect((await person.fetch(path, { method: 'DELETE' })).status).toBe(200)
         })
         const rule = await makeRule(person, [move('archive')], [about(word)])
 

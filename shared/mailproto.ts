@@ -61,6 +61,8 @@ const addresses = collection({
         mailbox: relation('mailboxes', { onDelete: 'cascade' }),
         group_id: relation('user_groups', { onDelete: 'cascade' }),
         source: enumOf(['manual', 'rule'], { required: true, default: 'manual' }),
+        // A removed address stays as a closed row: no mail comes to it, and its messages keep their link
+        closed: bool({ required: true, default: false }),
     },
     rules: {},
 })
@@ -104,6 +106,10 @@ const threads = collection({
         message_count: int({ required: true, default: 0 }),
         has_attachments: bool({ required: true, default: false }),
         participants: text(),
+        // Of the newest message, as it came
+        latest_subject: text(),
+        // At most 10, each with `address` and `name`
+        senders: json(),
     },
     rules: {},
 })

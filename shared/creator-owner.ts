@@ -1,5 +1,5 @@
-// G209: a manager who is not a member of a mailbox reads nothing of it, so a manager who makes one would not see it after
-// the save. Until G209 is done, the create puts that manager in as an owner. This file is all of the interim.
+// A manager who makes a mailbox and is not in the list of its members gets in as an owner. A manager who is no member
+// sees the mailbox in the settings and reads no mail of it. G209 is open: the choice to keep this default stands.
 
 interface MemberEntry {
     /** `user:<id>` or `group:<id>`. */

@@ -4,6 +4,8 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-bre
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
+import type { ThreadListView } from '../lib/thread-view'
+import { EmptyFolderButton } from './EmptyFolderButton'
 import { OpenSidebarButton } from './OpenSidebarButton'
 
 interface ListHeaderProps {
@@ -11,9 +13,11 @@ interface ListHeaderProps {
     /** The mailbox of the view, when the person has more than one. */
     mailbox: string | null
     unread: { isOn: boolean; toggle: () => void } | null
+    /** The view of the page, or null while there is none. */
+    view: ThreadListView | null
 }
 
-export function ListHeader({ title, mailbox, unread }: ListHeaderProps) {
+export function ListHeader({ title, mailbox, unread, view }: ListHeaderProps) {
     const isPhone = useBreakpoint() === 'mobile'
     return (
         <View className="flex-row flex-wrap items-center justify-between gap-2 px-3 py-3 md:px-6">
@@ -25,7 +29,10 @@ export function ListHeader({ title, mailbox, unread }: ListHeaderProps) {
                 <MailboxName name={mailbox} />
                 <HelpIcon topic="mail:folders" size={18} />
             </View>
-            <UnreadToggle unread={unread} />
+            <View className="flex-row items-center gap-2">
+                <EmptyFolderButton view={view} />
+                <UnreadToggle unread={unread} />
+            </View>
         </View>
     )
 }

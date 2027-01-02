@@ -8,6 +8,7 @@ import {
     startArrival,
     writeArrival,
 } from './arrival'
+import { isBeingDeleted } from './delete-mark'
 import { openWindow } from './notify'
 
 registries.provide('mailproto.delivered', input => startArrival(jobs, input))
@@ -43,17 +44,38 @@ hooks.after('mailproto/mailboxes', 'delete', async ({ record }) => {
     await jobs.enqueue(MAILBOX_JOB, { mailbox: record.id }, { key: `${MAILBOX_JOB}:${record.id}` })
 })
 
-jobs.define<{ mailbox: string; after?: string }>(MAILBOX_JOB, async ({ payload, db }) => {
-    const { mailbox, after = '' } = mailboxSchema.parse(payload)
-    const next = await deleteMailboxArrivals(db, mailbox, after, budget())
-    if (next !== null) {
-        await jobs.enqueue(
-            MAILBOX_JOB,
-            { mailbox, after: next },
-            { key: `${MAILBOX_JOB}.next:${mailbox}` }
-        )
-    }
+// A message that is deleted for good takes its row at once. One job waits for each mailbox, also for many messages.
+//
+// Not an `after` hook: that stores one run for EACH deleted message, and the runs go one after the other, so the delete
+// of a large mailbox holds each later `after` hook back for minutes. This `enqueue` is a part of the write.
+//
+// It does nothing for the job that deletes a mailbox, which deletes these rows itself. The mark of the mailbox says so,
+// and not the missing user: the routes of `mailproto` that delete for good give no user too
+hooks.before('mailproto/messages', 'delete', async ({ record }) => {
+    if (await isBeingDeleted(record.mailbox)) return
+    await jobs.enqueue(
+        MAILBOX_JOB,
+        { mailbox: record.mailbox },
+        { key: `${MAILBOX_JOB}:${record.mailbox}` }
+    )
 })
+
+// One at a time: two runs of one mailbox would delete the same rows, and the second one would fail
+jobs.define<{ mailbox: string; after?: string }>(
+    MAILBOX_JOB,
+    async ({ payload, db }) => {
+        const { mailbox, after = '' } = mailboxSchema.parse(payload)
+        const next = await deleteMailboxArrivals(db, mailbox, after, budget())
+        if (next !== null) {
+            await jobs.enqueue(
+                MAILBOX_JOB,
+                { mailbox, after: next },
+                { key: `${MAILBOX_JOB}.next:${mailbox}` }
+            )
+        }
+    },
+    { concurrency: 1 }
+)
 
 // `after` is there when the old rows are gone, and the search for rows with no message goes on
 const cleanupSchema = z.object({ after: z.string().optional() }).nullable()
