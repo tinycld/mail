@@ -1,6 +1,7 @@
 import './guards'
 import './filters'
 import './arrivals'
+import './automation'
 import './offboard'
 import './delete-mailbox'
 import './image-proxy'

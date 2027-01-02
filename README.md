@@ -29,6 +29,7 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 | G200 | A search reads a last term of one letter as a whole word | `cutLastLetter` of `shared/search-form.ts` does not send it, and `hasWordStarting` reads it over the hits. At the pin raise, both go with `letter` of a part |
 | G226 | The delete of a mail address rewrites each message that came in on it, in one transaction, so the removal of a person with a very large mailbox fails | Nothing in code. `help/mailboxes.md` says to disable such an account |
 | G233 | A live list above 10,000 rows cannot recover by itself: a change of view can read the whole view, which the server refuses (`too_many_rows`) | Nothing. The screen shows "Your mail did not load", and **Try again** or a reload of the page gets the list |
+| G241 | The native audit row of a change of a rule cannot name the person or the rule | `server/automation-audit.ts` writes an entry in the log of core for each change of a rule, but not in the own mailbox of its author: one more write for each changed message. It goes with G241 |
 | G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage
@@ -92,29 +93,26 @@ User-facing features:
 
 ## Automation rules
 
-Mail contributes triggers and actions to the workflow-rules engine, so users can build "when this happens, do that" rules without writing code. Definitions live in `tinycld/mail/automation.ts`, declared via `automation: { definitions: 'automation' }` in `manifest.ts` plus a `"./automation"` entry in the package's exports map; the Go-side trigger filters and owner resolvers live in `server/automation.go` (the classified trigger and the extra fields in `server/automation_classified.go`), and the action handlers in `server/automation_actions.go`.
+`server/automation.ts` gives the rules of core one trigger and three actions. The help topic is `help/rules.md`.
 
-**Triggers**
+- **Trigger `mail:message-received`**, "A message arrives": a create in `mail/arrivals`. Fields: subject, sender, sender name, attachments, receiving address. Extra field: "Sender is in my contacts", from the address lookup of core, for a rule of a person. With no answer there is no field, so a condition on it matches neither way. No rule starts for the verdicts `junk` and `virus`.
+- **Actions** `move-to-folder` (archive, trash, spam, inbox), `mark-as-read`, `star-message`. Each one writes the `mailproto/states` row of the message with the rights of the author of the rule at run time. The state is shared by all members of the mailbox. An action writes nothing when the state is as it wants it.
+- **Owners:** each member of the mailbox, direct or through a group. A rule of the organization runs one time for each arrival, and changes only mail that its author can change.
+- **No loop:** `core:send-email` is refused for an arrival with `is_automatic`. No trigger is on a state of a message.
+- **Order:** the actions of the rules of one arrival run one after the other: the rules of the organization by position, then the rules of each person. One slow action delays the rules after it.
+- **Audit:** each change of a state by a rule has two rows, but not in the own personal mailbox of the author of the rule. The entry of this package in the audit log of core (`server/automation-audit.ts`) names the author of the rule as the person, with `via` `rule` and `metadata.rule`. The native row of `mailproto` has `actor_kind` `job` and no person (G241).
+- **Audit, own personal mailbox:** a rule of its owner gets no entry in the log of core. A rule of another member of that mailbox, or of the organization, gets one, with the name of the owner.
+- **An entry that cannot be written** gets no new try: the mail stays changed, and the history of the rule shows the action as failed, which counts toward the 20 failures that turn a rule off.
+- **Lost entries:** the mail is changed and has no entry when the server stops after the change and the author then loses the right or the rule is turned off, or after four stops, or when the 8 s of the action end between the two writes, or when the entry fails.
+- **History of a rule:** core keeps the values of the fields of the trigger in `core/rule_runs` (newest 200 of each rule), also after the delete of the message. The jobs of core hold these values while they wait. The history of a rule of the organization shows them to owners and admins.
 
-- **`mail:message-received`** — "A message arrives". Fires on genuinely inbound mail only; drafts, outbound sends, and bounce records never fire it (enforced server-side by a Go trigger filter, `messageIsInbound`). Exposed fields: `subject`, `sender_email` (labelled "Sender"), `sender_name`, `has_attachments`, `delivered_to` (labelled "Received at address" — the `mail_addresses` row the message arrived at; a condition on it picks an address record, matched by id). Extra fields: `has_sent_to_sender` ("I have sent email to the sender") and `sender_in_contacts` ("Sender is in my contacts"). The server computes them (`receivedFields` in `server/automation_classified.go`) for personal rules only, and offers `sender_in_contacts` only when an address book is installed.
-- **`mail:message-classified`** — "AI classifies a message". A create on core's `classifications` collection. A Go trigger filter (`classificationIsMail` in `server/automation_classified.go`) fires it only for a mail row that is not a preview, has no error, and has a label; the owner is the row's user. Exposed fields: `label_name` ("AI label"), `confidence`, `stage`, `action`. Extra fields: `subject`, `sender_email`, `sender_name`, `archived` ("Archived by AI"), `has_sent_to_sender`, `sender_in_contacts`. The mail actions below act on the classified message.
-- **`mail:message-bounced`** — "A message bounces". A `mail_messages` update watching `delivery_status`. A Go trigger filter (`messageDidBounce` in `server/automation.go`) fires it only when the new status is `bounced` or `spam_complaint`, never on the ordinary `sending` → `sent` change. Exposed fields: `subject`, `bounce_reason`, `delivery_status`, `sender_email`.
+What waits:
 
-**Actions** (all `kind: 'native'`)
-
-| Action | Label | Params |
-|--------|-------|--------|
-| `move-to-folder` | Move to folder | `folder` — archive / trash / spam / inbox |
-| `mark-as-read` | Mark as read | — |
-| `star-message` | Star the message | — |
-| `forward-message` | Forward the message | `to` |
-| `send-message` | Send a message | `to`, `subject`, `body` |
-
-All five are native rather than record-ops because folder / read / star state lives per-user on `mail_thread_state`, not on the `mail_messages` row — there is no single field on the triggering record for a generic record-op to set.
-
-A shared mailbox has no direct user FK, so `mail/server/automation.go` registers `messageOwnerResolver` to fan a match out to the mailbox's members. Which users an action then acts for is decided by `actionAudience` (`server/automation_actions.go`), always within the mailbox's members: a personal rule acts only on the owner's own view of the thread, while an organization rule acts for every mailbox member. For `mail:message-classified`, a classification belongs to one user, so an organization rule acts only for that row's user. A rule may not send to any address of its own mailbox, or to a group address that delivers to that mailbox — `ruleRecipient` rejects both as self-feeding loops.
-
-The user-facing help topic is `help/rules.md`; see [Automation rules](https://tinycld.org/docs/automation-rules) for the end-user guide, and [package automation](https://tinycld.org/docs/anatomy/automation) for the package-author contract.
+| Feature | Waits for |
+|---|---|
+| "Send a message" and "Forward the message" | G202 |
+| "A message bounces" and "I have sent email to the sender" | Outbound delivery of `mailproto` |
+| "AI classifies a message" | The AI classification of this package |
 
 ## Mounting with IMAP and SMTP
 
