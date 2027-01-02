@@ -14,7 +14,7 @@ interface State {
     _version: number
 }
 
-function fake({ kind = 'shared' } = {}) {
+function fake({ kind = 'shared', owner = null as string | null } = {}) {
     const state: State = {
         id: 's1',
         mailbox: 'b1',
@@ -68,7 +68,7 @@ function fake({ kind = 'shared' } = {}) {
             },
         }
         const audit = (entry: Parameters<typeof logRuleChange>[1]) =>
-            logRuleChange({ db, mailbox: async () => ({ kind, name: 'support' }) }, entry)
+            logRuleChange({ db, mailbox: async () => ({ kind, owner, name: 'support' }) }, entry)
         return () => applyChange(context, 'm1', 'Mark as read', change, audit)
     }
     return {
@@ -146,14 +146,28 @@ test('each change has its own entry: of two rules, and of one rule again later',
     ])
 })
 
-test('a state that is so already, and a personal mailbox, get no entry', async () => {
+test('a state that is so already, and the own personal mailbox, get no entry', async () => {
     const shared = fake()
     shared.state.seen = true
     await shared.step({ seen: true })()
     expect(shared.entries).toEqual([])
 
-    const personal = fake({ kind: 'personal' })
-    await personal.step({ seen: true })()
-    expect(personal.state.seen).toBe(true)
-    expect(personal.entries).toEqual([])
+    // The author of the rules of these steps is `u1`
+    const own = fake({ kind: 'personal', owner: 'u1' })
+    await own.step({ seen: true })()
+    expect(own.state.seen).toBe(true)
+    expect(own.entries).toEqual([])
+})
+
+test.each([
+    ['of another person', 'u2'],
+    ['with no owner', null],
+])('a personal mailbox %s gets an entry with the name of its owner', async (_name, owner) => {
+    const { step, entries } = fake({ kind: 'personal', owner })
+
+    await step({ seen: true })()
+
+    // The fake has one user name. The name that a person gave the mailbox is not in the label
+    const label = owner === null ? 'Mark as read' : 'Mark as read: Olive Owner'
+    expect(entries).toEqual([expect.objectContaining({ actor: 'u1', resource_label: label })])
 })

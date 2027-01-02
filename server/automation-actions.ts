@@ -80,7 +80,7 @@ async function writeState({ write, skip }: StepContext, message: string, change:
 
 /**
  * One action of a step. When the step runs again after a stop of the server, `write` gives the answer of the first run, so
- * `audit` gets the same change again and the entry is not lost. An `audit` that fails gets no new try: the change stays,
+ * `audit` gets the same change again. An `audit` that fails gets no new try: the change stays,
  * and the history of the rule says it.
  */
 export async function applyChange(

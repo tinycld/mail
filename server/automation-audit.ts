@@ -1,4 +1,4 @@
-// The entry of the audit log of core for a change of a rule in a shared mailbox. The native audit of `mailproto` has a
+// The entry of the audit log of core for a change of a rule, but not in the own mailbox of its author. The native audit of `mailproto` has a
 // row for the change too, but no place for the person or the rule.
 //
 // G241: this file goes when the native row can name the rule.
@@ -25,20 +25,31 @@ export interface RuleChange {
 
 interface Deps {
     db: AuditDb
-    mailbox(id: string): Promise<{ kind: string; name: string | null } | null>
+    mailbox(id: string): Promise<Mailbox>
+}
+
+type Mailbox = { kind: string; name: string | null; owner: string | null } | null
+
+/** A personal mailbox has the name of its owner, as in `audit.ts`: a person can change the name of the mailbox. */
+async function nameOf(db: AuditDb, found: Mailbox) {
+    if (found?.kind !== 'personal') return found?.name
+    if (found.owner === null) return null
+    return (await db.get('users', found.owner, { fields: ['name'] }))?.name
 }
 
 /**
- * A second call for one change writes nothing. A personal mailbox gets no entry: nobody else reads its mail, and the
- * managers, who read the log, must not see what happens in it.
+ * A second call for one change writes nothing. The author of a rule gets no entry for a change in the own personal
+ * mailbox. Each other change gets one: also a personal mailbox can have more members, and then a rule of another person
+ * changes the mail of its owner.
  */
 export async function logRuleChange(
     { db, mailbox }: Deps,
     { rule, owner, action, changed }: RuleChange
 ) {
     const found = await mailbox(changed.mailbox)
-    if (found?.kind !== 'shared') return
-    // `auditEvent` takes no `rule` as the way, which only `auditCollection` of core writes
+    if (found?.kind === 'personal' && found.owner === owner) return
+    // The correct place for the way `rule` is the type of `via` of `auditEvent` in core, which refuses it. Only
+    // `auditCollection` of core writes it, so this sets it on the row
     const asRule: AuditDb = {
         get: (collection, id, options) => db.get(collection, id, options),
         batch: operations =>
@@ -55,7 +66,7 @@ export async function logRuleChange(
         verb: 'updated',
         resourceType: 'mailproto/states',
         resourceId: changed.state,
-        label: [action, found.name].filter(Boolean).join(': '),
+        label: [action, await nameOf(db, found)].filter(Boolean).join(': '),
         actor: owner,
         via: null,
         metadata: { rule },

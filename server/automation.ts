@@ -60,7 +60,8 @@ const definitions: AutomationDefinitions = {
 }
 
 async function audit(entry: RuleChange) {
-    const mailbox = (id: string) => db.get('mailproto/mailboxes', id, { fields: ['kind', 'name'] })
+    const fields = ['kind', 'name', 'owner'] as const
+    const mailbox = (id: string) => db.get('mailproto/mailboxes', id, { fields })
     try {
         await logRuleChange({ db, mailbox }, entry)
     } catch (error) {

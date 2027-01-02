@@ -263,6 +263,16 @@ async function ruleEntries(state: string) {
     )
 }
 
+/** A person of `newPerson` has no name. */
+async function rename({ id }: SignedInClient, name: string) {
+    const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+    })
+    expect(answer.status).toBe(200)
+}
+
 const UNTOUCHED = { folder: 'inbox', seen: false, flagged: false }
 
 describe('the conditions', () => {
@@ -709,6 +719,7 @@ describe('what changes between two steps', () => {
         const ofHeir = await makeRule(heir, [star()], [about(word)])
         const profiles = await rows(leaver, 'mailproto/profiles')
         const mailbox = String(profiles.find(row => row.user === leaver.id)?.inbox)
+        await rename(leaver, 'Lee Leaver')
         leaver.connection.close()
         const removal = await owner.fetch(
             `/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}`,
@@ -737,6 +748,43 @@ describe('what changes between two steps', () => {
         expect(await stateOf(heir, word)).toMatchObject({ folder: 'inbox', flagged: true })
         expect(runCount(ofHeir)).toBe(1)
         expect(runCount(ofLeaver)).toBe(0)
+        // The hand-over gives the new owner a member row, and the mailbox keeps its `owner`: it is not the heir's own
+        const state = await stateOf(heir, word)
+        expect(await ruleEntries(state.id)).toMatchObject([
+            { actor: heir.id, resource_label: 'Star the message: Lee Leaver' },
+        ])
+    })
+})
+
+// A manager can add a member to a personal mailbox. Then a rule of another person changes the mail of its owner
+describe('a rule that changes the personal mailbox of another person', () => {
+    async function inboxOf(person: Person) {
+        const profiles = await rows(person, 'mailproto/profiles')
+        return String(profiles.find(row => row.user === person.id)?.inbox)
+    }
+
+    type Author = () => Promise<{ author: SignedInClient; values: Row }>
+    const added: Author = async () => ({ author: await newPerson(), values: {} })
+    const organization: Author = async () => ({ author: owner, values: { scope: 'org' } })
+
+    test.each([
+        ['of an added member', added],
+        ['of the organization', organization],
+    ])('a rule %s gets an entry with the name of that person', async (_name, authorOf) => {
+        const person = await newPerson()
+        await rename(person, 'Pat Owner')
+        const { author, values } = await authorOf()
+        await addMember(await inboxOf(person), { user: author.id })
+        const word = newWord()
+        const rule = await makeRule(author, [star()], [about(word)], values)
+
+        await send(person.address, word, person)
+
+        const state = await stateOf(person, word)
+        expect(state.flagged).toBe(true)
+        expect(await ruleEntries(state.id)).toMatchObject([
+            { actor: author.id, resource_label: 'Star the message: Pat Owner', metadata: { rule } },
+        ])
     })
 })
 

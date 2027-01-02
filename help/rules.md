@@ -44,7 +44,7 @@ A mail has one folder, one read mark and one star for all members of a mailbox. 
 
 - Your rule runs for the mail of each mailbox that you are a member of, also through a group.
 - A reader cannot change mail. The history of the rule then says **Skipped**, with the reason.
-- The audit log of the organization gets an entry for each change that a rule makes in a shared mailbox, with the author of the rule. A change in a personal mailbox gets no entry.
+- The audit log of the organization gets an entry for each change that a rule makes, with the author of the rule. Your own rule on your own mailbox gives no entry.
 - If two rules move one mail, the last one decides. Your rules run in their order. Rules of the organization run first, then the rules of each person, always in the same order of people.
 
 ## Rules of the organization
