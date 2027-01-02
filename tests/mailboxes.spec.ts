@@ -253,6 +253,38 @@ test('a removed address that has mail goes, and comes back in this or another ma
     await mail(server, 'visitors@example.test', 'To the side')
 })
 
+test('a save of an address with no answer of the server ends with an error', async ({
+    page,
+    newMember,
+}) => {
+    let hasAsked = () => {}
+    const asked = new Promise<void>(resolve => {
+        hasAsked = resolve
+    })
+    // The read of the removed addresses gets no answer, as with no network
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = String(message)
+            if (JSON.parse(frame).t !== 'sub' || !frame.includes('"closed"')) {
+                return upstream.send(message)
+            }
+            hasAsked()
+        })
+    })
+    await page.clock.install()
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    await fillNewMailbox(page, 'Silent', 'silent')
+    await button(page, 'Create').click()
+
+    await asked
+    await page.clock.fastForward(15_000)
+    await expect(text(page, 'The server did not answer. Try again.')).toBeVisible()
+    await expect(button(page, 'Create')).toBeEnabled()
+})
+
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
     const admin = await newMember('admin')
     const owner = await newMember()

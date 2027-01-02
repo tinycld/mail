@@ -1,5 +1,6 @@
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
+import { isIn } from '../lib/is-in'
 import { shownMailboxName } from '../shared/mailbox-name'
 import { useDomains } from './use-domains'
 import { useMailCollections } from './use-mail-collections'
@@ -18,13 +19,14 @@ export function useSharedMailboxes() {
         queryKey: ['mail-shared-mailboxes'],
         query: q => q.from({ box: mailboxes }).where(({ box }) => eq(box.kind, 'shared')),
     })
+    const ids = (boxes.data ?? []).map(box => box.id).toSorted()
     const memberRows = useLiveQuery({
-        queryKey: ['mail-all-member-rows'],
-        query: q => q.from({ m: members }),
+        queryKey: ['mail-shared-member-rows', ids.join(' ')],
+        query: q => q.from({ m: members }).where(({ m }) => isIn(m.mailbox, ids)),
     })
     const addressRows = useLiveQuery({
-        queryKey: ['mail-all-addresses'],
-        query: q => q.from({ a: addresses }),
+        queryKey: ['mail-shared-addresses', ids.join(' ')],
+        query: q => q.from({ a: addresses }).where(({ a }) => isIn(a.mailbox, ids)),
     })
     const membersOf = Map.groupBy(memberRows.data ?? [], row => row.mailbox)
     const addressesOf = Map.groupBy(addressRows.data ?? [], row => row.mailbox)

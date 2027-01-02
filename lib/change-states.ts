@@ -73,13 +73,13 @@ interface Held {
 }
 
 /** Waits for the rows. With no network the load has no end, so it has a limit. */
-async function ready(load: Promise<unknown>) {
+export async function ready<T>(load: Promise<T>, failure = new Error('the rows did not load')) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('the rows did not load')), LOAD_MS)
+        timer = setTimeout(() => reject(failure), LOAD_MS)
     })
     try {
-        await Promise.race([load, late])
+        return await Promise.race([load, late])
     } finally {
         clearTimeout(timer)
     }
