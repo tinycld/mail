@@ -100,7 +100,7 @@ async function makeOwner(db: Tx, mailbox: string, to: Heir) {
 }
 
 // G217: a delete of a user runs no `beforeCommit` hook, so the audit hook of `audit.ts` does not see the row. This is the
-// one entry of the hand-over. The native audit of `mailproto` takes its place.
+// one entry of the hand-over. It goes when a screen shows the native audit of `mailproto`.
 async function logHandOver(
     { db, to, actor }: OffboardContext,
     written: NonNullable<Awaited<ReturnType<typeof makeOwner>>>,

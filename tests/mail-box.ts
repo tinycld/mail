@@ -1,12 +1,6 @@
 // A person with a mailbox, mail for it, and the moves of that mail that no screen has yet
 import { randomUUID } from 'node:crypto'
-import {
-    expect,
-    type NewMember,
-    ownerOf,
-    signInOnDevice,
-    type TestServer,
-} from '@tinycld/core/e2e-helpers'
+import { expect, type NewMember, signInOnDevice, type TestServer } from '@tinycld/core/e2e-helpers'
 import { findRow } from './mail-rows'
 import { deliver, deliverAll, type Mail } from './smtp'
 
@@ -14,13 +8,17 @@ const DOMAIN = 'example.test'
 
 export type Person = NewMember & { address: string; mailbox: string }
 
-/** Makes the profile and the personal mailbox of a new account now, not within the hour (G203). */
+/** The profile of a new account, which the server makes by itself a moment after the account. */
+export async function profileOf(server: TestServer, user: string) {
+    let profile: Awaited<ReturnType<typeof findRow>> | undefined
+    await expect(async () => {
+        profile = await findRow(server, 'mailproto/profiles', 'user', user)
+    }).toPass()
+    return profile as Awaited<ReturnType<typeof findRow>>
+}
+
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
-    const owner = await ownerOf(server)
-    // raw write: no screen runs the reconciler, which else runs once an hour
-    const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
-    expect(response.status).toBe(200)
-    const profile = await findRow(server, 'mailproto/profiles', 'user', member.id)
+    const profile = await profileOf(server, member.id)
     const mailbox = String(profile.inbox)
     return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }

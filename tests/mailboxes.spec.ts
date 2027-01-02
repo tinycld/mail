@@ -7,13 +7,12 @@ import {
     navigateToPackage,
     openSettings,
     openSettingsItem,
-    ownerOf,
     PHONE,
     setPackageAccess,
     settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail } from './mail-box'
+import { mail, profileOf } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { heading } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
@@ -54,14 +53,6 @@ async function addRow(page: Page, index: number, choice: string | RegExp, role: 
     await button(page, 'Add a person or a group').click()
     await pick(page, `Member ${index}`, choice)
     await pick(page, `Role of member ${index}`, role)
-}
-
-/** Makes the profile and the personal mailbox of a new account now, not within the hour. */
-async function reconcile(server: Parameters<typeof ownerOf>[0]) {
-    const owner = await ownerOf(server)
-    // raw write: no screen starts the reconcile; the server does it by itself each hour
-    const response = await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })
-    expect(response.status).toBe(200)
 }
 
 async function makeMailbox(page: Page, name: string, local: string) {
@@ -352,7 +343,7 @@ test('the dialog of "My email" goes when the level becomes readonly', async ({
     server,
 }) => {
     const person = await newMember()
-    await reconcile(server)
+    await profileOf(server, person.id)
     await loginAs(page, person.email, person.password)
     await openSettingsItem(page, 'My email', 'mail')
     await page.getByRole('button', { name: /^Change the name for / }).click()
@@ -382,7 +373,7 @@ test('a mailbox with too many members is not deleted', async ({ page, newMember,
 test('a person with the level none gets no screen of Mail', async ({ page, newMember, server }) => {
     const person = await newMember()
     await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
-    await reconcile(server)
+    await profileOf(server, person.id)
     const denied = page.getByTestId('pkg-access-denied')
     await loginAs(page, person.email, person.password)
     await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
@@ -414,7 +405,7 @@ test('a person with the level readonly gets no control that writes', async ({
     const person = await newMember()
     await makeSharedMailbox(server, 'Quiet', [{ user: person.id }])
     await setPackageAccess(server, person.id, 'mail', 'readonly')
-    await reconcile(server)
+    await profileOf(server, person.id)
 
     await loginAs(page, person.email, person.password)
     await openMailboxes(page)
@@ -433,8 +424,7 @@ test('a person with the level readonly gets no control that writes', async ({
 
 test('a person sets another address as the default', async ({ page, newMember, server }) => {
     const person = await newMember()
-    await reconcile(server)
-    const profile = await findRow(server, 'mailproto/profiles', 'user', person.id)
+    const profile = await profileOf(server, person.id)
     const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
     const second = `second.${person.id.toLowerCase()}`
     await insertRows(server, 'mailproto/addresses', [

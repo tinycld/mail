@@ -142,6 +142,18 @@ test('a closed address is refused, also with a catch-all address of its domain',
     await expect(post(closed.address, 'For the closed one')).rejects.toThrow('550')
 })
 
+// The screens and the specs count on this: no call of the reconcile for a new person
+test('a new user gets a profile and a personal mailbox at once', async () => {
+    const person = await clients.signIn('member')
+
+    await untilPasses(async () => {
+        const profile = (await rows(person, 'mailproto/profiles')).find(
+            row => row.user === person.id
+        )
+        expect(profile?.inbox).toBeTruthy()
+    })
+})
+
 test('a thread row has the subject of its newest message, and each sender with the name', async () => {
     const box = await shared('names')
     const first = `<first-${box.id}@example.test>`

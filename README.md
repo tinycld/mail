@@ -8,9 +8,9 @@ A feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a 
 
 **No hook of this package runs in the transaction of a delivery.** A hook there that fails makes the server refuse the mail with `451`. That transaction writes these collections of `mailproto`: `mailboxes`, `folders`, `threads`, `messages`, `states` and `thread_states`. It also writes rows of `files` of core. Add no `before` and no `beforeCommit` hook on one of them, and thus no `auditCollection`. Work after a delivery starts from `mailproto.delivered`, and runs in a job. `server/delivery-hooks.test.ts` proves the rule.
 
-So the audit log has no entry for the create or rename of a mailbox (G217): there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but mailboxes, and one entry for the delete of a mailbox (`server/audit.ts`).
+So the audit log has no entry for the create or rename of a mailbox (G217). Ferrobase has a native audit of domains, mailboxes, members and addresses, but the screen "Audit log" of core reads only `core/audit_logs`, so an admin does not see those rows. This package makes the entries for all but mailboxes, and one entry for the delete of a mailbox (`server/audit.ts`). They stay until a screen shows the native rows.
 
-The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook when G217 is done.
+The delete of a mailbox takes no more than 500 member rows, because the hooks of one commit share 100 ms (measured: 500 rows pass with 136 ms clock and 63 ms CPU; 1,000 fail). This limit goes with the hook.
 
 ## Access level of a person
 
@@ -26,11 +26,10 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 | Gap | What is missing | What this package does until then |
 |---|---|---|
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, and the notification of new mail of this package is the only one (`server/notify.ts`). A seeded profile has `all` until its next write (the seed runs no hook) |
-| G200 | A search reads a last term of one letter as a whole word | `cutLastLetter` of `shared/search-form.ts` does not send it, and `hasWordStarting` reads it over the hits. At the pin raise, both go with `letter` of a part |
-| G226 | The delete of a mail address rewrites each message that came in on it, in one transaction, so the removal of a person with a very large mailbox fails | Nothing in code. `help/mailboxes.md` says to disable such an account |
+| G200 | A search reads a last term of one letter as a whole word | `cutLastLetter` of `shared/search-form.ts` does not send it, and `hasWordStarting` reads it over the hits. Both go, with `letter` of a part, at a pin that has the fix |
 | G233 | A live list above 10,000 rows cannot recover by itself: a change of view can read the whole view, which the server refuses (`too_many_rows`) | Nothing. The screen shows "Your mail did not load", and **Try again** or a reload of the page gets the list |
 | G241 | The native audit row of a change of a rule cannot name the person or the rule | `server/automation-audit.ts` writes an entry in the log of core for each change of a rule, but not in the own mailbox of its author: one more write for each changed message. It goes with G241 |
-| G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
+| G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At a pin that has the fix, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage
 

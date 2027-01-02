@@ -1,15 +1,14 @@
 // The audit log of what a person changes in the setup of mail: `mailproto` has its own log of the state of a message
 // only. A write of the server, as a delivery, has no user and gives no entry.
 //
-// G217: there is no native audit for domains, mailboxes, members and addresses. This package makes the entries for all but
-// mailboxes. No hook of this package can be on `mailproto/mailboxes`: each delivery writes the counters of the mailbox, so
-// a hook of it runs in the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the
-// rule.
+// G217: `mailproto` has a native audit of domains, mailboxes, members and addresses, but no screen of core shows it: the
+// screen "Audit log" reads only `core/audit_logs`. So this package makes the entries for all but mailboxes. No hook of
+// this package can be on `mailproto/mailboxes`: each delivery writes the counters of the mailbox, so a hook of it runs in
+// the transaction of the delivery, and a failure of it would refuse the mail. `README.md` has the rule.
 //
 // The hooks of one commit share 100 ms, so another client than the app cannot delete a mailbox with many member rows
 // (measured: 500 rows pass with 63 ms CPU on a development machine, 250 failed on a slow one), and the mailbox stays. The
-// app deletes with `server/delete-mailbox.ts`, where these rows have no entry. This limit goes with the hook when G217 is
-// done.
+// app deletes with `server/delete-mailbox.ts`, where these rows have no entry. This limit goes with the hook.
 import { hooks } from 'ferrobase:server'
 import {
     type AuditDb,
@@ -90,7 +89,7 @@ auditCollection({ hooks: unlessDeleting }, 'mailproto/members', {
 })
 
 // G217 (interim): the entry of the delete of a mailbox, which `server/delete-mailbox.ts` writes in the transaction that
-// hides the mailbox. No other delete of a mailbox has an entry. Goes with the native audit.
+// hides the mailbox. No other delete of a mailbox has an entry. Goes when a screen shows the native audit.
 export function logMailboxDeleted(
     db: AuditDb,
     mailbox: { id: string; name: string },
