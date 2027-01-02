@@ -194,18 +194,27 @@ test('a next page that waits for the server says so, and comes by itself', async
     await openMail(page, person)
     await expect(row(page, 'Mail 110.')).toBeVisible()
 
-    const gone = down.startAtFrame(
-        frame => frame.t === 'sub' && frame.collection === 'mailproto/states'
-    )
+    let isGone = false
+    const gone = down
+        .startAtFrame(frame => frame.t === 'sub' && frame.collection === 'mailproto/states')
+        .then(() => {
+            isGone = true
+        })
     const waiting = page.getByText('Waiting for the server. The next items come when it is back.')
     await page.getByTestId('mail-row').first().hover()
+    // The list asks for its next page at its end, and the server goes away with that request
     await expect
         .poll(async () => {
             await page.mouse.wheel(0, 3000)
-            return waiting.isVisible()
+            return isGone
         })
         .toBe(true)
     await gone
+    // The app calls the server away after two checks with no answer, 3 s apart by its clock
+    await expect(async () => {
+        await page.clock.fastForward(5_000)
+        await expect(waiting).toBeVisible({ timeout: 500 })
+    }).toPass()
     await expect(button(page, 'Show older mail')).toHaveCount(0)
     await expect(button(page, 'Try again')).toHaveCount(0)
 
