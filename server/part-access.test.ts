@@ -100,6 +100,7 @@ test('a person who lost the membership gets no part and no raw message', async (
 
 test('a message with a virus gives no part and no raw message', async () => {
     const { person, id, addresses } = await memberWithFile('blocked')
+    expect(await answers(person, addresses)).toEqual(ALLOWED)
     // No part of this server finds a virus, so no function of it makes this verdict. The test writes the row with full
     // authority
     await mail.server.records.update('mailproto/messages', id, { verdict: 'virus' })
