@@ -186,11 +186,12 @@ test('a personal mailbox has the name of its owner, also after a rename', async 
     expect(await logOf(row)).toEqual({ created: made(members, 'Ada: Holly') })
 })
 
-// The hooks of one delete share 100 ms
-test('the delete of a mailbox with 250 members has an entry for each one', async () => {
+// More rows than one list of a filter takes (100), so the labels come from two reads. The app deletes a mailbox with a
+// server function, which has no entry for a row. Only another client deletes the row of the mailbox, as here
+test('the delete of the row of a mailbox with 120 members has an entry for each one', async () => {
     const mailbox = await sharedMailbox('crowd')
     const ids: string[] = []
-    for (let at = 0; at < 249; at += 1) {
+    for (let at = 0; at < 120; at += 1) {
         const row = newId()
         await insert(owner, members, {
             id: row,
@@ -201,9 +202,7 @@ test('the delete of a mailbox with 250 members has an entry for each one', async
         ids.push(row)
     }
 
-    const start = performance.now()
     await remove(owner, 'mailproto/mailboxes', mailbox)
-    const taken = performance.now() - start
 
     const all = await rows(owner, 'core/audit_logs')
     const gone = new Set(ids)
@@ -213,5 +212,5 @@ test('the delete of a mailbox with 250 members has an entry for each one', async
     expect(deleted).toHaveLength(ids.length)
     // The mailbox is gone when the hook reads, so the label has the group only
     expect(deleted.map(entry => entry.resource_label)).toContain('crowd 0')
-    process.stdout.write(`the delete of a mailbox with 250 members took ${Math.round(taken)} ms\n`)
+    expect(deleted.map(entry => entry.resource_label)).toContain('crowd 119')
 })

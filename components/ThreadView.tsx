@@ -1,5 +1,6 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
@@ -14,6 +15,7 @@ import { ListNotice } from './ListNotice'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 import { ThreadToolbar } from './ThreadToolbar'
+import { WaitText } from './WaitText'
 
 interface ThreadViewProps {
     id: string
@@ -123,7 +125,9 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
 }
 
 function Older({ pages }: { pages: ReturnType<typeof useThread>['pages'] }) {
+    const waitText = useNextPageWait(pages.isLoadingMore)
     if (!pages.hasMore) return null
+    if (waitText !== null) return <WaitText text={waitText} />
     return (
         <View className="items-center py-3">
             <Button

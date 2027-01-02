@@ -41,7 +41,7 @@ Only an admin or an owner of the workspace can make a mailbox.
 1. Open **Settings → Shared mailboxes** and click **New shared mailbox**.
 2. Type the name and the part of the address before the `@`.
 3. Under **Domains**, clear each domain where the mailbox must not have this address. The list has only active domains.
-4. To add members, click **Add a person or a group** and choose the role.
+4. To add members, click **Add a person or a group** and choose the role. A new mailbox can have at most 100 members, you included: add more after the create, or add a group.
 5. Click **Create**.
 
 If you are not in the list of members, you become an owner of the mailbox.

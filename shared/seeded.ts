@@ -1,5 +1,5 @@
-// The people that the seed of mail makes, in the environments `test-drafts`, `test-drafts-many` and `test-actions`, for
-// the specs of drafts and of large actions. They are test data, not secrets
+// The people that the seed of mail makes, in the environments `test-drafts`, `test-drafts-many`, `test-actions` and
+// `test-long-list`, for the specs of drafts, of large actions and of a long list. They are test data, not secrets
 
 export const SEEDED_PASSWORD = 'TestUser1234!'
 
@@ -30,6 +30,13 @@ export const DRAFTERS = {
  */
 export const ACTOR = person('actions', 'Many Actions')
 export const TALKS = { count: 19, messages: 48 }
+
+/**
+ * The person of the environment `test-long-list`: one conversation of `LONG_TALK.messages`, and older ones that only a
+ * read to the end of the list finds.
+ */
+export const LISTER = person('long-list', 'Long Lister')
+export const LONG_TALK = { subject: 'Long talk', messages: 1000, older: 3 }
 
 /** The names of the shared mailboxes of the two pairs. */
 export const SHARED = { team: 'Team drafts', left: 'Left drafts' }

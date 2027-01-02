@@ -15,6 +15,7 @@ import {
     useWatch,
     zodResolver,
 } from '@tinycld/core/client/ui/form'
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { useState } from 'react'
@@ -27,6 +28,7 @@ import { asFieldError, takenText } from '../lib/refusals'
 import { ROLE_OPTIONS } from '../lib/roles'
 import { ADD_ROW } from '../lib/shortcuts'
 import { needsCreatorRow, withCreatorAsOwner } from '../shared/creator-owner'
+import { MOST_MEMBERS_IN_A_CREATE } from '../shared/write-limits'
 
 interface CreateProps {
     /** The active domains at the open: each one is chosen at the start. */
@@ -107,8 +109,14 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
     const submit = form.handleSubmit(values => {
         if (!create.isPending) create.mutate(values)
     })
+    // An error of the whole list has no field of its own. With an error in a row too, it is on the list, else in `root`.
+    // A change of a row does not check the list again, so the count says if the error still holds
+    const list = form.formState.errors.members
+    const rows = useWatch({ control: form.control, name: 'members' })
+    const isOverBound = withCreatorAsOwner(rows, user.id).length > MOST_MEMBERS_IN_A_CREATE
     return {
         control: form.control,
+        listError: isOverBound ? (list?.root?.message ?? list?.message) : undefined,
         isDirty: form.formState.isDirty,
         isBusy: create.isPending,
         userId: user.id,
@@ -118,7 +126,7 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
 
 /** Give it a new `key` for each open. */
 export function CreateMailboxDialog(props: CreateProps) {
-    const { control, isDirty, isBusy, userId, submit } = useCreateMailbox(props)
+    const { control, listError, isDirty, isBusy, userId, submit } = useCreateMailbox(props)
     const close = () => {
         if (!isBusy) props.onClose()
     }
@@ -145,6 +153,10 @@ export function CreateMailboxDialog(props: CreateProps) {
                 <CreatorNote control={control} userId={userId} />
             </Dialog.Body>
             <Dialog.Footer>
+                {/* At the foot, which is in sight at each submit: the list has no field that could take the focus */}
+                <View className="min-w-0 flex-1">
+                    <FieldError message={listError} />
+                </View>
                 <Dialog.CancelButton onPress={close} isDisabled={isBusy} />
                 <Dialog.ActionButton
                     label="Create"

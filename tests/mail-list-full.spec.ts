@@ -1,6 +1,6 @@
 // A connection that takes no more subscription. The server takes 100 of one connection, which no test reaches, so the
 // test answers in place of it, on the socket of the page: the client then is in the state of a real refusal.
-import { expect, loginAs, navigateToPackage, test } from '@tinycld/core/e2e-helpers'
+import { expect, loginAs, navigateToPackage, serverSwitch, test } from '@tinycld/core/e2e-helpers'
 import { mail, type Person, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { button, heading, row, scrollTo } from './mail-page'
@@ -178,6 +178,38 @@ test('"Select all" takes the loaded rows, and the count stays true when more loa
     await expect(selectAll(page)).toHaveAttribute('aria-checked', 'mixed')
     await selectAll(page).click()
     await expect(selected(page, 110)).toBeVisible()
+})
+
+test('a next page that waits for the server says so, and comes by itself', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    // More than one page of 99 messages
+    await personWithMail(server, person, 110)
+    const down = await serverSwitch(page)
+    await openMail(page, person)
+    await expect(row(page, 'Mail 110.')).toBeVisible()
+
+    const gone = down.startAtFrame(
+        frame => frame.t === 'sub' && frame.collection === 'mailproto/states'
+    )
+    const waiting = page.getByText('Waiting for the server. The next items come when it is back.')
+    await page.getByTestId('mail-row').first().hover()
+    await expect
+        .poll(async () => {
+            await page.mouse.wheel(0, 3000)
+            return waiting.isVisible()
+        })
+        .toBe(true)
+    await gone
+    await expect(button(page, 'Show older mail')).toHaveCount(0)
+    await expect(button(page, 'Try again')).toHaveCount(0)
+
+    await down.stop()
+    await scrollTo(page, 'Mail 1.')
+    await expect(waiting).toHaveCount(0)
 })
 
 test('a thread says the same when only its messages are ended', async ({

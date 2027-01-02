@@ -1,6 +1,7 @@
 import { and, eq, inArray, or } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { useEffect, useRef } from 'react'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { reloadList, reloadSources } from '../lib/reload-lists'
@@ -65,6 +66,7 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
     useEffect(() => {
         if (wantsPage) fetch()
     }, [wantsPage, fetch])
+    const waitText = useNextPageWait(isShort && pages.isLoadingMore)
 
     const lists = listsOf(open)
     const sent = useLiveQuery({
@@ -75,6 +77,8 @@ export function useMessages(thread: string, loaded: string[], open: string[], is
         byId,
         /** True for a closed card whose row the page of a link does not read. */
         isLeftOut: (id: string) => isLinked && !byId.has(id) && !wanted.includes(id),
+        /** The text for a card whose row waits for the server, else null. */
+        waitText,
         isStale: pages.isStale,
         reloadStale: () => {
             reloadSources([messages]).catch(error => logFailure('mail.messages', error))

@@ -10,6 +10,7 @@ import { CARD_EDGE } from '../lib/card-edge'
 import { DeliveryBadge } from './DeliveryBadge'
 import { MessageBody } from './MessageBody'
 import { UnreadMark } from './RowMarks'
+import { WaitText } from './WaitText'
 
 interface CardProps {
     row: ThreadMessage
@@ -95,7 +96,7 @@ function OpenCard({ isVisible, ...props }: OpenProps & { isVisible: boolean }) {
 }
 
 function OpenContent(props: OpenProps) {
-    const { byId, isReady, isError, retry } = props.messages
+    const { byId, isReady, isError, retry, waitText } = props.messages
     const message = byId.get(props.row.message)
     if (message) return <Shown {...props} message={message} />
     if (isError) {
@@ -106,6 +107,7 @@ function OpenContent(props: OpenProps) {
             />
         )
     }
+    if (waitText !== null) return <WaitText text={waitText} />
     if (!isReady) return <LoadingState />
     return <EmptyState message="This message is not here." />
 }

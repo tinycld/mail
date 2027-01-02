@@ -11,3 +11,11 @@
  * This number is the lower of the two results.
  */
 export const MOST_STATES_IN_A_WRITE = 900
+
+/**
+ * The most member rows of a new shared mailbox, the row of its maker included. The create is one write, and the audit
+ * hook of its member rows has 100 ms of CPU. Measured on an M4 Pro with other work (load 160 to 190), with that limit at
+ * a quarter: 100 rows passed 20 of 20 writes, 150 rows 19 of 20. The hook takes some 11 ms of CPU for 100 rows there
+ * (load 140), so a machine that is 4 times slower stays below half of the limit.
+ */
+export const MOST_MEMBERS_IN_A_CREATE = 100
