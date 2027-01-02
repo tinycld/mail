@@ -4,7 +4,10 @@ import { shownMailboxName } from '../shared/mailbox-name'
 import { useDomains } from './use-domains'
 import { useMailCollections } from './use-mail-collections'
 
-/** The shared mailboxes that the person reads, which are those where they are a member (G209). */
+/**
+ * The shared mailboxes of the settings: those where the person is a member, and each one for an admin or owner of the
+ * organization. It says nothing of who reads the mail: `useMailboxes` does.
+ */
 export function useSharedMailboxes() {
     const { mailboxes, members, addresses } = useMailCollections()
     const { names } = useDomains()

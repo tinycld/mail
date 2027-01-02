@@ -5,6 +5,7 @@ import {
     login,
     loginAs,
     navigateToPackage,
+    openSettingsItem,
     renameElsewhere,
     test,
 } from '@tinycld/core/e2e-helpers'
@@ -105,6 +106,44 @@ test('All Inboxes has the mail of each mailbox, with live numbers and an unread 
     await expect(row(page, 'For the desk')).toBeVisible()
     await unreadOnly(page).click()
     await expect(row(page, 'For me')).toBeVisible()
+})
+
+test('an admin who is no member of a shared mailbox has it in the settings only', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const admin = await withMailbox(server, await newMember('admin'))
+    const staff = await newMember()
+    const box = `Vault ${admin.id.slice(-6)}`
+    const local = `vault-${admin.id.slice(-6).toLowerCase()}`
+    const mailbox = await makeSharedMailbox(server, box, [{ user: staff.id }])
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: local, domain: domain.id, mailbox },
+    ])
+    await mail(server, `${local}@example.test`, 'Not for the admin')
+    await mail(server, admin.address, 'For the admin')
+
+    await openMail(page, admin)
+    await expect(row(page, 'For the admin')).toBeVisible()
+    await expect(folder(page, 'Personal', 'Inbox')).toHaveAccessibleName('Inbox 1')
+    await expect(page.getByRole('group', { name: box })).toHaveCount(0)
+    // One mailbox only: there is nothing to join
+    await expect(allInboxes(page)).toHaveCount(0)
+    await expect(row(page, 'Not for the admin')).toHaveCount(0)
+
+    const home = page.url().split('?')[0]
+    // full load: an address that names the mailbox, as a person can type it
+    await page.goto(`${home}?mailbox=${mailbox}&folder=inbox`)
+    await expect(page.getByText('That mailbox is not there any more.')).toBeVisible()
+    await expect(row(page, 'Not for the admin')).toHaveCount(0)
+
+    await openSettingsItem(page, 'Shared mailboxes', 'mail')
+    await page.getByTestId(`mailbox-row-${box}`).click()
+    const drawer = page.getByRole('dialog', { name: box, exact: true })
+    await expect(drawer.getByTestId(`mailbox-member-${staff.email}`)).toBeVisible()
+    await expect(drawer.getByRole('button', { name: 'Leave mailbox', exact: true })).toHaveCount(0)
 })
 
 test('a lost mailbox is said until the next view, and not in the address', async ({ page }) => {

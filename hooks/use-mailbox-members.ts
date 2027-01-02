@@ -1,5 +1,3 @@
-import { useFerrobaseCollection } from '@ferrobase/client/react'
-import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { eq } from '@tanstack/db'
 import { materialize, useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
@@ -8,13 +6,14 @@ import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { onlyOwnerRow, viewerRole } from '../shared/viewer-role'
 import { useCanWriteMail } from './use-can-write-mail'
 import { useMailCollections } from './use-mail-collections'
+import { useOwnGroups } from './use-own-groups'
 import { usePrincipals } from './use-principals'
 
 /** The member rows of one mailbox, and what the signed-in person may do with them. */
 export function useMailboxMembers(mailboxId: string) {
     const { members } = useMailCollections()
     const users = useUsers()
-    const memberships = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
+    const { groupIds } = useOwnGroups()
     const { user } = useAuth()
     const { isAdmin } = useCurrentRole()
     const canWrite = useCanWriteMail()
@@ -38,10 +37,6 @@ export function useMailboxMembers(mailboxId: string) {
                     ),
                 })),
     })
-    const { data: own } = useLiveQuery({
-        queryKey: ['mail-own-groups', user.id],
-        query: q => q.from({ g: memberships }).where(({ g }) => eq(g.user, user.id)),
-    })
     const rows = (data ?? []).map(row => {
         const email = row.user ? (emails.get(row.user) ?? null) : null
         const name = row.group_id
@@ -57,7 +52,6 @@ export function useMailboxMembers(mailboxId: string) {
             isSelf: row.user === user.id,
         }
     })
-    const groupIds = new Set((own ?? []).map(g => g.group_id))
     const role = viewerRole(rows, user.id, groupIds)
     // The rule lets a manager change each row
     const locked = isAdmin ? null : onlyOwnerRow(rows, user.id, groupIds)

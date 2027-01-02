@@ -160,7 +160,10 @@ test('an admin makes a mailbox, and its owner takes care of it', async ({
     await expect(member(page, admin.email)).toContainText('Member')
     await drawer.getByRole('button', { name: 'Leave mailbox', exact: true }).click()
     await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
-    await expect(row(page, 'Sales')).toHaveCount(0)
+    // The admin still sees the mailbox, and is no member of it
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await expect(drawer.getByRole('button', { name: 'Leave mailbox' })).toHaveCount(0)
+    await expect(row(page, 'Sales')).toContainText('3 members')
 })
 
 test('an admin renames and deletes a mailbox', async ({ page, newMember }) => {
@@ -224,7 +227,9 @@ test('an admin removes an owner, and leaves as an owner', async ({ page, newMemb
 
     await button(page, 'Leave mailbox').click()
     await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
-    await expect(row(page, 'Desk')).toHaveCount(0)
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await expect(button(page, 'Leave mailbox')).toHaveCount(0)
+    await expect(row(page, 'Desk')).toContainText('1 member')
 })
 
 test('an owner through a group sees where the access comes from', async ({

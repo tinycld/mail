@@ -6,6 +6,7 @@ import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { reloadList } from '../lib/reload-lists'
 import type { SpecialFolder } from '../lib/thread-view'
 import { useMailCollections } from './use-mail-collections'
+import { useOwnMemberships } from './use-own-memberships'
 
 export type FolderIds = Partial<Record<SpecialFolder, string>>
 
@@ -17,13 +18,14 @@ export interface Mailbox {
 }
 
 /**
- * The mailboxes that the person reads, which are those with a member row for them (G209): the own one, the shared ones,
+ * The mailboxes whose mail the person reads, which are those where they are a member: the own one, the shared ones,
  * and the personal ones of a removed person. The own one is first.
  */
 export function useMailboxes() {
     const { user } = useAuth()
     const { mailboxes, folders } = useMailCollections()
     const users = useUsers()
+    const memberships = useOwnMemberships()
     const boxes = useLiveQuery({
         queryKey: ['mail-mailboxes'],
         query: q =>
@@ -59,7 +61,8 @@ export function useMailboxes() {
         // The email name of a removed person is free again, so the mailbox has the name of the person
         return box.person?.name || box.displayName || 'Mailbox of a removed person'
     }
-    const list: Mailbox[] = (boxes.data ?? []).map(box => ({
+    const own = (boxes.data ?? []).filter(box => memberships.mailboxIds.has(box.id))
+    const list: Mailbox[] = own.map(box => ({
         id: box.id,
         label: labelOf(box),
         isOwn: box.kind === 'personal' && box.owner === user.id,
@@ -73,13 +76,18 @@ export function useMailboxes() {
         folderOf: new Map((special.data ?? []).map(folder => [folder.id, folder])),
         /** The id of the own personal mailbox, or null. */
         own: list.find(box => box.isOwn)?.id ?? null,
-        isReady: boxes.isReady && special.isReady,
+        isReady: boxes.isReady && special.isReady && memberships.isReady,
         isError:
-            boxes.isLoadingError || boxes.isCrashed || special.isLoadingError || special.isCrashed,
+            boxes.isLoadingError ||
+            boxes.isCrashed ||
+            special.isLoadingError ||
+            special.isCrashed ||
+            memberships.isError,
         retry: () => {
             Promise.all([
                 reloadList([mailboxes, users], boxes.collection),
                 reloadList([folders], special.collection),
+                reloadList([...memberships.sources], memberships.collection),
             ]).catch(error => logFailure('mail.mailboxes', error))
         },
     }

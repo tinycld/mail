@@ -13,7 +13,7 @@ interface MailboxListProps {
 export function MailboxList({ mailboxes, isReady, isError, onOpen }: MailboxListProps) {
     if (isError) return <Note text="The shared mailboxes did not load." />
     if (!isReady) return null
-    if (mailboxes.length === 0) return <Note text="You are a member of no shared mailbox." />
+    if (mailboxes.length === 0) return <Note text="There is no shared mailbox for you." />
     const rows = mailboxes.map(mailbox => (
         <MailboxRow key={mailbox.id} mailbox={mailbox} onOpen={onOpen} />
     ))

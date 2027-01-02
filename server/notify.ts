@@ -17,6 +17,7 @@ import {
     type LostJob,
     lostJob,
     mayLose,
+    readsNotice,
     removeOrphans,
     withdrawLost,
 } from './notify-lost'
@@ -44,7 +45,12 @@ provideNotificationKinds('mail', [
             // One of many mails is about the mailbox: its members read it
             if (collection === 'mailproto/mailboxes') {
                 const box = await db.get('mailproto/mailboxes', id)
-                return box !== null && can(reader, 'read', 'mailproto/mailboxes', box)
+                if (box === null) return false
+                return readsNotice(
+                    reader.id,
+                    () => memberIds(db, id),
+                    () => can(reader, 'read', 'mailproto/mailboxes', box)
+                )
             }
             const message = await db.get('mailproto/messages', id)
             return message !== null && can(reader, 'read', 'mailproto/messages', message)
@@ -93,7 +99,7 @@ async function allRows<R extends { id: string }>(read: (after: string) => Promis
 const byId = [{ field: 'id', direction: 'asc' }] as const
 
 /** The members of a mailbox, direct or by a group. A person can be in the list two times. */
-async function memberIds(db: Db, mailbox: string) {
+async function memberIds(db: Pick<Db, 'find'>, mailbox: string) {
     const members = await allRows(after =>
         db.find('mailproto/members', {
             where: { mailbox: { _eq: mailbox }, id: { _gt: after } },

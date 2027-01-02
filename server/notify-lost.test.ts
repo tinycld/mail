@@ -7,6 +7,7 @@ import {
     lostJob,
     mayLose,
     type OrphanStore,
+    readsNotice,
     removeOrphans,
     withdrawLost,
 } from './notify-lost'
@@ -76,6 +77,16 @@ test('only another user or group of a member row can take a person the mailbox',
     expect(mayLose(row, { ...row })).toBe(false)
     expect(mayLose(row, { ...row, user: 'bob' })).toBe(true)
     expect(mayLose(row, { ...row, group_id: 'staff' })).toBe(true)
+})
+
+// An admin reads the row of each shared mailbox, so the right to read that row says nothing of the mail
+test('a notification of many mails is for a member who reads the mailbox', async () => {
+    const members = async () => ['ann', 'guest']
+    const readsRow = async () => true
+    expect(await readsNotice('ann', members, readsRow)).toBe(true)
+    expect(await readsNotice('admin', members, readsRow)).toBe(false)
+    // A guest can have a member row, and the rule of the mailbox refuses that person
+    expect(await readsNotice('guest', members, async () => false)).toBe(false)
 })
 
 test('the row of a notification of many mails is of the mailbox', async () => {

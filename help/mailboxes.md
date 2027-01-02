@@ -26,6 +26,8 @@ To take the mail of a shared mailbox away from a person, remove the person from 
 
 Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that you are a member of. Click a mailbox to see its members and addresses.
 
+An admin or an owner of the workspace sees each shared mailbox in this list, with its members and addresses. They read no mail of a mailbox where they are not a member, and the mailbox does not show in Mail. They can add themselves as a member; the audit log records it.
+
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
 When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are.
@@ -54,7 +56,7 @@ A person or a group can have one of three roles:
 - **Member** can work with the mail of the mailbox.
 - **Reader** can only read the mail.
 
-An admin or an owner of the workspace who is a member can also rename and delete the mailbox.
+An admin or an owner of the workspace can also rename and delete the mailbox.
 
 A person in a group gets the role of the group. A person with more than one role has the highest one. To change the people in a group, open **Settings → Groups**.
 
