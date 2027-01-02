@@ -4,6 +4,8 @@ import {
     type login,
     loginAs,
     navigateToPackage,
+    newUserId,
+    ownerOf,
     PHONE,
     setPackageAccess,
     signInWith,
@@ -11,8 +13,8 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { change, fromOutside, mail, type Person, smtpPort, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { act, button, folder, heading, openBox, row, rows, toolbar } from './mail-page'
-import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
+import { act, button, folder, heading, openBox, row, rows, section, toolbar } from './mail-page'
+import { findRow, insertRows, makeSharedMailbox, updateRow } from './mail-rows'
 import { deliver } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
@@ -507,6 +509,76 @@ test('a person with the level readonly sees no action', async ({ page, newMember
     await expect(row(page, 'Binned')).toBeVisible()
     await expect(button(page, 'Empty Trash')).toHaveCount(0)
     await expect(page.getByRole('checkbox')).toHaveCount(0)
+})
+
+/** Holds each read of the member rows of `mailbox` until `release`, as a slow server does. */
+async function holdMembersOf(page: Page, mailbox: string) {
+    let hasAsked = () => {}
+    const asked = new Promise<void>(resolve => {
+        hasAsked = resolve
+    })
+    let isHeld = true
+    const held: (() => void)[] = []
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = String(message)
+            const isOfBox = frame.includes('mailproto/members') && frame.includes(mailbox)
+            if (!isHeld || !isOfBox) return upstream.send(message)
+            held.push(() => upstream.send(message))
+            hasAsked()
+        })
+    })
+    const release = () => {
+        isHeld = false
+        for (const send of held.splice(0)) send()
+    }
+    return { asked, release }
+}
+
+test('the actions stay while the rights of a new mailbox load, then follow the answer', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const tag = person.id.slice(-6).toLowerCase()
+    // Only an owner of a mailbox changes a role, so the seeded owner is one
+    const manager = (await ownerOf(server)).user?.id ?? ''
+    const first = await makeSharedMailbox(server, `First ${tag}`, [{ user: manager }])
+    await insertRows(server, 'mailproto/members', [
+        { mailbox: first, user: person.id, role: 'member' },
+    ])
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    const added = newUserId()
+    const name = `Second ${tag}`
+    await insertRows(server, 'mailproto/mailboxes', [{ id: added, kind: 'shared', name }])
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: `held-${tag}`, domain: domain.id, mailbox: first },
+        { local_part: `new-${tag}`, domain: domain.id, mailbox: added },
+    ])
+    await mail(server, `held-${tag}@example.test`, 'Held')
+    await mail(server, `new-${tag}@example.test`, 'New')
+    const reads = await holdMembersOf(page, added)
+    await openMail(page, person, 'All Inboxes')
+    await expect(box(page, 'Held')).toBeVisible()
+    // The only row of the person up to here
+    const own = await findRow(server, 'mailproto/members', 'user', person.id)
+
+    await insertRows(server, 'mailproto/members', [
+        { mailbox: added, user: person.id, role: 'owner' },
+    ])
+    await reads.asked
+    await expect(section(page, name)).toBeVisible()
+    await expect(row(page, 'New')).toBeVisible()
+    await expect(box(page, 'Held')).toBeVisible()
+
+    // The answer also takes a right away: the person only reads the first mailbox now
+    await updateRow(server, 'mailproto/members', own.id, { role: 'reader' })
+    reads.release()
+
+    await expect(box(page, 'New')).toBeVisible()
+    await expect(box(page, 'Held')).toHaveCount(0)
 })
 
 test('on a phone, a long press selects, and the actions are in a sheet', async ({

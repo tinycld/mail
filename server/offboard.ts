@@ -7,6 +7,7 @@
 // members of a mailbox.
 import { hooks, type OffboardContext, type Tx } from 'ferrobase:server'
 import { auditEvent, viaOf } from '@tinycld/core/server/audit'
+import { addressLabels, personName, personNames } from './audit-names'
 import { nameHeir } from './heirs'
 
 const MEMBERS = 'mailproto/members'
@@ -61,10 +62,10 @@ async function inheritedMailboxesOf(db: Tx, leaver: string): Promise<Personal[]>
         })
         const gone = await db.find('users', {
             where: { id: { _in: boxes.map(box => box.owner ?? '') }, deleted: { _eq: true } },
-            fields: ['name'],
+            fields: ['name', 'username', 'email'],
             limit: PAGE,
         })
-        const names = new Map(gone.map(({ id, name }) => [id, name]))
+        const names = new Map(gone.map(person => [person.id, personName(person)]))
         for (const { id, owner } of boxes) {
             const person = names.get(owner ?? '')
             if (person !== undefined) inherited.push({ id, person })
@@ -102,8 +103,9 @@ async function makeOwner(db: Tx, mailbox: string, to: Heir) {
 // G217: a delete of a user runs no `beforeCommit` hook, so the audit hook of `audit.ts` does not see the row. This is the
 // one entry of the hand-over. It goes when a screen shows the native audit of `mailproto`.
 async function logHandOver(
-    { db, to, actor }: OffboardContext,
+    { db, actor }: OffboardContext,
     written: NonNullable<Awaited<ReturnType<typeof makeOwner>>>,
+    heir: string | undefined,
     person: string
 ) {
     await auditEvent(db, {
@@ -113,22 +115,61 @@ async function logHandOver(
         resourceType: MEMBERS,
         resourceId: written.id,
         // The form of `audit.ts`: who got the right, and the mailbox, which has the name of its person
-        label: [to?.name, person].filter(Boolean).join(': '),
+        label: [heir, person].filter(Boolean).join(': '),
         actor: actor?.id ?? null,
         via: viaOf(actor?.session ?? null),
         metadata: written.metadata,
     })
 }
 
+// With no new owner `mailproto` closes each open address of the personal mailbox, after this handler and with no
+// `beforeCommit` hook (G217). So the entry is here, in the form of the removal of one address (`audit.ts`)
+async function logClosedAddresses({ user, db, actor }: OffboardContext) {
+    const own = await personalMailboxesOf(db, user.id)
+    let last = ''
+    while (true) {
+        const rows = await db.find('mailproto/addresses', {
+            where: { mailbox: { _in: own }, closed: { _eq: false }, id: { _gt: last } },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['local_part', 'domain'],
+            limit: PAGE,
+        })
+        const labelOf = await addressLabels(
+            db,
+            rows.map(row => row.domain)
+        )
+        for (const { id, local_part, domain } of rows) {
+            await auditEvent(db, {
+                // The delete and this entry are one transaction, which does not run again
+                key: null,
+                verb: 'removed',
+                resourceType: 'mailproto/addresses',
+                resourceId: id,
+                label: labelOf(local_part, domain),
+                actor: actor?.id ?? null,
+                via: viaOf(actor?.session ?? null),
+                metadata: { mailbox: personName(user) },
+            })
+        }
+        const end = rows.at(-1)
+        if (!end || rows.length < PAGE) return
+        last = end.id
+    }
+}
+
 hooks.offboard(async context => {
     const { user, to, db, self } = context
     // A person who deletes the own account names no new owner: the server gives `to` as null then. `self` says it also
     // if that changes
-    if (self || to === null) return
+    if (self || to === null) {
+        await logClosedAddresses(context)
+        return
+    }
     // `to` is no guest: the hook of core refuses one, and a test of this package proves it
     const own = await personalMailboxesOf(db, user.id)
+    const heir = (await personNames(db, [to.id])).get(to.id)
     const mailboxes: Personal[] = [
-        ...own.map(id => ({ id, person: user.name })),
+        ...own.map(id => ({ id, person: personName(user) })),
         ...(await inheritedMailboxesOf(db, user.id)),
     ]
     let handedOver = 0
@@ -137,7 +178,7 @@ hooks.offboard(async context => {
         // Also for one who was an owner already: this removal names that person (`storage.ts`)
         await nameHeir(db, id, to.id, user.id)
         if (written === null) continue
-        await logHandOver(context, written, person)
+        await logHandOver(context, written, heir, person)
         handedOver += 1
     }
     // The dialog of the removal shows this count with its name as words

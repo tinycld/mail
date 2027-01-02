@@ -136,13 +136,15 @@ test('each change of a domain, a member and an address has an entry', async () =
         deleted: made(members, label),
     })
     const addresses = 'mailproto/addresses'
+    const sales = 'sales@audit.example.test'
+    const orders = 'orders@audit.example.test'
     expect(await logOf(address)).toEqual({
-        created: made(addresses, 'sales'),
+        created: made(addresses, sales),
         updated: {
-            ...made(addresses, 'orders'),
+            ...made(addresses, orders),
             changes: { local_part: changed('sales', 'orders') },
         },
-        deleted: made(addresses, 'orders'),
+        deleted: made(addresses, orders),
     })
 })
 
@@ -236,6 +238,50 @@ test('a removed and a reopened address each have one entry with the names of the
             { old_mailbox: 'front', new_mailbox: 'Noor' },
         ])
     )
+})
+
+/** A new member, with no name unless the test gives one, and their personal mailbox. */
+async function personWithInbox() {
+    const client = await clients.signIn('member')
+    expect((await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })).status).toBe(200)
+    const own = (await rows(client, 'mailproto/mailboxes')).find(row => row.owner === client.id)
+    expect(own).toBeDefined()
+    return { client, inbox: String(own?.id) }
+}
+
+test('a give of an open address has the names of the two mailboxes, also with no name of a person', async () => {
+    const { client, inbox } = await personWithInbox()
+    const user = (await rows(owner, 'users')).find(row => row.id === client.id)
+    expect(user?.name).toBe('')
+    const signInName = String(user?.username || user?.email)
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const address = newId()
+    await insert(owner, 'mailproto/addresses', {
+        id: address,
+        local_part: 'gate',
+        domain: String(domain?.id),
+        mailbox: await sharedMailbox('yard'),
+    })
+
+    await update(owner, 'mailproto/addresses', address, { mailbox: inbox })
+
+    const entries = await entriesOf(address)
+    expect(entries.filter(entry => entry.verb !== 'created')).toMatchObject([
+        {
+            verb: 'reopened',
+            resource_label: 'gate@example.test',
+            metadata: { old_mailbox: 'yard', new_mailbox: signInName },
+        },
+    ])
+
+    const row = newId()
+    await insert(owner, members, {
+        id: row,
+        mailbox: await sharedMailbox('porch'),
+        user: client.id,
+        role: 'member',
+    })
+    expect(await logOf(row)).toEqual({ created: made(members, `${signInName}: porch`) })
 })
 
 // More rows than one list of a filter takes (100), so the labels come from two reads. The app deletes a mailbox with a
