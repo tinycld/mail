@@ -21,7 +21,7 @@ const STOPPED = '864 of 912 messages changed. 48 did not change.'
 
 const toast = (page: Page, text: string) => page.getByTestId('toast-card').filter({ hasText: text })
 const selectAll = (page: Page) => page.getByRole('checkbox', { name: 'Select all' })
-const firstBox = (page: Page) => page.getByRole('checkbox', { name: /^Select talk/i }).first()
+const firstBox = (page: Page) => page.getByRole('checkbox', { name: /^Select Re: Talk/ }).first()
 
 async function archiveAll(page: Page) {
     await firstBox(page).click()

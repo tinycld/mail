@@ -43,6 +43,5 @@ test('a list of more than 1,000 messages is read to its end and stays live', asy
     // The address of a seeded person is their login address
     await mail(server, LISTER.email, 'Fresh one.')
     await scrollBack(page, 'Fresh one.')
-    // The list has the subject of a thread in lower case (G221)
-    await expect(rows(page).first()).toContainText('Fresh one.', { ignoreCase: true })
+    await expect(rows(page).first()).toContainText('Fresh one.')
 })

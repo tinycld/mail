@@ -34,9 +34,8 @@ async function withMails(page: Page, server: Server, person: Person, subjects: s
     await expect(rows(page)).toHaveCount(subjects.length)
 }
 
-// The row shows the subject of a thread in lower case (G221)
 const box = (page: Page, subject: string) =>
-    page.getByRole('checkbox', { name: new RegExp(`^Select ${subject}$`, 'i') })
+    page.getByRole('checkbox', { name: `Select ${subject}`, exact: true })
 const toast = (page: Page, text: string) => page.getByTestId('toast-card').filter({ hasText: text })
 
 /** Gives a shared mailbox its address, and one more person who only reads it. */

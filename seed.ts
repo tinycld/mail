@@ -187,6 +187,8 @@ async function conversation(
                 latest_at: latest,
                 message_count: count,
                 participants: from.from_address,
+                latest_subject: count > 1 ? `Re: ${subject}` : subject,
+                senders: [{ address: from.from_address, name: from.from_name }],
             },
         },
         {
