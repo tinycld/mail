@@ -68,7 +68,7 @@ interface MessagesProps {
 function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     const open = useOpenCards(thread.rows, message)
     const linked = useLinkedMessage(thread, id, message)
-    const { scroll, content, card, show, stop } = useScrollToCard(Boolean(message))
+    const { scroll, content, card, show, keep, stop } = useScrollToCard(Boolean(message))
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),
@@ -84,15 +84,23 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     const hasLinkedCard = thread.rows.some(row => row.message === message)
     const isLinkSettled =
         !linked.isComing &&
-        thread.isReady &&
         (!hasLinkedCard || (turns.isFirstDone && (messages.isReady || messages.isError)))
-    const isPlaced = useLinkPlace(Boolean(message), isLinkSettled, then =>
-        show(y => {
-            scrolledTo(y)
-            look()
-            then()
-        })
-    )
+    const isPlaced = useLinkPlace({
+        isLink: Boolean(message),
+        isReady: thread.isReady,
+        isSettled: isLinkSettled,
+        place: then =>
+            show((to, y) => {
+                // The height of now: the event of the last change can still be on its way
+                content.current?.measure((_x, _y, _width, height) => {
+                    grew(height)
+                    keep(y - scrolledTo(to))
+                    look()
+                    then()
+                })
+            }),
+        giveUp: stop,
+    })
     // A link follows its card, so the screen is where that card is, not where the view still stands
     const refresh = () => {
         const isFollowing = show(y => {

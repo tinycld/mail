@@ -257,6 +257,80 @@ test('a link shows one loader and then its message, which does not move', async 
     await expect(card.getByRole('img', { name: 'Unread' })).toHaveCount(0)
 })
 
+/** Opens the link to message `linked` of `count` with its text held, and moves the time by the longest wait. */
+async function openLate(page: Page, person: Person, subject: string, linked: number) {
+    const linkTo = links(page)
+    await openMail(page, person)
+    await row(page, subject).click()
+    await expect(cards(page).first().locator('iframe')).toBeVisible()
+    await expect.poll(() => linkTo(linked)).toContain('message=')
+    const address = linkTo(linked)
+
+    let release = () => {}
+    const held = new Promise<void>(done => {
+        release = done
+    })
+    let isAsked = false
+    await page.route('**/api/mailproto/messages/*/html', async route => {
+        isAsked = true
+        await held
+        await route.continue()
+    })
+    await page.clock.install()
+    // full load: a link that a person opens from outside the app
+    await page.goto(address)
+    await expect.poll(() => isAsked).toBe(true)
+    return release
+}
+
+const topOfCard = async (page: Page, at: number) =>
+    Math.round((await cards(page).nth(at).boundingBox())?.y ?? -1)
+
+test('a link does not cover the thread longer than ten seconds, and its card has its own loader', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Slow', many(40), true)
+    const release = await openLate(page, person, 'Slow', 25)
+    await page.clock.fastForward(5000)
+    await expect(cards(page)).toHaveCount(0)
+
+    await page.clock.fastForward(6000)
+    // Number 25 of 40 is the 15th card
+    const card = cards(page).nth(14)
+    await expect(card).toBeInViewport()
+    await expect(card.getByRole('progressbar')).toHaveCount(1)
+    const top = await topOfCard(page, 14)
+    release()
+    await expect(card.locator('iframe')).toBeVisible()
+    await expect(cards(page).nth(15).locator('iframe')).toBeVisible()
+    expect(await topOfCard(page, 14)).toBe(top)
+})
+
+test('a linked card near the end of the thread keeps its place when its text grows', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const tall = `${words(1)} ${'A long line of words. '.repeat(600)}`
+    await thread(server, person, 'Low', [words(0), tall, ...many(10).slice(2)], true)
+    const release = await openLate(page, person, 'Low', 1)
+    await page.clock.fastForward(11_000)
+    // The second oldest: one card is below it, so it cannot come to the top of the window yet
+    const card = cards(page).nth(8)
+    await expect(card).toBeInViewport()
+    const top = await topOfCard(page, 8)
+    release()
+    await expect
+        .poll(async () => (await card.locator('iframe').boundingBox())?.height ?? 0)
+        .toBeGreaterThan(1000)
+    await expect(cards(page).nth(9).locator('iframe')).toBeVisible()
+    expect(await topOfCard(page, 8)).toBe(top)
+})
+
 test('the wait of a link ends when its message is gone or does not load', async ({
     page,
     newMember,

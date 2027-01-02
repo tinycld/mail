@@ -94,10 +94,14 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
             if (node) nodes.current.set(id, node)
             else nodes.current.delete(id)
         },
-        /** The place of the screen in the content. A scroll to a place past the end stops at the end. */
+        /**
+         * The place of the screen in the content. A scroll to a place past the end stops at the end: gives the place
+         * where it is.
+         */
         scrolledTo: (top: number) => {
             const { height, contentHeight } = screen.current
             screen.current.top = Math.max(Math.min(top, contentHeight - height), 0)
+            return screen.current.top
         },
         resized: (height: number) => {
             screen.current.height = height

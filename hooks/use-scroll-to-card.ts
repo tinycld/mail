@@ -11,18 +11,31 @@ export function useScrollToCard(isWanted: boolean) {
     const content = useRef<ComponentRef<typeof View>>(null)
     const card = useRef<ComponentRef<typeof View>>(null)
     const isFollowing = useRef(isWanted)
-    /** False when it does not follow a card, else `then` gets the place that it scrolled to. */
-    const show = (then?: (y: number) => void) => {
+    // How far below the top of the window the card stays
+    const below = useRef(0)
+    /**
+     * False when it does not follow a card, else `then` gets the place that it scrolled to and the place of the card.
+     * A scroll past an end of the content stops there, so the card moves when the content does not permit its place.
+     */
+    const show = (then?: (to: number, y: number) => void) => {
         if (!isFollowing.current || !content.current || !card.current) return false
         card.current.measureLayout(content.current, (_x, y) => {
-            scroll.current?.scrollTo({ y, animated: false })
-            then?.(y)
+            const to = y - below.current
+            scroll.current?.scrollTo({ y: to, animated: false })
+            then?.(to, y)
         })
         return true
+    }
+    /**
+     * From now the card stays where it is in the window: near the end of the content it is not at the top, and a text
+     * that grows below it must not move it there.
+     */
+    const keep = (distance: number) => {
+        below.current = distance
     }
     const stop = () => {
         isFollowing.current = false
     }
     useStopOnWheel(content, stop)
-    return { scroll, content, card, show, stop }
+    return { scroll, content, card, show, keep, stop }
 }
