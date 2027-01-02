@@ -19,6 +19,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 import { serverLog } from '../tests/server-log'
 import { deliver } from '../tests/smtp'
+import { fillMailbox } from './mail-fill'
 
 const log = serverLog()
 
@@ -162,6 +163,31 @@ test.each([
     expect((await erase(one.writer, one.message)).status).toBe(200)
     expect((await empty(all.writer, all.mailbox)).status).toBe(200)
     expect(await all.of('mailproto/messages')).toEqual([])
+})
+
+// The most of one call. Its `before` hooks of each message share one time limit
+test('an empty takes 100 messages in one call', async () => {
+    const box = await team()
+    const [path = ''] = globSync(join(log.directory, 'tinycld-jobs-*/*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    try {
+        database.exec('PRAGMA busy_timeout = 20000')
+        // Written into the database, as `mail-fill.ts` says: by SMTP and one move each they take minutes
+        fillMailbox(database, box.mailbox, 100)
+        database
+            .prepare(
+                `UPDATE mailproto_states SET folder =
+                    (SELECT id FROM mailproto_folders WHERE mailbox = ?1 AND special = 'trash')
+                WHERE mailbox = ?1`
+            )
+            .run(box.mailbox)
+    } finally {
+        database.close()
+    }
+
+    const answer = await empty(box.writer, box.mailbox)
+
+    expect(await answer.json()).toMatchObject({ deleted: 100 })
 })
 
 test('a delete of one message and an empty take the arrival row too', async () => {

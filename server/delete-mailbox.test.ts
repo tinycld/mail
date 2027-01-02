@@ -236,6 +236,15 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     await settleJobs(mail.server)
     withDatabase(database => fillMailbox(database, box.id, 2500, box.address))
     expect(rowsOf(box.id)).toMatchObject({ mailproto_messages: 2502, mail_arrivals: 2 })
+    const noticeRows = () =>
+        withDatabase(
+            database =>
+                database
+                    .prepare('SELECT count(*) AS n FROM mail_notices WHERE mailbox = ?')
+                    .get(box.id)?.n
+        )
+    // The two mails of the open window
+    expect(noticeRows()).toBe(2)
 
     const mailboxes = await live(person, MAILBOXES)
     const states = await live(person, 'mailproto/states')
@@ -257,6 +266,17 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
     await untilPasses(() => expect(rowsOf(box.id).mail_arrivals).toBe(0))
     // The job is at work: the mailbox is still there, and no member reads it
     expect(rowsOf(box.id).mailproto_messages).toBeGreaterThan(0)
+    // No run is stored for each deleted message: such runs go one after the other, and hold each later `after` hook back.
+    // Asked when some parts of messages are gone: before that, no run could be there
+    await untilPasses(() => expect(rowsOf(box.id).mailproto_messages).toBeLessThan(2000))
+    const runsOfMessages = withDatabase(database =>
+        database
+            .prepare(
+                "SELECT count(*) AS n FROM _jobs WHERE name GLOB 'mailproto/messages:delete:*'"
+            )
+            .get()
+    )
+    expect(runsOfMessages?.n).toBe(0)
     // The mailbox cannot be opened again while its mail goes
     await expect(
         insert(admin, MEMBERS, { id: newId(), mailbox: box.id, user: admin.id, role: 'owner' })
@@ -318,6 +338,9 @@ test('a mailbox of 2,500 messages is hidden at once, and then nothing of it stay
         fileRefs: empty.fileRefs + 2,
         searchRows: empty.searchRows + 2,
     })
+    // A row of a message that waits in a window goes when the window ends: no member is left to tell
+    await mail.server.jobs.drain({ withinMs: 150_000 })
+    expect(noticeRows()).toBe(0)
 })
 
 // The owner of a mailbox can write capital letters, and can read the id of another address. So the new name also has a part

@@ -12,6 +12,7 @@ import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { shownMailboxName } from '@tinycld/mail/shared/mailbox-name'
 import { z } from 'zod'
+import { isBeingDeleted } from './delete-mark'
 import { withoutDeleted } from './notice-messages'
 import {
     LOST_JOB,
@@ -444,9 +445,11 @@ const orphanSchema = z
 
 type OrphanPayload = z.infer<typeof orphanSchema>
 
-// A message that is deleted for good takes its notification at once, and not at the daily pass
-hooks.after('mailproto/messages', 'delete', async ({ record }) => {
+// A message that is deleted for good takes its notification at once, and not at the daily pass. Not an `after` hook,
+// which stores one run for each deleted message: see the hook of `arrivals.ts`, which also says when this does nothing
+hooks.before('mailproto/messages', 'delete', async ({ record }) => {
     const { mailbox } = record
+    if (await isBeingDeleted(mailbox)) return
     await jobs.enqueue(ORPHAN_JOB, { mailbox }, { key: `${ORPHAN_JOB}:${mailbox}` })
 })
 

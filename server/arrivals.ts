@@ -8,6 +8,7 @@ import {
     startArrival,
     writeArrival,
 } from './arrival'
+import { isBeingDeleted } from './delete-mark'
 import { openWindow } from './notify'
 
 registries.provide('mailproto.delivered', input => startArrival(jobs, input))
@@ -43,8 +44,15 @@ hooks.after('mailproto/mailboxes', 'delete', async ({ record }) => {
     await jobs.enqueue(MAILBOX_JOB, { mailbox: record.id }, { key: `${MAILBOX_JOB}:${record.id}` })
 })
 
-// A message that is deleted for good takes its row at once. One job waits for each mailbox, also for many messages
-hooks.after('mailproto/messages', 'delete', async ({ record }) => {
+// A message that is deleted for good takes its row at once. One job waits for each mailbox, also for many messages.
+//
+// Not an `after` hook: that stores one run for EACH deleted message, and the runs go one after the other, so the delete
+// of a large mailbox holds each later `after` hook back for minutes. This `enqueue` is a part of the write.
+//
+// It does nothing for the job that deletes a mailbox, which deletes these rows itself. The mark of the mailbox says so,
+// and not the missing user: the routes of `mailproto` that delete for good give no user too
+hooks.before('mailproto/messages', 'delete', async ({ record }) => {
+    if (await isBeingDeleted(record.mailbox)) return
     await jobs.enqueue(
         MAILBOX_JOB,
         { mailbox: record.mailbox },
