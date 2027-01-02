@@ -207,8 +207,18 @@ test('a removal with no new owner closes the address and changes no message of i
         )
     const addresses = () =>
         inDatabase('SELECT closed FROM mailproto_addresses WHERE mailbox = ?', leaver.mailbox)
-    await untilPasses(async () => expect(messages()[0]?.delivered_to).toBeTruthy())
+    // After the delivery, `mailproto` writes the text of the attachments, also of a mail with none: a write that is
+    // not there yet would count as one of the removal
+    await untilPasses(async () =>
+        expect(
+            inDatabase(
+                'SELECT attachment_text FROM mailproto_messages WHERE mailbox = ?',
+                leaver.mailbox
+            )
+        ).toEqual([{ attachment_text: '' }])
+    )
     const before = messages()
+    expect(before[0]?.delivered_to).toBeTruthy()
 
     expect((await remove(leaver)).status).toBe(200)
 
