@@ -1,11 +1,13 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type ReactElement, type RefObject, useEffect } from 'react'
 import { Text, View } from 'react-native'
 import { useListPlace } from '../hooks/use-list-place'
 import { ListNotice } from './ListNotice'
+import { WaitText } from './WaitText'
 
 export interface ListState {
     isReady: boolean
@@ -111,7 +113,9 @@ function useShowFocus<Row>(ref: RefObject<FlashListRef<Row> | null>, index: numb
 
 // With long threads, a page can show too few rows to scroll, so the next one also has a button
 function ListFooter({ state }: { state: ListState }) {
+    const waitText = useNextPageWait(state.isLoadingMore)
     if (!state.hasMore) return null
+    if (waitText !== null) return <WaitText text={waitText} />
     return (
         <View className="flex-row flex-wrap items-center justify-center gap-2 py-3">
             <FailedText isVisible={state.isNextFailed} />

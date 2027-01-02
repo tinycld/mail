@@ -1,6 +1,7 @@
 import { eq, inArray, or } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { useEffect } from 'react'
 import { MOST_IN_LIST } from '../lib/list-scope'
 import { reloadList, reloadSources } from '../lib/reload-lists'
@@ -38,6 +39,7 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
     useEffect(() => {
         if (wantsPage) fetch()
     }, [wantsPage, fetch])
+    const waitText = useNextPageWait(isShort && pages.isLoadingMore)
 
     // A list of no id still names one, so that the query reads no row
     const [first = [''], ...more] = listsOf(open.toSorted())
@@ -53,6 +55,8 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
     })
     return {
         byId,
+        /** The text for a card whose row waits for the server, else null. */
+        waitText,
         isStale: pages.isStale,
         reloadStale: () => {
             reloadSources([messages]).catch(error => logFailure('mail.messages', error))
