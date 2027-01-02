@@ -5,6 +5,7 @@ import {
     MAX_INLINE_BYTES,
     MAX_INLINE_IMAGES,
     type MessagePart,
+    mayHaveHtml,
     previewKind,
     safeName,
 } from './attachments'
@@ -14,6 +15,35 @@ const part = (id: string, type: string, more: Partial<MessagePart> = {}): Messag
     type,
     size: 10,
     ...more,
+})
+
+describe('mayHaveHtml', () => {
+    const text = part('1', 'text/plain')
+
+    test.each([
+        ['a text only', [text]],
+        ['an empty HTML part', [text, part('2', 'text/html', { size: 0 })]],
+        ['an HTML file', [text, part('2', 'text/html', { disposition: 'attachment' })]],
+        ['a forwarded message', [text, part('2', 'message/rfc822')]],
+    ])('none: %s', (_name, parts) => {
+        expect(mayHaveHtml(parts)).toBe(false)
+    })
+
+    test.each([
+        ['an HTML part', [text, part('2', 'text/html')]],
+        ['an inline HTML part', [part('1', 'text/html', { disposition: 'inline' })]],
+    ])('one: %s', (_name, parts) => {
+        expect(mayHaveHtml(parts)).toBe(true)
+    })
+
+    // Only the server can tell then
+    test.each([
+        ['no list', null],
+        ['an empty list', []],
+        ['a list of another shape', [{ type: 'text/plain' }]],
+    ])('not known: %s', (_name, parts) => {
+        expect(mayHaveHtml(parts)).toBe(true)
+    })
 })
 
 describe('safeName', () => {

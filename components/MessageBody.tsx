@@ -23,12 +23,19 @@ pre { white-space: pre-wrap }
 // fewer than the places of one user at the image route
 const PICTURES_AT_ONCE = 4
 
-/** The text of a message and its files. */
-export function MessageBody({ message }: { message: Message }) {
-    const { body, isError, retry } = useMessageBody(message)
+/** The text of a message and its files. `isWanted` is false while the card waits for its turn to load. */
+export function MessageBody({ message, isWanted }: { message: Message; isWanted: boolean }) {
+    const { body, isError, retry } = useMessageBody(message, isWanted)
     // A load that fails for a body that is here already keeps that body
     if (isError && !body) return <Failed retry={retry} message={message} />
-    if (!body) return <LoadingState />
+    // The height keeps the place of the card, so that the cards below it do not all look near the screen
+    if (!body) {
+        return (
+            <View className="min-h-40">
+                <LoadingState />
+            </View>
+        )
+    }
     return (
         <>
             <BodyText html={body.html} text={message.body_text} onLoadAgain={retry} />

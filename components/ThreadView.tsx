@@ -2,13 +2,18 @@ import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useEffect, useRef } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
+import { useCardTurns } from '../hooks/use-card-turns'
 import { useLinkedMessage } from '../hooks/use-linked-message'
-import { useMessages } from '../hooks/use-messages'
+import { useMarkAsRead } from '../hooks/use-mark-read'
+import { type Delivery, useMessages } from '../hooks/use-messages'
+import { useNearCards } from '../hooks/use-near-cards'
 import { useOpenCards } from '../hooks/use-open-cards'
 import { usePageActions } from '../hooks/use-page-actions'
 import { useScrollToCard } from '../hooks/use-scroll-to-card'
+import { useStableCallback } from '../hooks/use-stable-callback'
 import { useThread } from '../hooks/use-thread'
 import type { ViewFolder } from '../lib/thread-view'
 import { ListNotice } from './ListNotice'
@@ -50,6 +55,8 @@ export function ThreadView({ id, folder, message }: ThreadViewProps) {
     )
 }
 
+const NOT_SENT: Delivery[] = []
+
 interface MessagesProps {
     id: string
     message?: string
@@ -59,7 +66,7 @@ interface MessagesProps {
 
 function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     const open = useOpenCards(thread.rows, message)
-    useLinkedMessage(thread, id, message)
+    const linked = useLinkedMessage(thread, id, message)
     const { scroll, content, card, show, stop } = useScrollToCard(Boolean(message))
     const messages = useMessages(
         id,
@@ -67,13 +74,31 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
         thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message),
         Boolean(message)
     )
-    const withSubject = {
-        ...messages,
-        retry: () => {
-            messages.retry()
-            thread.retrySubject()
-        },
+    const turns = useCardTurns({ thread, messages, message, isLinkComing: linked.isComing })
+    const { near, look, register, scrolledTo, resized, grew } = useNearCards(
+        content,
+        thread.rows.map(row => row.id)
+    )
+    // A link follows its card, so the screen is where that card is, not where the view still stands
+    const refresh = () => {
+        const isFollowing = show(y => {
+            scrolledTo(y)
+            look()
+        })
+        if (!isFollowing && !linked.isComing) look()
     }
+    // A link to a message that is gone changes nothing that the view tells of
+    const latest = useRef(refresh)
+    latest.current = refresh
+    useEffect(() => {
+        if (!linked.isComing) latest.current()
+    }, [linked.isComing])
+    const toggle = useStableCallback((row: string, isOpen: boolean) => open.set(row, isOpen))
+    const retry = useStableCallback(() => {
+        messages.retry()
+        thread.retrySubject()
+    })
+    const markRead = useMarkAsRead()
     if (thread.isError) {
         return (
             <EmptyState
@@ -84,27 +109,57 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     }
     if (!thread.isReady) return <PageLoading />
     if (thread.rows.length === 0) return <EmptyState message="This message is not here." />
-    const cards = thread.rows.map(row => (
-        <View
-            key={row.id}
-            ref={row.message === message ? card : undefined}
-            onLayout={row.message === message ? show : undefined}
-        >
-            <MessageCard
-                row={row}
-                isOpen={open.isOpen(row.id)}
-                onToggle={isOpen => open.set(row.id, isOpen)}
-                messages={withSubject}
-                canMarkRead={canMarkRead}
-            />
-        </View>
-    ))
+    const cards = thread.rows.map(row => {
+        const found = messages.byId.get(row.message)
+        return (
+            <View
+                key={row.id}
+                // A phone must not merge this view away: its place is measured
+                collapsable={false}
+                ref={node => {
+                    register(row.id, node)
+                    if (row.message === message) card.current = node
+                }}
+                onLayout={row.message === message ? refresh : undefined}
+            >
+                <MessageCard
+                    row={row}
+                    isOpen={open.isOpen(row.id)}
+                    message={found}
+                    isLeftOut={messages.isLeftOut(row.message)}
+                    isError={!found && messages.isError}
+                    waitText={found ? null : messages.waitText}
+                    isReady={Boolean(found) || messages.isReady}
+                    sent={found?.direction === 'out' ? messages.deliveriesOf(found.id) : NOT_SENT}
+                    canMarkRead={canMarkRead}
+                    isWanted={turns(row, near.has(row.id))}
+                    onToggle={toggle}
+                    onRetry={retry}
+                    onMarkRead={markRead}
+                />
+            </View>
+        )
+    })
     return (
         <ScrollView
             ref={scroll}
             className="flex-1"
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={show}
+            onLayout={event => {
+                resized(event.nativeEvent.layout.height)
+                refresh()
+            }}
+            onContentSizeChange={(_width, height) => {
+                grew(height)
+                refresh()
+            }}
+            scrollEventThrottle={100}
+            onScroll={event => {
+                scrolledTo(event.nativeEvent.contentOffset.y)
+                look()
+            }}
+            onScrollEndDrag={look}
+            onMomentumScrollEnd={look}
             onScrollBeginDrag={stop}
             onTouchStart={stop}
         >

@@ -63,6 +63,18 @@ const isFile = (part: MessagePart) =>
     !part.type.startsWith('multipart/') &&
     (part.disposition === 'attachment' || Boolean(part.name) || !part.type.startsWith('text/'))
 
+/**
+ * False when the part list of a message says for sure that it has no HTML text: then no request asks for it. An empty
+ * HTML part shows nothing, so the text shows in its place. With no list, only the server can tell.
+ */
+export function mayHaveHtml(parts: unknown): boolean {
+    const known = partsOf(parts)
+    if (known.length === 0) return true
+    return known.some(
+        part => part.type === 'text/html' && part.disposition !== 'attachment' && part.size > 0
+    )
+}
+
 /** The files of a message, without the images that its body shows (`shown`, by part id). */
 export function attachmentsOf(parts: unknown, shown: readonly string[]): Attachment[] {
     return partsOf(parts)

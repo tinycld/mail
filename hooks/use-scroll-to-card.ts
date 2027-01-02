@@ -11,11 +11,14 @@ export function useScrollToCard(isWanted: boolean) {
     const content = useRef<ComponentRef<typeof View>>(null)
     const card = useRef<ComponentRef<typeof View>>(null)
     const isFollowing = useRef(isWanted)
-    const show = () => {
-        if (!isFollowing.current || !content.current) return
-        card.current?.measureLayout(content.current, (_x, y) => {
+    /** False when it does not follow a card, else `then` gets the place that it scrolled to. */
+    const show = (then?: (y: number) => void) => {
+        if (!isFollowing.current || !content.current || !card.current) return false
+        card.current.measureLayout(content.current, (_x, y) => {
             scroll.current?.scrollTo({ y, animated: false })
+            then?.(y)
         })
+        return true
     }
     const stop = () => {
         isFollowing.current = false
