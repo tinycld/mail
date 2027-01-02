@@ -1,24 +1,29 @@
 // A person with a mailbox, mail for it, and the moves of that mail that no screen has yet
 import { randomUUID } from 'node:crypto'
 import { expect, type NewMember, signInOnDevice, type TestServer } from '@tinycld/core/e2e-helpers'
-import { findRow } from './mail-rows'
 import { deliver, deliverAll, type Mail } from './smtp'
 
 const DOMAIN = 'example.test'
 
 export type Person = NewMember & { address: string; mailbox: string }
 
-/** The profile of a new account, which the server makes by itself a moment after the account. */
-export async function profileOf(server: TestServer, user: string) {
-    let profile: Awaited<ReturnType<typeof findRow>> | undefined
+/**
+ * The profile of a new account. The server makes the profile, the personal mailbox and its address by itself, a moment
+ * after the account: a mail before the address goes to the catch-all address of the seed.
+ */
+export async function profileOf(server: TestServer, member: NewMember) {
+    // As the person: no other person reads a personal mailbox
+    const auth = await signInOnDevice(server, member)
+    let profile: Awaited<ReturnType<typeof firstRow>> | undefined
     await expect(async () => {
-        profile = await findRow(server, 'mailproto/profiles', 'user', user)
+        profile = await firstRow(auth, 'mailproto/profiles', { user: member.id })
+        await firstRow(auth, 'mailproto/addresses', { mailbox: String(profile.inbox) })
     }).toPass()
-    return profile as Awaited<ReturnType<typeof findRow>>
+    return profile as Awaited<ReturnType<typeof firstRow>>
 }
 
 export async function withMailbox(server: TestServer, member: NewMember): Promise<Person> {
-    const profile = await profileOf(server, member.id)
+    const profile = await profileOf(server, member)
     const mailbox = String(profile.inbox)
     return { ...member, address: `${profile.email_name}@${DOMAIN}`, mailbox }
 }

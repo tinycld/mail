@@ -5,6 +5,7 @@ import {
     login,
     loginAs,
     navigateToPackage,
+    newUserId,
     openSettings,
     openSettingsItem,
     PHONE,
@@ -212,6 +213,8 @@ test('a removed address that has mail goes, and comes back in this or another ma
         await button(page, 'Add address').click()
         await field(page, 'Address before the @').fill(local)
         await button(page, 'Add').click()
+        // The dialog closes when the server has the address. The row shows before that, and a mail would be too early
+        await expect(dialog(page, 'Add address')).toHaveCount(0)
     }
     const removeIt = async (value: string) => {
         await button(page, `Remove ${value}`).click()
@@ -219,6 +222,8 @@ test('a removed address that has mail goes, and comes back in this or another ma
             .getByRole('button', { name: 'Remove', exact: true })
             .click()
         await expect(address(page, value)).toHaveCount(0)
+        // The row goes before the dialog does, and an Escape would then go to the dialog
+        await expect(dialog(page, 'Remove address')).toHaveCount(0)
     }
     await add('visitors')
     await expect(address(page, 'visitors@example.test')).toBeVisible()
@@ -233,6 +238,7 @@ test('a removed address that has mail goes, and comes back in this or another ma
 
     await removeIt('visitors@example.test')
     await page.keyboard.press('Escape')
+    await expect(dialog(page, 'Front')).toHaveCount(0)
     await expect(row(page, 'Front')).not.toContainText('visitors@example.test')
     await row(page, 'Back').click()
     await add('visitors')
@@ -343,7 +349,7 @@ test('the dialog of "My email" goes when the level becomes readonly', async ({
     server,
 }) => {
     const person = await newMember()
-    await profileOf(server, person.id)
+    await profileOf(server, person)
     await loginAs(page, person.email, person.password)
     await openSettingsItem(page, 'My email', 'mail')
     await page.getByRole('button', { name: /^Change the name for / }).click()
@@ -373,7 +379,7 @@ test('a mailbox with too many members is not deleted', async ({ page, newMember,
 test('a person with the level none gets no screen of Mail', async ({ page, newMember, server }) => {
     const person = await newMember()
     await makeSharedMailbox(server, 'Gone', [{ user: person.id }])
-    await profileOf(server, person.id)
+    await profileOf(server, person)
     const denied = page.getByTestId('pkg-access-denied')
     await loginAs(page, person.email, person.password)
     await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
@@ -405,7 +411,7 @@ test('a person with the level readonly gets no control that writes', async ({
     const person = await newMember()
     await makeSharedMailbox(server, 'Quiet', [{ user: person.id }])
     await setPackageAccess(server, person.id, 'mail', 'readonly')
-    await profileOf(server, person.id)
+    await profileOf(server, person)
 
     await loginAs(page, person.email, person.password)
     await openMailboxes(page)
@@ -424,11 +430,15 @@ test('a person with the level readonly gets no control that writes', async ({
 
 test('a person sets another address as the default', async ({ page, newMember, server }) => {
     const person = await newMember()
-    const profile = await profileOf(server, person.id)
+    const profile = await profileOf(server, person)
     const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
     const second = `second.${person.id.toLowerCase()}`
+    // With no choice, the oldest address is the default, by the order of the ids. Another spec of the worker can have
+    // moved the clock of the server forward, so an id of this process can sort before the one of the first address. This
+    // one has the last time of all ids
+    const id = `7ZZZZZZZZZ${newUserId().slice(10)}`
     await insertRows(server, 'mailproto/addresses', [
-        { local_part: second, domain: domain.id, mailbox: profile.inbox },
+        { id, local_part: second, domain: domain.id, mailbox: profile.inbox },
     ])
 
     await loginAs(page, person.email, person.password)

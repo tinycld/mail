@@ -112,9 +112,12 @@ async function rawFiles(ctx: SeedContext, count: number) {
 async function seedTied(ctx: SeedContext) {
     const { box } = await person(ctx, TIED)
     const at = ctx.clock.at('+0d')
-    for (const subject of numbered(TIED_MAILS, 'Tied')) {
-        await conversation(ctx, box, subject, at, 1)
-    }
+    const talks = numbered(TIED_MAILS, 'Tied').map(subject => ({
+        subject,
+        latest: at,
+        messages: 1,
+    }))
+    await conversations(ctx, box, talks)
 }
 
 /** Drafts of `author`, one second apart, the last subject the newest. */
@@ -164,21 +167,20 @@ async function drafts(
     }
 }
 
-/** One conversation of unread mails in the inbox, with the rows that a delivery writes. */
-async function conversation(
-    ctx: SeedContext,
-    box: Box,
-    subject: string,
-    latest: number,
+interface Talk {
+    subject: string
+    latest: number
     messages: number
-) {
-    const raws = await rawFiles(ctx, messages)
+}
+
+/** The rows of one conversation of unread mails in the inbox, with the shapes that a delivery writes. */
+function talkOps(ctx: SeedContext, box: Box, { subject, latest }: Talk, raws: string[]) {
     const thread = ctx.newId()
     const from = { from_name: 'Writer', from_address: 'writer@example.test' }
     const count = raws.length
-    await ctx.db.batch([
+    const head = [
         {
-            create: 'mailproto/threads',
+            create: 'mailproto/threads' as const,
             record: {
                 id: thread,
                 mailbox: box.id,
@@ -192,7 +194,7 @@ async function conversation(
             },
         },
         {
-            create: 'mailproto/thread_states',
+            create: 'mailproto/thread_states' as const,
             record: {
                 id: ctx.newId(),
                 thread,
@@ -203,8 +205,8 @@ async function conversation(
                 folders: 'inbox',
             },
         },
-    ])
-    const ops = raws.flatMap((raw, index) => {
+    ]
+    const mails = raws.flatMap((raw, index) => {
         const message = ctx.newId()
         const received_at = latest - (count - 1 - index) * 1000
         return [
@@ -237,6 +239,21 @@ async function conversation(
             },
         ]
     })
+    return [...head, ...mails]
+}
+
+/** In parts over all of them: one write for each conversation makes the seed of a long list too slow for a spec. */
+async function conversations(ctx: SeedContext, box: Box, talks: Talk[]) {
+    const raws = await rawFiles(
+        ctx,
+        talks.reduce((sum, talk) => sum + talk.messages, 0)
+    )
+    const ops: ReturnType<typeof talkOps> = []
+    let used = 0
+    for (const talk of talks) {
+        ops.push(...talkOps(ctx, box, talk, raws.slice(used, used + talk.messages)))
+        used += talk.messages
+    }
     for (let from = 0; from < ops.length; from += OPS_AT_ONCE) {
         await ctx.db.batch(ops.slice(from, from + OPS_AT_ONCE))
     }
@@ -247,20 +264,25 @@ async function seedLongList(ctx: SeedContext) {
     const { box } = await person(ctx, LISTER)
     const end = ctx.clock.at('+0d')
     const longFrom = end - LONG_TALK.messages * 1000
-    for (const [index, subject] of numbered(LONG_TALK.older, 'Older').entries()) {
-        await conversation(ctx, box, subject, longFrom - (LONG_TALK.older - index) * 1000, 1)
-    }
-    await conversation(ctx, box, LONG_TALK.subject, end, LONG_TALK.messages)
+    const older = numbered(LONG_TALK.older, 'Older').map((subject, index) => ({
+        subject,
+        latest: longFrom - (LONG_TALK.older - index) * 1000,
+        messages: 1,
+    }))
+    const long = { subject: LONG_TALK.subject, latest: end, messages: LONG_TALK.messages }
+    await conversations(ctx, box, [...older, long])
 }
 
 async function seedActions(ctx: SeedContext) {
     const { box } = await person(ctx, ACTOR)
     const end = ctx.clock.at('+0d')
     const subjects = numbered(TALKS.count, 'Talk')
-    for (const [index, subject] of subjects.entries()) {
-        const latest = end - (subjects.length - index) * TALKS.messages * 1000
-        await conversation(ctx, box, subject, latest, TALKS.messages)
-    }
+    const talks = subjects.map((subject, index) => ({
+        subject,
+        latest: end - (subjects.length - index) * TALKS.messages * 1000,
+        messages: TALKS.messages,
+    }))
+    await conversations(ctx, box, talks)
 }
 
 async function seedManyDrafts(ctx: SeedContext) {
