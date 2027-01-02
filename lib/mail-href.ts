@@ -16,10 +16,14 @@ export function openList(params: MailParams, action: 'navigate' | 'replace' = 'n
     openPage(href, { action })
 }
 
-/** `from` is the folder of the list: the actions of the page change the messages that the folder has. */
-export function openThread(id: string, from: ViewFolder) {
+/**
+ * `from` is the folder of the list: the actions of the page change the messages that the folder has. `message`: the
+ * message of the thread that starts open, as a hit of a search has.
+ */
+export function openThread(id: string, from: ViewFolder, message?: string) {
     choose()
-    openPage(`${packageHref('mail')}/${id}?in=${segmentOf(from)}` as Href)
+    const linked = message ? `&message=${message}` : ''
+    openPage(`${packageHref('mail')}/${id}?in=${segmentOf(from)}${linked}` as Href)
 }
 
 export function openDraft(id: string) {

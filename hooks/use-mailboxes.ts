@@ -69,6 +69,8 @@ export function useMailboxes() {
 
     return {
         list,
+        /** Each folder by its id, also those with no special role. */
+        folderOf: new Map((special.data ?? []).map(folder => [folder.id, folder])),
         /** The id of the own personal mailbox, or null. */
         own: list.find(box => box.isOwn)?.id ?? null,
         isReady: boxes.isReady && special.isReady,

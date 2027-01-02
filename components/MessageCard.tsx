@@ -27,6 +27,7 @@ export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead }: Ca
                 isVisible={!isOpen}
                 row={row}
                 message={messages.byId.get(row.message)}
+                isLeftOut={messages.isLeftOut(row.message)}
                 onPress={() => onToggle(true)}
             />
             <OpenCard
@@ -45,17 +46,20 @@ interface ClosedProps {
     row: ThreadMessage
     /** Undefined until the row comes: the card then has the date only. */
     message?: Message
+    /** The row does not come before the card opens. */
+    isLeftOut: boolean
     onPress: () => void
 }
 
 const senderOf = (message?: Message) => message?.from_name || message?.from_address || ''
 
-function ClosedCard({ isVisible, row, message, onPress }: ClosedProps) {
+function ClosedCard({ isVisible, row, message, isLeftOut, onPress }: ClosedProps) {
     const touchTarget = useTouchTarget()
     if (!isVisible) return null
     const date = formatDateTime(row.receivedAt)
     const sender = senderOf(message)
     const from = sender ? ` from ${sender}` : ''
+    const firstLine = isLeftOut ? 'Open to read' : sender
     return (
         <Pressable
             accessibilityRole="button"
@@ -67,7 +71,7 @@ function ClosedCard({ isVisible, row, message, onPress }: ClosedProps) {
             <View>
                 <View className="flex-row justify-between gap-2">
                     <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
-                        {sender}
+                        {firstLine}
                     </Text>
                     <Text className="text-xs text-muted-foreground">{date}</Text>
                 </View>

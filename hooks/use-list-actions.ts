@@ -1,8 +1,11 @@
+import { useCallback } from 'react'
 import { openThread } from '../lib/mail-href'
 import { runAction } from '../lib/run-action'
 import { type ActionId, actionsFor } from '../lib/thread-action-list'
 import type { ViewFolder } from '../lib/thread-view'
 import { useMailPlaceStore } from '../stores/mail-place-store'
+import { useMailSelectionStore } from '../stores/mail-selection-store'
+import { useBackEndsSelection } from './use-back-ends-selection'
 import { useFocusedIndex, useListShortcuts } from './use-mail-shortcuts'
 import { useSelection } from './use-selection'
 import { useThreadActions } from './use-thread-actions'
@@ -23,6 +26,10 @@ export function useListActions({ list, folder, mailboxes, rows }: ListActions) {
     const threads = rows.map(row => row.thread)
     const selectable = rows.filter(row => canWrite(row.mailbox)).map(row => row.thread)
     const selection = useSelection(list, selectable)
+    // Stable: a new listener of Back at each render would come before the one of an open menu
+    const select = useMailSelectionStore(s => s.select)
+    const clear = useCallback(() => select(list, []), [select, list])
+    useBackEndsSelection(selection.isSelecting, clear)
     const focusIndex = useFocusedIndex(list, threads)
     const focused = threads[focusIndex]
     const ofFocus = focused !== undefined && selectable.includes(focused) ? [focused] : []

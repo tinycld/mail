@@ -90,6 +90,8 @@ export function ListBody<Row extends { id: string }>({
                 onLoad={place.onLoad}
                 data={rows}
                 extraData={drawn}
+                // With the keyboard of the search open, the first press is on the row and not only on the keyboard
+                keyboardShouldPersistTaps="handled"
                 keyExtractor={row => row.id}
                 onEndReached={loadNextPage}
                 onEndReachedThreshold={endThreshold}

@@ -23,7 +23,11 @@ export function SubjectPage({ row, isReady }: SubjectPageProps) {
 function DraftText({ row }: Pick<SubjectPageProps, 'row'>) {
     if (!row) return null
     return (
-        <ScrollView className="flex-1" contentContainerClassName="gap-2 p-3 md:px-6">
+        <ScrollView
+            className="flex-1"
+            contentContainerClassName="gap-2 p-3 md:px-6"
+            keyboardShouldPersistTaps="handled"
+        >
             <To value={row.to_text} />
             <Text selectable className="text-sm text-foreground">
                 {row.body_text}
