@@ -1,4 +1,5 @@
 import { useDb } from '@tinycld/core/client/lib/data-context'
+import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useEffect } from 'react'
 import {
@@ -10,7 +11,7 @@ import {
     showFailure,
     takeKept,
 } from '../lib/action-failure'
-import { progressToast } from '../lib/action-toasts'
+import { progressToast, showError } from '../lib/action-toasts'
 import { changeStates, holdStates } from '../lib/change-states'
 import {
     moveChanges,
@@ -98,13 +99,19 @@ export function useThreadActions(
         mutationFn: async ({ threads, folder, onDone }: EraseJob) => {
             const held = await holdStates(states, threads)
             try {
-                const ids = held.rows
+                const messages = held.rows
                     .filter(row => boxes.some(box => box.folders[folder] === row.folder))
-                    .flatMap(row => (row.message ? [row.message] : []))
-                if (ids.length > 0) ask({ kind: 'messages', ids, onDone })
+                    .flatMap(({ message, folder: at }) =>
+                        message ? [{ id: message, folder: at }] : []
+                    )
+                if (messages.length > 0) ask({ kind: 'messages', messages, onDone })
             } finally {
                 await held.release()
             }
+        },
+        onError: error => {
+            logFailure('mail.delete', error)
+            showError('The messages could not be read. Nothing was deleted.')
         },
     })
 

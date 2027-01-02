@@ -1,9 +1,11 @@
-import { useServerFetch } from '@tinycld/core/client/lib/data-context'
+import { useDb, useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
-import { progressToast, showError } from '../lib/action-toasts'
-import { deleteMessages, emptyFolder } from '../lib/delete-forever'
+import { movedText } from '../lib/action-texts'
+import { progressToast, showError, showNotice } from '../lib/action-toasts'
+import { deleteMessages, emptyFolder, LostMailbox } from '../lib/delete-forever'
+import { serverNow } from '../lib/server-now'
 import { type PendingDelete, useMailDeleteStore } from '../stores/mail-delete-store'
 
 const FOLDER_NAMES = { trash: 'Trash', junk: 'Spam' }
@@ -12,7 +14,7 @@ const messages = (n: number) => (n === 1 ? '1 message' : `${n.toLocaleString('en
 
 function textsOf(pending: PendingDelete) {
     if (pending.kind === 'messages') {
-        const count = messages(pending.ids.length)
+        const count = messages(pending.messages.length)
         return {
             title: 'Delete forever',
             message: `Delete ${count} forever? You cannot get them back.`,
@@ -22,7 +24,8 @@ function textsOf(pending: PendingDelete) {
     const name = FOLDER_NAMES[pending.folder]
     return {
         title: `Empty ${name}`,
-        message: `Delete the ${messages(pending.count)} in ${name} forever? You cannot get them back.`,
+        // The server takes each message of the folder, also one that comes in during the run: the count is not a bound
+        message: `Delete all messages in ${name} forever? There ${pending.count === 1 ? 'is' : 'are'} ${messages(pending.count)} now. You cannot get them back.`,
         confirmLabel: `Empty ${name}`,
     }
 }
@@ -31,26 +34,35 @@ function textsOf(pending: PendingDelete) {
 export function DeleteForeverDialog() {
     const pending = useMailDeleteStore(s => s.pending)
     const close = useMailDeleteStore(s => s.close)
+    const take = useMailDeleteStore(s => s.take)
     const serverFetch = useServerFetch()
+    const db = useDb()
     const remove = useMutation({
         mutationFn: async (job: PendingDelete) => {
+            if (!db) throw new Error('no connection')
             const progress = progressToast('Deleting')
-            const total = job.kind === 'empty' ? job.count : job.ids.length
+            const total = job.kind === 'empty' ? job.count : job.messages.length
             // Mail that came in after the question is in the count of the parts
             const show = (done: number) => progress.show(done, Math.max(done, total))
             try {
-                if (job.kind === 'messages') await deleteMessages(serverFetch, job.ids, show)
-                else await emptyFolder(serverFetch, job.mailbox, job.folder, show)
+                if (job.kind === 'empty') {
+                    await emptyFolder(serverFetch, job.mailbox, job.folder, show)
+                    return { moved: 0 }
+                }
+                const now = serverNow(db.connection)
+                return await deleteMessages(serverFetch, now, job.messages, show)
             } finally {
                 progress.end()
             }
         },
-        onSuccess: (_, job) => {
+        onSuccess: ({ moved }, job) => {
+            if (moved > 0) showNotice(movedText(moved))
             if (job.kind === 'messages') job.onDone?.()
         },
         onError: error => {
             logFailure('mail.delete', error)
-            showError('Not all messages were deleted. Try again.')
+            const text = 'Not all messages were deleted. Try again.'
+            showError(error instanceof LostMailbox ? error.message : text)
         },
     })
     if (!pending) return null
@@ -59,8 +71,8 @@ export function DeleteForeverDialog() {
             isOpen
             onClose={close}
             onConfirm={() => {
-                close()
-                remove.mutate(pending)
+                const job = take()
+                if (job) remove.mutate(job)
             }}
             {...textsOf(pending)}
             isDestructive

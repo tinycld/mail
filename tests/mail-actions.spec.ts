@@ -8,10 +8,11 @@ import {
     setPackageAccess,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { change, mail, type Person, withMailbox } from './mail-box'
+import { change, fromOutside, mail, type Person, smtpPort, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { act, button, folder, heading, row, rows, toolbar } from './mail-page'
+import { act, button, folder, heading, openBox, row, rows, toolbar } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
+import { deliver } from './smtp'
 
 test.use(E2E_SMTP_SERVER)
 test.beforeAll(startDns)
@@ -187,7 +188,9 @@ test('a message is deleted forever, and Trash and Spam are emptied, each after a
     await expect(rows(page)).toHaveCount(1)
 
     await button(page, 'Empty Trash').click()
-    await expect(asked('Empty Trash')).toContainText('Delete the 1 message in Trash forever?')
+    await expect(asked('Empty Trash')).toContainText(
+        'Delete all messages in Trash forever? There is 1 message now.'
+    )
     await confirm('Empty Trash')
     await expect(rows(page)).toHaveCount(0)
     await expect(button(page, 'Empty Trash')).toHaveCount(0)
@@ -199,6 +202,74 @@ test('a message is deleted forever, and Trash and Spam are emptied, each after a
 
     await showFolder(page, 'Inbox')
     await expect(row(page, 'Stays here')).toBeVisible()
+})
+
+test('delete forever takes only the message of a thread that is in Trash', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const first = `<first-of-pair-${person.id}@example.test>`
+    const pair = fromOutside(person.address, 'Pair')
+    await deliver(smtpPort(server), { ...pair, headers: { 'Message-ID': first } })
+    await deliver(smtpPort(server), {
+        ...pair,
+        subject: 'Re: Pair',
+        headers: { 'In-Reply-To': first, References: first },
+    })
+    // One of the two messages
+    await change(server, person, 'Pair', { folder: 'trash' })
+    await openMail(page, person)
+
+    await showFolder(page, 'Trash')
+    await page.getByRole('checkbox', { name: /^Select / }).click()
+    await act(page, 'Delete forever')
+    const asked = page.getByRole('dialog', { name: 'Delete forever', exact: true })
+    await expect(asked).toContainText('Delete 1 message forever?')
+    await asked.getByRole('button', { name: 'Delete forever', exact: true }).click()
+    await expect(rows(page)).toHaveCount(0)
+
+    await showFolder(page, 'Inbox')
+    await expect(rows(page)).toHaveCount(1)
+})
+
+test('a message that another member moves after the question is not deleted', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const other = await withMailbox(server, await newMember())
+    const name = `Pair ${person.id.slice(-6)}`
+    const local = `pair-${person.id.slice(-6).toLowerCase()}`
+    const members = [{ user: person.id }, { user: other.id }]
+    const mailbox = await makeSharedMailbox(server, name, members, 'member')
+    const domain = await findRow(server, 'mailproto/domains', 'name', 'example.test')
+    await insertRows(server, 'mailproto/addresses', [
+        { local_part: local, domain: domain.id, mailbox },
+    ])
+    for (const subject of ['Saved', 'Doomed']) {
+        await mail(server, `${local}@example.test`, subject)
+        await change(server, person, subject, { folder: 'trash' })
+    }
+    await openMail(page, person, 'All Inboxes')
+    await openBox(page, name)
+    await folder(page, name, 'Trash').click()
+    await expect(rows(page)).toHaveCount(2)
+    await box(page, 'Saved').click()
+    await box(page, 'Doomed').click()
+    await act(page, 'Delete forever')
+    const asked = page.getByRole('dialog', { name: 'Delete forever', exact: true })
+    await expect(asked).toContainText('Delete 2 messages forever?')
+
+    await change(server, other, 'Saved', { folder: 'inbox' })
+    await asked.getByRole('button', { name: 'Delete forever', exact: true }).click()
+
+    await expect(toast(page, '1 message was not deleted, because it moved.')).toBeVisible()
+    await expect(rows(page)).toHaveCount(0)
+    await folder(page, name, 'Inbox').click()
+    await expect(row(page, 'Saved')).toBeVisible()
 })
 
 test('a thread that left the folder of its address still has its actions', async ({
