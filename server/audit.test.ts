@@ -268,7 +268,7 @@ test('a give of an open address has the names of the two mailboxes, also with no
     const entries = await entriesOf(address)
     expect(entries.filter(entry => entry.verb !== 'created')).toMatchObject([
         {
-            verb: 'reopened',
+            verb: 'moved',
             resource_label: 'gate@example.test',
             metadata: { old_mailbox: 'yard', new_mailbox: signInName },
         },
@@ -282,6 +282,33 @@ test('a give of an open address has the names of the two mailboxes, also with no
         role: 'member',
     })
     expect(await logOf(row)).toEqual({ created: made(members, `${signInName}: porch`) })
+})
+
+test('a move of a closed address is an update, and a close with a move names the old mailbox', async () => {
+    const addresses = 'mailproto/addresses'
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const [from, to] = [await sharedMailbox('here'), await sharedMailbox('there')]
+    const address = newId()
+    await insert(owner, addresses, {
+        id: address,
+        local_part: 'hatch',
+        domain: String(domain?.id),
+        mailbox: from,
+    })
+    const added = async () => (await entriesOf(address)).filter(entry => entry.verb !== 'created')
+
+    await update(owner, addresses, address, { closed: true, mailbox: to })
+    expect(await added()).toMatchObject([{ verb: 'removed', metadata: { mailbox: 'here' } }])
+
+    await update(owner, addresses, address, { mailbox: from })
+    expect((await added()).filter(entry => entry.verb !== 'removed')).toMatchObject([
+        {
+            verb: 'updated',
+            resource_label: 'hatch@example.test',
+            metadata: { old_mailbox: 'there', new_mailbox: 'here' },
+        },
+    ])
+    expect(await added()).toHaveLength(2)
 })
 
 // More rows than one list of a filter takes (100), so the labels come from two reads. The app deletes a mailbox with a

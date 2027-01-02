@@ -1,5 +1,9 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface'
+import {
+    HtmlSurface,
+    type HtmlSurfaceState,
+    SURFACE_START_HEIGHT,
+} from '@tinycld/core/client/file-viewer/HtmlSurface'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 import type { useMessageBody } from '../hooks/use-message-body'
@@ -27,23 +31,32 @@ const PICTURES_AT_ONCE = 4
 export function MessageBody({
     message,
     text: { body, isError, retry },
+    onShown,
 }: {
     message: Message
     text: ReturnType<typeof useMessageBody>
+    /** What the frame of an HTML text came to. */
+    onShown: (state: HtmlSurfaceState) => void
 }) {
     // A load that fails for a body that is here already keeps that body
     if (isError && !body) return <Failed retry={retry} message={message} />
-    // The height keeps the place of the card, so that the cards below it do not all look near the screen
+    // The height keeps the place of the card, so that the cards below it do not all look near the screen. It is also
+    // where the loader of the frame comes next, so the two look like one
     if (!body) {
         return (
-            <View className="min-h-40">
-                <LoadingState />
+            <View style={{ height: SURFACE_START_HEIGHT }}>
+                <LoadingState label="Loading" />
             </View>
         )
     }
     return (
         <>
-            <BodyText html={body.html} text={message.body_text} onLoadAgain={retry} />
+            <BodyText
+                html={body.html}
+                text={message.body_text}
+                onLoadAgain={retry}
+                onShown={onShown}
+            />
             <AttachmentStrip message={message} shown={body.shown} />
         </>
     )
@@ -54,11 +67,13 @@ function BodyText({
     html,
     text,
     onLoadAgain,
+    onShown,
 }: {
     html: string | null
     text?: string | null
     /** The token of the pictures can be at its end then, so the body loads again with a new one. */
     onLoadAgain: () => void
+    onShown: (state: HtmlSurfaceState) => void
 }) {
     if (html === null) {
         return (
@@ -76,6 +91,7 @@ function BodyText({
                 ariaLabel="Message text"
                 imagesAtOnce={PICTURES_AT_ONCE}
                 onLoadAgain={onLoadAgain}
+                onShown={onShown}
             />
         </View>
     )

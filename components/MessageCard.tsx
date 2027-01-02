@@ -7,6 +7,7 @@ import { Pressable, Text, View } from 'react-native'
 import { useMarkRead } from '../hooks/use-mark-read'
 import { useMessageBody } from '../hooks/use-message-body'
 import type { Delivery, Message } from '../hooks/use-messages'
+import { useTextShown } from '../hooks/use-text-shown'
 import type { ThreadMessage } from '../hooks/use-thread'
 import { CARD_EDGE } from '../lib/card-edge'
 import { DeliveryBadge } from './DeliveryBadge'
@@ -39,6 +40,8 @@ interface CardProps {
     onToggle: (id: string, isOpen: boolean) => void
     onRetry: () => void
     onMarkRead: (id: string) => void
+    /** The frame of the open card ended its loader: see `useTextShown`. */
+    onFrameEnd: (message: string) => void
 }
 
 const isSameList = (a: unknown[], b: unknown[]) =>
@@ -132,9 +135,9 @@ function OpenContent(props: CardProps) {
 function Shown(props: CardProps & { message: Message }) {
     const { row, canMarkRead, isWanted, onToggle, onMarkRead, message, sent } = props
     const text = useMessageBody(message, isWanted)
-    // A text that still loads, or did not load, is not read. A message with a virus shows all that it has
-    const hasText = text.body !== undefined || message.verdict === 'virus'
-    useMarkRead(row.id, canMarkRead && !row.seen && props.isOnScreen && hasText, onMarkRead)
+    // A text that still loads, is not drawn yet, or cannot show is not read
+    const { isShown, onShown } = useTextShown({ message, text, onFrameEnd: props.onFrameEnd })
+    useMarkRead(row.id, canMarkRead && !row.seen && props.isOnScreen && isShown, onMarkRead)
     const from = message.from_name
         ? `${message.from_name} <${message.from_address ?? ''}>`
         : (message.from_address ?? '')
@@ -159,7 +162,7 @@ function Shown(props: CardProps & { message: Message }) {
             <View className={CARD_EDGE}>
                 <DeliveryBadge rows={sent} />
             </View>
-            <Content message={message} text={text} />
+            <Content message={message} text={text} onShown={onShown} />
         </>
     )
 }
@@ -174,7 +177,15 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 }
 
 // The server gives neither the text nor the files of such a message
-function Content({ message, text }: { message: Message; text: ReturnType<typeof useMessageBody> }) {
+function Content({
+    message,
+    text,
+    onShown,
+}: {
+    message: Message
+    text: ReturnType<typeof useMessageBody>
+    onShown: ReturnType<typeof useTextShown>['onShown']
+}) {
     if (message.verdict === 'virus') {
         return (
             <Text className={`py-3 text-sm text-danger ${CARD_EDGE}`}>
@@ -182,7 +193,7 @@ function Content({ message, text }: { message: Message; text: ReturnType<typeof 
             </Text>
         )
     }
-    return <MessageBody message={message} text={text} />
+    return <MessageBody message={message} text={text} onShown={onShown} />
 }
 
 function GutterMark({ isVisible }: { isVisible: boolean }) {

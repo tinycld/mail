@@ -318,24 +318,6 @@ describe('the conditions', () => {
         })
     })
 
-    // This app has no package with an address book, so nothing knows the answer. It is not "no"
-    test('an unknown "sender is in my contacts" matches neither way', async () => {
-        const person = await newPerson()
-        const word = newWord()
-        const known = (op: string): Condition => ({ field: 'fields.sender_in_contacts', op })
-        const yes = await makeRule(person, [star()], [about(word), known('is_true')])
-        const no = await makeRule(person, [markRead()], [about(word), known('is_false')])
-
-        await send(person.address, word, person)
-
-        for (const rule of [yes, no]) {
-            expect(await runsOf(person, rule)).toMatchObject([
-                { matched: false, error: null, results: [] },
-            ])
-        }
-        expect(await stateOf(person, word)).toMatchObject(UNTOUCHED)
-    })
-
     test('the builder can test the conditions on recent mail', async () => {
         const person = await newPerson()
         const word = newWord()

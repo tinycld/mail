@@ -50,7 +50,8 @@ export function useThread(id: string) {
     const pages = useListPages(query)
     return {
         rows: query.data,
-        subject: first?.[0]?.subject,
+        // Undefined while the message loads: "(no subject)" is only for a message that has none
+        subjectRow: first?.[0] ? { subject: first[0].subject } : undefined,
         mailbox: query.data[0]?.mailbox,
         pages,
         rebuild,

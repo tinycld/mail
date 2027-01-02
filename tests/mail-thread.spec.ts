@@ -567,6 +567,50 @@ test('Back shows the list at the place that it had', async ({ page, newMember, s
     await expect(row(page, 'Mail 1.')).toBeInViewport()
 })
 
+/** Holds each read of messages until `release`, as a slow server does: the rows of a thread come without them. */
+async function holdMessages(page: Page) {
+    let isHeld = false
+    const held: (() => void)[] = []
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            if (!isHeld || !String(message).includes('mailproto/messages')) {
+                return upstream.send(message)
+            }
+            held.push(() => upstream.send(message))
+        })
+    })
+    const hold = () => {
+        isHeld = true
+    }
+    const release = () => {
+        isHeld = false
+        for (const send of held.splice(0)) send()
+    }
+    return { hold, release }
+}
+
+test('a thread that still loads does not say that it has no subject', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await sendAll(server, [{ to: person.address, subject: 'Slow subject', text: 'Hello.' }])
+    const messages = await holdMessages(page)
+    await openMail(page, person)
+    await expect(row(page, 'Slow subject')).toBeVisible()
+
+    messages.hold()
+    await row(page, 'Slow subject').click()
+    // The card is there, so the rows of the thread are: only the message that has the subject is not
+    await expect(cards(page)).toHaveCount(1)
+    await expect(heading(page, '(no subject)')).toHaveCount(0)
+
+    messages.release()
+    await expect(heading(page, 'Slow subject')).toBeVisible()
+})
+
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE, hasTouch: true })
 

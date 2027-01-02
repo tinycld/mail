@@ -186,6 +186,98 @@ test('a card whose text did not load is not read', async ({ page, newMember, ser
     }).toPass()
 })
 
+/** The script of the frame of a text, which tells the app the height of the document. */
+const FRAME_SCRIPT = '**/html-surface.js'
+
+/** Holds the script of each frame: a text is loaded then, and not drawn yet. */
+async function holdFrames(page: Page) {
+    let release = () => {}
+    const held = new Promise<void>(done => {
+        release = done
+    })
+    let asked = 0
+    await page.context().route(FRAME_SCRIPT, async route => {
+        asked += 1
+        await held
+        await route.continue()
+    })
+    return { release: () => release(), asked: () => asked }
+}
+
+test('a card has its loader until its text shows, and is read only after that', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Draws', many(1), true)
+    const frames = await holdFrames(page)
+    await openStanding(page, person, 'Draws', 1)
+    await expect(async () => {
+        await page.clock.runFor(100)
+        expect(frames.asked()).toBeGreaterThan(0)
+    }).toPass()
+
+    // The frame is there with no text yet, below one loader
+    const loader = cards(page).first().getByRole('progressbar', { name: 'Loading' })
+    await expect(loader).toHaveCount(1)
+    await page.clock.runFor(10_000)
+    await expect(loader).toHaveCount(1)
+    await expect(unreadOf(page, 0)).toHaveCount(1)
+
+    frames.release()
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
+    await page.clock.runFor(1500)
+    await expect(unreadOf(page, 0)).toHaveCount(1)
+    await page.clock.runFor(1000)
+    await expect(unreadOf(page, 0)).toHaveCount(0)
+})
+
+test('a card whose text cannot be shown is not read', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Mute', many(1), true)
+    await page.context().route(FRAME_SCRIPT, route => route.abort())
+    await openStanding(page, person, 'Mute', 1)
+
+    const sentence = page.getByRole('alert').getByText('This document cannot be shown here.')
+    await expect(async () => {
+        await page.clock.runFor(500)
+        expect(await sentence.count()).toBe(1)
+    }).toPass()
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
+    await page.clock.runFor(10_000)
+    await expect(unreadOf(page, 0)).toHaveCount(1)
+})
+
+test('a link stays covered until the text of its message shows', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Wait', many(3), true)
+    const linkTo = links(page)
+    await openMail(page, person)
+    await row(page, 'Wait').click()
+    await expect(cards(page).first().locator('iframe')).toBeVisible()
+    await expect.poll(() => linkTo(1)).toContain('message=')
+    const address = linkTo(1)
+    await leave(page)
+
+    const frames = await holdFrames(page)
+    // The frames wait for their script, so the load of the page does not end
+    // full load: a link that a person opens from outside the app
+    await page.goto(address, { waitUntil: 'commit' })
+    await expect.poll(frames.asked).toBeGreaterThan(0)
+    await expect(page.getByRole('progressbar')).toHaveCount(1)
+    await expect(cards(page)).toHaveCount(0)
+
+    frames.release()
+    const card = cards(page).filter({ has: page.locator(`iframe[srcdoc*="${words(1)}"]`) })
+    await expect(card).toBeInViewport()
+    await expect(card.getByRole('progressbar')).toHaveCount(0)
+})
+
 /** The rows of the socket tell which id has which number. */
 function links(page: Page) {
     const numbers = new Map<string, { number: number; thread: string }>()

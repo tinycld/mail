@@ -2,7 +2,7 @@ import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useCardTurns } from '../hooks/use-card-turns'
@@ -40,10 +40,9 @@ export function ThreadView({ id, folder, message }: ThreadViewProps) {
         isWhole: !thread.pages.hasMore && !thread.pages.isStopped,
         canWrite: canMarkRead,
     })
-    const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
-            <SubjectHeader row={subject} />
+            <SubjectHeader row={thread.rows.length > 0 ? thread.subjectRow : undefined} />
             <ThreadToolbar isVisible={page.isShown} actions={page.offered} onAction={page.act} />
             <Messages
                 key={id}
@@ -82,13 +81,20 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     )
     // The rows above the linked card give its place, and its text is the last thing that it waits for
     const hasLinkedCard = thread.rows.some(row => row.message === message)
-    const isLinkSettled =
+    // Its frame draws the text some time after the load of it, and the card has its height only then
+    const [isFrameEnded, setFrameEnded] = useState(false)
+    const onFrameEnd = useStableCallback((card: string) => {
+        if (card === message) setFrameEnded(true)
+    })
+    const isThreadSettled =
         !linked.isComing &&
         (!hasLinkedCard || (turns.isFirstDone && (messages.isReady || messages.isError)))
     const isPlaced = useLinkPlace({
         isLink: Boolean(message),
         isReady: thread.isReady,
-        isSettled: isLinkSettled,
+        isThreadSettled,
+        card: hasLinkedCard ? messages.byId.get(message ?? '') : undefined,
+        isFrameEnded,
         place: then =>
             show((to, y) => {
                 // The height of now: the event of the last change can still be on its way
@@ -161,6 +167,7 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
                     onToggle={toggle}
                     onRetry={retry}
                     onMarkRead={markRead}
+                    onFrameEnd={onFrameEnd}
                 />
             </View>
         )

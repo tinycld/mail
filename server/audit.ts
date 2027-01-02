@@ -148,6 +148,12 @@ auditCollection(
     }
 )
 
+/** `reopened` is only for an address that was closed. One that moves and stays closed is `updated`. */
+function verbOf(record: Change['record'], old: Change['old']) {
+    if (record?.closed) return old?.closed ? 'updated' : 'removed'
+    return old?.closed ? 'reopened' : 'moved'
+}
+
 /** What the entry says of the mailbox, or of the group, that the address delivers to. */
 async function targetNames(db: AuditHookDb, rows: readonly Change['old'][]) {
     const ids = (field: string) => rows.map(row => textOf(row?.[field])).filter(id => id !== '')
@@ -169,18 +175,20 @@ hooks.beforeCommit('mailproto/addresses', async ({ changes, user, db }) => {
         done.map(({ record }) => textOf(record?.domain))
     )
     for (const { id, record, old } of done) {
-        const isRemoved = Boolean(record?.closed)
+        const verb = verbOf(record, old)
         await auditEvent(db, {
             key: null,
-            verb: isRemoved ? 'removed' : 'reopened',
+            verb,
             resourceType: 'mailproto/addresses',
             resourceId: id,
             label: labelOf(textOf(record?.local_part), textOf(record?.domain)),
             actor: user.id,
             via: viaOf(user.session),
-            metadata: isRemoved
-                ? { mailbox: nameOf(record) }
-                : { old_mailbox: nameOf(old), new_mailbox: nameOf(record) },
+            metadata:
+                verb === 'removed'
+                    ? // One write can close an address and move it: it was removed from the old one
+                      { mailbox: nameOf(old) }
+                    : { old_mailbox: nameOf(old), new_mailbox: nameOf(record) },
         })
     }
 })

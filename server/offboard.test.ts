@@ -14,6 +14,7 @@ import {
     type TestServer,
     testClients,
     untilPasses,
+    update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { type MailServer, startMailServer } from '../tests/mail-server'
@@ -260,6 +261,62 @@ test('a removal with no new owner has one entry for each address that it closes'
         expect.arrayContaining([
             expected(leaver.address),
             expected('second-of-leaver@example.test'),
+        ])
+    )
+})
+
+test('a removal with a new owner has one entry for each address that moves', async () => {
+    const leaver = await person('Gone Leaver')
+    const heir = await person('Next Heir')
+    const guest = await clients.signIn('guest')
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const add = async (local_part: string) => {
+        const id = newId()
+        await insert(owner, 'mailproto/addresses', {
+            id,
+            local_part,
+            domain: String(domain?.id),
+            mailbox: leaver.mailbox,
+        })
+        return id
+    }
+    await add('second-of-gone')
+    // A closed address moves too, and stays closed
+    const shut = await add('shut-of-gone')
+    await update(owner, 'mailproto/addresses', shut, { closed: true })
+    const ids = inDatabase(
+        'SELECT id FROM mailproto_addresses WHERE mailbox = ?',
+        leaver.mailbox
+    ).map(({ id }) => String(id))
+    const moves = async () =>
+        (await rows(owner, 'core/audit_logs')).filter(
+            entry =>
+                ids.includes(String(entry.resource_id)) &&
+                // The entries of the setup
+                entry.verb !== 'created' &&
+                entry.verb !== 'removed'
+        )
+
+    expect((await remove(leaver, guest, '&dryRun=true')).status).not.toBe(200)
+    expect((await remove(leaver, heir, '&dryRun=true')).status).toBe(200)
+    expect(await moves()).toEqual([])
+    expect((await remove(leaver, heir)).status).toBe(200)
+
+    const entry = (verb: string, label: string) =>
+        expect.objectContaining({
+            verb,
+            actor: owner.id,
+            resource_type: 'mailproto/addresses',
+            resource_label: label,
+            metadata: { old_mailbox: 'Gone Leaver', new_mailbox: 'Next Heir' },
+        })
+    const done = await moves()
+    expect(done).toHaveLength(3)
+    expect(done).toEqual(
+        expect.arrayContaining([
+            entry('moved', leaver.address),
+            entry('moved', 'second-of-gone@example.test'),
+            entry('updated', 'shut-of-gone@example.test'),
         ])
     )
 })

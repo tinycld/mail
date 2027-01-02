@@ -1,7 +1,7 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { Text, View } from 'react-native'
+import { Keyboard, Text, View } from 'react-native'
 import { type SearchHit, useMailSearch } from '../hooks/use-mail-search'
 import { openDraft, openThread } from '../lib/mail-href'
 import { paramsOfSearch, type SnippetPiece } from '../lib/search-hits'
@@ -88,6 +88,8 @@ function Hits({ rows, isFull }: { rows: SearchHit[]; isFull: boolean }) {
             mailbox={hit.mailbox}
             folder={hit.folder}
             onPress={() => {
+                // iOS gives the focus back to the search box at a Back, with its keyboard over the results
+                Keyboard.dismiss()
                 onOpen()
                 if (hit.isDraft || !hit.thread) return openDraft(hit.id)
                 openThread(hit.thread, hit.opensIn, hit.id)

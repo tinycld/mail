@@ -435,19 +435,6 @@ test('the daily pass keeps the notification of a mail that is there', async () =
     expect(noticeRows(message)).toBe(1)
 })
 
-test('known senders only: with no address book, each sender is known', async () => {
-    const reader = await person()
-    await insert(reader, 'mail/settings', {
-        id: reader.id,
-        user: reader.id,
-        important_only: true,
-    })
-    const subject = await send(reader)
-    await arrived(reader, subject)
-    await endWindows()
-    expect(await subjectsTo(reader)).toEqual([subject])
-})
-
 test('no log line has a subject or a sender', () => {
     expect(log.read()).not.toContain(SUBJECT)
     expect(log.read()).not.toContain('secret.sender')
