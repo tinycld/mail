@@ -3,6 +3,7 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { isIn } from '../lib/is-in'
 import { shownMailboxName } from '../shared/mailbox-name'
 import { useDomains } from './use-domains'
+import { useLastComplete } from './use-last-complete'
 import { useMailCollections } from './use-mail-collections'
 
 /**
@@ -45,9 +46,14 @@ export function useSharedMailboxes() {
             .toSorted((a, b) => a.email.localeCompare(b.email)),
     }))
     const lists = [boxes, memberRows, addressRows]
+    // A mailbox that is new or gone starts the two other lists again: the screen keeps what it had, with its open drawer
+    const shown = useLastComplete(
+        lists.every(list => list.isReady),
+        rows.toSorted((a, b) => a.name.localeCompare(b.name))
+    )
     return {
-        mailboxes: rows.toSorted((a, b) => a.name.localeCompare(b.name)),
-        isReady: lists.every(list => list.isReady),
+        mailboxes: shown ?? [],
+        isReady: shown !== undefined,
         isError: lists.some(list => list.isLoadingError || list.isCrashed),
     }
 }

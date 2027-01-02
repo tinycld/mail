@@ -13,7 +13,7 @@ import {
     settingsLink,
     test,
 } from '@tinycld/core/e2e-helpers'
-import { mail, profileOf } from './mail-box'
+import { mail, profileOf, withMailbox } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
 import { heading, section } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
@@ -283,6 +283,90 @@ test('a save of an address with no answer of the server ends with an error', asy
     await page.clock.fastForward(15_000)
     await expect(text(page, 'The server did not answer. Try again.')).toBeVisible()
     await expect(button(page, 'Create')).toBeEnabled()
+})
+
+/** Holds each frame of the app that names `id`, so the read that has it gets no answer until `release`. */
+async function holdReadsOf(page: Page, id: string) {
+    const held: (() => void)[] = []
+    let isOpen = false
+    let hasAsked = () => {}
+    const asked = new Promise<void>(resolve => {
+        hasAsked = resolve
+    })
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            if (isOpen || !String(message).includes(id)) return upstream.send(message)
+            held.push(() => upstream.send(message))
+            hasAsked()
+        })
+    })
+    const release = () => {
+        isOpen = true
+        for (const send of held.splice(0)) send()
+    }
+    return { asked, release }
+}
+
+test('a mailbox of another admin leaves the drawer and its half-written text', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const added = newUserId()
+    const reads = await holdReadsOf(page, added)
+    const admin = await newMember('admin')
+    await loginAs(page, admin.email, admin.password)
+    await openMailboxes(page)
+    const name = `Steady ${admin.id.slice(-6)}`
+    await makeMailbox(page, name, `steady-${admin.id.slice(-6).toLowerCase()}`)
+    await row(page, name).click()
+    await button(page, 'Add address').click()
+    await field(page, 'Address before the @').fill('half')
+
+    const other = `Newcomer ${admin.id.slice(-6)}`
+    await insertRows(server, 'mailproto/mailboxes', [{ id: added, kind: 'shared', name: other }])
+    await reads.asked
+
+    await expect(row(page, name)).toHaveCount(1)
+    await expect(field(page, 'Address before the @')).toHaveValue('half')
+    await expect(row(page, other)).toHaveCount(0)
+
+    reads.release()
+    await expect(row(page, other)).toHaveCount(1)
+    await expect(field(page, 'Address before the @')).toHaveValue('half')
+})
+
+test('a new group of a person leaves their mailboxes in the sidebar', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const group = newUserId()
+    const reads = await holdReadsOf(page, group)
+    const person = await newMember()
+    const { address } = await withMailbox(server, person)
+    await mail(server, address, 'Stays open')
+    const name = `Kept ${person.id.slice(-6)}`
+    await makeSharedMailbox(server, name, [{ user: person.id }], 'member')
+    const added = `Joined ${person.id.slice(-6)}`
+    await insertRows(server, 'user_groups', [{ id: group, name: added }])
+    await makeSharedMailbox(server, added, [{ group_id: group }], 'member')
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    await expect(section(page, name)).toBeVisible()
+
+    await insertRows(server, 'group_members', [{ group_id: group, user: person.id }])
+    await reads.asked
+
+    await expect(section(page, name)).toBeVisible()
+    await expect(section(page, added)).toHaveCount(0)
+    await expect(heading(page, 'All Inboxes')).toBeVisible()
+    await expect(page.getByText('Stays open')).toBeVisible()
+
+    reads.release()
+    await expect(section(page, added)).toBeVisible()
+    await expect(section(page, name)).toBeVisible()
 })
 
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {

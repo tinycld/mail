@@ -3,6 +3,7 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { isIn } from '../lib/is-in'
 import { viewerRole } from '../shared/viewer-role'
+import { useLastComplete } from './use-last-complete'
 import { useMailCollections } from './use-mail-collections'
 import { useOwnGroups } from './use-own-groups'
 
@@ -24,9 +25,12 @@ export function useOwnMemberships() {
     })
     const rows = query.data ?? []
     const mine = rows.filter(row => viewerRole([row], user.id, groups.groupIds) !== null)
+    const mailboxIds = new Set(mine.map(row => row.mailbox))
+    // A new group starts the query again: the sidebar and the open page keep the mailboxes that they had
+    const complete = useLastComplete(groups.query.isReady && query.isReady, mailboxIds)
     return {
-        mailboxIds: new Set(mine.map(row => row.mailbox)),
-        isReady: groups.query.isReady && query.isReady,
+        mailboxIds: complete ?? mailboxIds,
+        isReady: complete !== undefined,
         isError:
             groups.query.isLoadingError ||
             groups.query.isCrashed ||
