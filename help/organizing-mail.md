@@ -31,10 +31,10 @@ On a phone app, swipe a row to the left to archive it or to move it to the trash
 
 A message that is deleted forever does not come back. The app asks first, with the count of the messages.
 
-- To delete some messages, open **Trash** or **Spam**, select the conversations or open one, and press **Delete forever**.
-- To delete all messages of the folder, press **Empty Trash** or **Empty Spam** above the list. A large folder takes some time: a message shows the count. If it stops, press the button again.
+- To delete some messages, open **Trash** or **Spam**, select the conversations or open one, and press **Delete forever**. Only the messages of the conversation that are in that folder are deleted. A message that another person or device moves out of the folder before you confirm is not deleted, and the app tells you how many.
+- To delete all messages of the folder, press **Empty Trash** or **Empty Spam** above the list. This also deletes mail that comes into the folder while the delete runs. A large folder takes some time: a message shows the count. If it stops, press the button again.
 
-In a shared mailbox, the messages are gone for all members.
+In a shared mailbox, the messages are gone for all members. A move by another member at the same moment as the delete can come too late: the message is deleted.
 
 ## Which messages change
 

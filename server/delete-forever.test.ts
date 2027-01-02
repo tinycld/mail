@@ -56,7 +56,10 @@ afterAll(async () => {
 async function team() {
     const people = {
         writer: await clients.signIn('member'),
+        member: await clients.signIn('member'),
+        inGroup: await clients.signIn('member'),
         reader: await clients.signIn('member'),
+        inReadingGroup: await clients.signIn('member'),
         outsider: await clients.signIn('admin'),
     }
     const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
@@ -65,9 +68,21 @@ async function team() {
     await insert(owner, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: local })
     for (const [role, person] of [
         ['owner', people.writer],
+        ['member', people.member],
         ['reader', people.reader],
     ] as const) {
         const row = { id: newId(), mailbox, user: person.id, role }
+        await insert(owner, 'mailproto/members', row)
+    }
+    for (const [role, person] of [
+        ['member', people.inGroup],
+        ['reader', people.inReadingGroup],
+    ] as const) {
+        const group = newId()
+        await insert(owner, 'user_groups', { id: group, name: `group ${group}` })
+        const inGroup = { id: newId(), group_id: group, user: person.id }
+        await insert(owner, 'group_members', inGroup)
+        const row = { id: newId(), mailbox, group_id: group, role }
         await insert(owner, 'mailproto/members', row)
     }
     await insert(owner, 'mailproto/addresses', {
@@ -113,7 +128,22 @@ test('a reader and a person who is no member delete and empty nothing', async ()
     const box = await team()
 
     await refusedFor(box.reader, box)
+    await refusedFor(box.inReadingGroup, box)
     await refusedFor(box.outsider, box)
+})
+
+test.each([
+    'writer',
+    'member',
+    'inGroup',
+] as const)('%s of the mailbox deletes one message and empties a folder', async who => {
+    const one = await team()
+    const all = await team()
+
+    expect((await erase(one[who], one.message)).status).toBe(200)
+    expect((await empty(all[who], all.mailbox)).status).toBe(200)
+    expect(await one.of('mailproto/messages')).toEqual([])
+    expect(await all.of('mailproto/messages')).toEqual([])
 })
 
 // NOT WANTED. The routes write with full authority and ask no level of a package, and no hook of this package sees who
@@ -122,11 +152,16 @@ test.each([
     'readonly',
     'none',
 ])('with the level %s the routes still delete: the server does not ask it', async access => {
-    const box = await team()
-    const row = { id: newId(), user: box.writer.id, pkg: 'mail', access }
-    await insert(owner, 'core/org_pkg_access', row)
+    const one = await team()
+    const all = await team()
+    for (const { writer } of [one, all]) {
+        const row = { id: newId(), user: writer.id, pkg: 'mail', access }
+        await insert(owner, 'core/org_pkg_access', row)
+    }
 
-    expect((await erase(box.writer, box.message)).status).toBe(200)
+    expect((await erase(one.writer, one.message)).status).toBe(200)
+    expect((await empty(all.writer, all.mailbox)).status).toBe(200)
+    expect(await all.of('mailproto/messages')).toEqual([])
 })
 
 test('a delete of one message and an empty take the arrival row too', async () => {
