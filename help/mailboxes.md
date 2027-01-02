@@ -14,11 +14,9 @@ If your access to Mail is read-only, you can see these lists and change nothing.
 An admin or an owner of the workspace sets the access of each person to Mail.
 
 - With **Read-only**, you can read mail and change nothing.
-- With **None**, the app Mail is hidden and you can change nothing in it. Your mail stays on the server, and mail programs that connect to the server can still get it.
+- With **None**, the app Mail is hidden and you can change nothing in it. Your mail stays on the server, and you get no notification of new mail. This level does not stop a client other than the app from a read of your mail.
 
-A guest has no mailbox and cannot be a member of a shared mailbox. The access level that an admin sets for a guest in Mail changes nothing.
-
-Today the app sends no notification of new mail, to anybody.
+A guest reads no mail, and you cannot add a guest to a shared mailbox. The access level that an admin sets for a guest in Mail changes nothing.
 
 To take the mail of a shared mailbox away from a person, remove the person from that mailbox.
 
@@ -26,11 +24,11 @@ To take the mail of a shared mailbox away from a person, remove the person from 
 
 Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that you are a member of. Click a mailbox to see its members and addresses.
 
-An admin or an owner of the workspace sees each shared mailbox in this list, with its name, members and addresses. The server also gives them the number of messages and the storage of each shared mailbox. They can rename and delete it. They read no mail of a mailbox where they are not a member, and the mailbox does not show in Mail. They can add themselves as a member; the audit log records it. A member or a guest of the workspace sees only the shared mailboxes that they are a member of.
+An admin or an owner of the workspace sees each shared mailbox in this list, with its name, members and addresses. They can rename and delete it. They read no mail of a mailbox where they are not a member, and the mailbox does not show in Mail. They can add themselves as a member; the audit log records it. A member or a guest of the workspace sees only the shared mailboxes that they are a member of.
 
-An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
+## The mail of a removed person
 
-When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are, and each address of the personal mailbox of the removed person closes: mail to it is refused (`550`). A new person with the same email name does not get that address: the server gives them the name with a number. An admin or an owner can give them the closed address (see [Closed addresses](#closed-addresses)).
+When an admin or an owner of the workspace removes a person and chooses a new owner for their data, the new owner becomes an owner of the personal mailbox of that person, and of each personal mailbox of an earlier removed person that this person was an owner of. A member or a reader of such a mailbox passes no access on, and access through a group does not move on. The audit log records it. With no new owner these mailboxes stay as they are, and each address of the personal mailbox of the removed person closes: mail to it is refused. A new person with the same email name does not get that address: the server gives them the name with a number. An admin or an owner can give them the closed address (see [Closed addresses](#closed-addresses)).
 
 With a new owner, each address of the personal mailbox of the removed person goes to the personal mailbox of the new owner: new mail to it arrives there. The mail that came before stays in the mailbox of the removed person.
 
@@ -110,8 +108,8 @@ A mailbox with more than 500 members cannot be deleted. Remove members first.
 
 Open **Settings → My email** to see the addresses of your personal mailbox. TinyCld makes this mailbox soon after your account is made. This can take one hour.
 
-- **Set as default** chooses the address that you send from.
-- **Change name** sets the name that people see on your mail.
+- **Set as default** chooses your default address.
+- **Change name** sets the display name of an address.
 
 ## See also
 

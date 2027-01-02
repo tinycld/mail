@@ -35,7 +35,23 @@ From anywhere in the app, press **t** then **m** to jump to Mail.
 | **s** | Add or remove the star |
 | **u** | Mark as unread |
 
+In **Drafts**, only **j**, **k**, **Enter** and **o** act.
+
 No key acts while you type in a field. Where you can only read mail, the keys that change it do nothing.
+
+## In Shared mailboxes
+
+Each key acts only where its button shows.
+
+| Shortcut | Action |
+|---|---|
+| **n** | New shared mailbox |
+| **m** | Add a member to the open mailbox |
+| **a** | Add an address to the open mailbox |
+| **r** | Rename the open mailbox |
+| **l** | Leave the open mailbox |
+| **d** | Delete the open mailbox |
+| **⌘⇧M** | In **New shared mailbox**, add a person or a group |
 
 ## See also
 
