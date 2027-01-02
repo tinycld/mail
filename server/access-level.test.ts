@@ -213,6 +213,15 @@ test('a person with the level none reads no arrival, by a first load and by an o
     end()
 })
 
+// No guard is on this collection, and its rules have no term of the level: see `schema/read-exceptions.json`
+test.each(['readonly', 'none'])('the level %s writes the own notification choice', async level => {
+    const person = await clients.signIn('member')
+    await setAccess(person, level)
+    await insert(person, 'mail/settings', { id: person.id, user: person.id, important_only: true })
+    await update(person, 'mail/settings', person.id, { important_only: false })
+    expect(await rows(person, 'mail/settings')).toMatchObject([{ important_only: false }])
+})
+
 test('a guest with no row writes nothing', async () => {
     const guest = await clients.signIn('guest')
     await expect(
