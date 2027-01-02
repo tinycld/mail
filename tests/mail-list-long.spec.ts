@@ -15,7 +15,6 @@ test.afterAll(stopDns)
 // The sign-in of `change` takes the email and the password only
 const person = { id: '', email: LISTER.email, password: SEEDED_PASSWORD }
 
-// One long thread, so the rows above the older mail are few to draw and the list reads its pages by itself (ruling 326).
 // Mails of one time come in one read: the server does not cut them at the limit of a page
 test('more than 100 threads of one time are all read', async ({ page }) => {
     await openMail(page, { email: TIED.email, password: SEEDED_PASSWORD })
@@ -23,6 +22,7 @@ test('more than 100 threads of one time are all read', async ({ page }) => {
     await scrollTo(page, 'Tied 1.')
 })
 
+// One long thread, so the rows above the older mail are few to draw and the list reads its pages by itself (ruling 326).
 // The older mail is past message 1,000, which is on page 11 and in the second window of the list
 test('a list of more than 1,000 messages is read to its end and stays live', async ({
     page,
