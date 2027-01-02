@@ -122,33 +122,46 @@ async function logHandOver(
     })
 }
 
-// With no new owner `mailproto` closes each open address of the personal mailbox, after this handler and with no
-// `beforeCommit` hook (G217). So the entry is here, in the form of the removal of one address (`audit.ts`)
-async function logClosedAddresses({ user, db, actor }: OffboardContext) {
+/**
+ * The entries of the addresses of the personal mailbox, which `mailproto` changes after this handler and with no
+ * `beforeCommit` hook (G217). With no new owner (`heir` null) it closes each open one. With a new owner it moves each one,
+ * open or closed, to the personal mailbox of that person, which it makes first when there is none. The form is that of
+ * `audit.ts`. A closed address stays closed, so its move is no `reopened`.
+ */
+async function logAddresses({ user, db, actor }: OffboardContext, heir: string | null) {
     const own = await personalMailboxesOf(db, user.id)
+    const old = personName(user)
+    const entryOf = (closed: boolean) => {
+        if (heir === null) return { verb: 'removed', metadata: { mailbox: old } }
+        const verb = closed ? 'updated' : 'reopened'
+        return { verb, metadata: { old_mailbox: old, new_mailbox: heir } }
+    }
     let last = ''
     while (true) {
         const rows = await db.find('mailproto/addresses', {
-            where: { mailbox: { _in: own }, closed: { _eq: false }, id: { _gt: last } },
+            where: {
+                mailbox: { _in: own },
+                id: { _gt: last },
+                ...(heir === null && { closed: { _eq: false } }),
+            },
             orderBy: [{ field: 'id', direction: 'asc' }],
-            fields: ['local_part', 'domain'],
+            fields: ['local_part', 'domain', 'closed'],
             limit: PAGE,
         })
         const labelOf = await addressLabels(
             db,
             rows.map(row => row.domain)
         )
-        for (const { id, local_part, domain } of rows) {
+        for (const { id, local_part, domain, closed } of rows) {
             await auditEvent(db, {
                 // The delete and this entry are one transaction, which does not run again
                 key: null,
-                verb: 'removed',
                 resourceType: 'mailproto/addresses',
                 resourceId: id,
                 label: labelOf(local_part, domain),
                 actor: actor?.id ?? null,
                 via: viaOf(actor?.session ?? null),
-                metadata: { mailbox: personName(user) },
+                ...entryOf(Boolean(closed)),
             })
         }
         const end = rows.at(-1)
@@ -162,12 +175,13 @@ hooks.offboard(async context => {
     // A person who deletes the own account names no new owner: the server gives `to` as null then. `self` says it also
     // if that changes
     if (self || to === null) {
-        await logClosedAddresses(context)
+        await logAddresses(context, null)
         return
     }
     // `to` is no guest: the hook of core refuses one, and a test of this package proves it
     const own = await personalMailboxesOf(db, user.id)
     const heir = (await personNames(db, [to.id])).get(to.id)
+    await logAddresses(context, heir ?? to.name)
     const mailboxes: Personal[] = [
         ...own.map(id => ({ id, person: personName(user) })),
         ...(await inheritedMailboxesOf(db, user.id)),

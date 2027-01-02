@@ -92,7 +92,7 @@ Think before you open the address of a removed person again: only the members of
 
 When the email name of a person who is here is a closed address, an admin sees it at the top of **Shared mailboxes** and of **Closed addresses**, with a button to give the address to that person.
 
-The audit log has one entry for each address that is removed, opened again or given to another mailbox. The removal of a person with no new owner has one entry for each address that closes. With a new owner, the addresses go to the mailbox of that owner, and the log has only the entry of the new owner of the old mailbox. When a domain is deleted, the entry of each of its addresses shows only the part before the `@`.
+The audit log has one entry for each address that is removed, opened again or given to another mailbox. The removal of a person with no new owner has one entry for each address that closes. With a new owner, the addresses go to the mailbox of that owner. The log has one entry for each address, with the old and the new mailbox, and the entry of the new owner of the old mailbox. When a domain is deleted, the entry of each of its addresses shows only the part before the `@`.
 
 ## Shared state
 
