@@ -83,6 +83,9 @@ test('a closed address takes no mail and no new identity, and works again when i
     await expect(
         insert(other, 'mailproto/identities', { id: newId(), ...identity, user: other.id })
     ).rejects.toThrow()
+    // The identity that was made before stays, on the closed address
+    const identities = await rows(owner, 'mailproto/identities')
+    expect(identities.filter(row => row.address === id)).toMatchObject([{ user: owner.id }])
     // The old mail keeps its address, and the name cannot be a second row
     expect((await messagesIn(box.id)).map(row => row.delivered_to)).toEqual([id])
     await expect(

@@ -213,7 +213,8 @@ test('a removal with no new owner closes the address and changes no message of i
     expect((await remove(leaver)).status).toBe(200)
 
     expect(addresses()).toEqual([{ closed: 1 }])
-    expect(messages()[0]?.delivered_to).toBe(before[0]?.delivered_to)
+    // Each change of a row raises its `_version`
+    expect(messages()).toEqual(before)
 })
 
 test('a disabled person hands over the mailbox in the same way', async () => {
