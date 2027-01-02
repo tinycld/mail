@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useStableCallback } from './use-stable-callback'
 
 const MOST_COVERED_MS = 10_000
+// The time that a measure has to answer before the cover goes without it
+const MEASURE_MS = 500
 
 interface Link {
     isLink: boolean
@@ -23,15 +26,23 @@ export function useLinkPlace({ isLink, isReady, isSettled, place, giveUp }: Link
     const [isLate, setLate] = useState(false)
     useEffect(() => {
         if (isPlaced) return
-        const timer = setTimeout(() => setLate(true), MOST_COVERED_MS)
+        const timer = setTimeout(() => setLate(true), MOST_COVERED_MS - MEASURE_MS)
         return () => clearTimeout(timer)
     }, [isPlaced])
-    // After each draw: on a phone the card can have no place yet at the first one
-    useEffect(() => {
-        if (isPlaced || !isReady || !(isSettled || isLate)) return
+    const placeNow = useStableCallback(() => {
         if (place(() => setPlaced(true))) return
         giveUp()
         setPlaced(true)
     })
+    useEffect(() => {
+        if (isPlaced || !isReady || !(isSettled || isLate)) return
+        placeNow()
+    }, [isPlaced, isReady, isSettled, isLate, placeNow])
+    // A measure that gives no answer must not keep the cover
+    useEffect(() => {
+        if (isPlaced || !isReady || !isLate) return
+        const end = setTimeout(() => setPlaced(true), MEASURE_MS)
+        return () => clearTimeout(end)
+    }, [isPlaced, isReady, isLate])
     return isPlaced
 }

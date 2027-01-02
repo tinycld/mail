@@ -20,3 +20,16 @@ export function isOnScreen({ y, height }: Card, screen: { top: number; height: n
     if (covered >= screen.height / 2) return true
     return y >= screen.top - slack && y + Math.min(height, HEAD) <= bottom + slack
 }
+
+interface Part {
+    visible: string[]
+    measured: ReadonlySet<string>
+    /** False for a card that went away. */
+    isThere: (id: string) => boolean
+}
+
+/** The cards on the screen after a look that did not reach all of them: `before` still says the others. */
+export function mergeOnScreen(before: ReadonlySet<string>, { visible, measured, isThere }: Part) {
+    const others = [...before].filter(id => !measured.has(id) && isThere(id))
+    return [...others, ...visible]
+}

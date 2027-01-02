@@ -20,8 +20,12 @@ export function useScrollToCard(isWanted: boolean) {
     const show = (then?: (to: number, y: number) => void) => {
         if (!isFollowing.current || !content.current || !card.current) return false
         card.current.measureLayout(content.current, (_x, y) => {
+            // The person can have scrolled while the measure was on its way: the view never moves back
+            if (!isFollowing.current) return
+            if (watch.isMoved()) return stop()
             const to = y - below.current
             scroll.current?.scrollTo({ y: to, animated: false })
+            watch.afterScroll()
             then?.(to, y)
         })
         return true
@@ -36,6 +40,6 @@ export function useScrollToCard(isWanted: boolean) {
     const stop = () => {
         isFollowing.current = false
     }
-    useStopOnWheel(content, stop)
+    const watch = useStopOnWheel(scroll, stop)
     return { scroll, content, card, show, keep, stop }
 }

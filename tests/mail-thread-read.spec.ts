@@ -212,6 +212,12 @@ const topOf = async (page: Page, number: number) => {
     return Math.round(box?.y ?? -1)
 }
 
+/** Closes the open thread: it can still ask for a text, which is not the request of the link that comes. */
+async function leave(page: Page) {
+    // full load: the blank page is not a screen of the app
+    await page.goto('about:blank')
+}
+
 test('a link shows one loader and then its message, which does not move', async ({
     page,
     newMember,
@@ -226,6 +232,7 @@ test('a link shows one loader and then its message, which does not move', async 
     const linked = 25
     await expect.poll(() => linkTo(linked)).toContain('message=')
     const address = linkTo(linked)
+    await leave(page)
 
     let release = () => {}
     const held = new Promise<void>(done => {
@@ -252,7 +259,9 @@ test('a link shows one loader and then its message, which does not move', async 
     const top = await topOf(page, linked)
     // The cards around it load now
     await expect.poll(() => asked).toBeGreaterThan(3)
-    await expect(page.locator('iframe[title="Message text"]')).toHaveCount(asked)
+    // Requests still come while the cards draw, so the two counts are read together
+    const texts = page.locator('iframe[title="Message text"]')
+    await expect.poll(async () => (await texts.count()) - asked).toBe(0)
     expect(await topOf(page, linked)).toBe(top)
     await expect(card.getByRole('img', { name: 'Unread' })).toHaveCount(0)
 })
@@ -265,6 +274,7 @@ async function openLate(page: Page, person: Person, subject: string, linked: num
     await expect(cards(page).first().locator('iframe')).toBeVisible()
     await expect.poll(() => linkTo(linked)).toContain('message=')
     const address = linkTo(linked)
+    await leave(page)
 
     let release = () => {}
     const held = new Promise<void>(done => {
@@ -306,7 +316,7 @@ test('a link does not cover the thread longer than ten seconds, and its card has
     release()
     await expect(card.locator('iframe')).toBeVisible()
     await expect(cards(page).nth(15).locator('iframe')).toBeVisible()
-    expect(await topOfCard(page, 14)).toBe(top)
+    await expect.poll(() => topOfCard(page, 14)).toBe(top)
 })
 
 test('a linked card near the end of the thread keeps its place when its text grows', async ({
@@ -328,8 +338,54 @@ test('a linked card near the end of the thread keeps its place when its text gro
         .poll(async () => (await card.locator('iframe').boundingBox())?.height ?? 0)
         .toBeGreaterThan(1000)
     await expect(cards(page).nth(9).locator('iframe')).toBeVisible()
-    expect(await topOfCard(page, 8)).toBe(top)
+    // The scroll that follows a new size comes one step after it, so the place is the one where the card stays
+    await expect.poll(() => topOfCard(page, 8)).toBe(top)
 })
+
+/** A scroll by the keys of the card that has the focus. */
+const byKeys = async (page: Page) => {
+    await cards(page)
+        .nth(14)
+        .getByRole('button', { name: /^Hide message/ })
+        .focus()
+    await page.keyboard.press('PageDown')
+}
+
+/** A drag of the scrollbar, which gives no event but the scroll itself. */
+const byScrollbar = (page: Page) =>
+    cards(page)
+        .first()
+        .evaluate(card => {
+            let view = card.parentElement
+            while (view && view.scrollHeight <= view.clientHeight) view = view.parentElement
+            view?.scrollBy(0, 400)
+        })
+
+for (const [how, move] of [
+    ['with the keys', byKeys],
+    ['with the scrollbar', byScrollbar],
+] as const) {
+    test(`a scroll ${how} ends the follow of a linked card`, async ({
+        page,
+        newMember,
+        server,
+    }) => {
+        const person = await withMailbox(server, await newMember())
+        await thread(server, person, 'Moved', many(40), true)
+        const release = await openLate(page, person, 'Moved', 25)
+        await page.clock.fastForward(11_000)
+        const card = cards(page).nth(14)
+        await expect(card).toBeInViewport()
+        const start = await topOfCard(page, 14)
+
+        await move(page)
+        await expect.poll(() => topOfCard(page, 14)).toBeLessThan(start - 300)
+        release()
+        await expect(card.locator('iframe')).toBeVisible()
+        await expect(cards(page).nth(16).locator('iframe')).toBeVisible()
+        expect(await topOfCard(page, 14)).toBeLessThan(start - 300)
+    })
+}
 
 test('the wait of a link ends when its message is gone or does not load', async ({
     page,

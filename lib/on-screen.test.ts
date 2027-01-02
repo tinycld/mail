@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { HEAD, isOnScreen } from './on-screen'
+import { HEAD, isOnScreen, mergeOnScreen } from './on-screen'
 
 // A window of 600 points at 1000 in the content
 const screen = { top: 1000, height: 600 }
@@ -35,5 +35,25 @@ describe('isOnScreen', () => {
     // A scroll position can have a part of a point
     test('a card at the top edge within one point', () => {
         expect(card(999.5)).toBe(true)
+    })
+})
+
+// A look ends early at a card that went away
+describe('mergeOnScreen', () => {
+    const before = new Set(['kept', 'left', 'gone'])
+    const merged = mergeOnScreen(before, {
+        visible: ['new'],
+        measured: new Set(['new', 'left']),
+        isThere: id => id !== 'gone',
+    })
+
+    test('takes what the look measured', () => {
+        expect(merged).toContain('new')
+        expect(merged).not.toContain('left')
+    })
+
+    test('keeps what the earlier look knew of the cards that this one did not reach', () => {
+        expect(merged).toContain('kept')
+        expect(merged).not.toContain('gone')
     })
 })
