@@ -2,7 +2,7 @@ import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useCardTurns } from '../hooks/use-card-turns'
@@ -81,9 +81,16 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
     )
     // The rows above the linked card give its place, and its text is the last thing that it waits for
     const hasLinkedCard = thread.rows.some(row => row.message === message)
+    // Its frame draws the text some time after the load of it, and the card has its height only then
+    const [settledCard, setSettledCard] = useState('')
+    const onSettled = useStableCallback((card: string) => {
+        if (card === message) setSettledCard(card)
+    })
+    const isCardSettled = settledCard === message || !messages.byId.has(message ?? '')
     const isLinkSettled =
         !linked.isComing &&
-        (!hasLinkedCard || (turns.isFirstDone && (messages.isReady || messages.isError)))
+        (!hasLinkedCard ||
+            (turns.isFirstDone && (messages.isReady || messages.isError) && isCardSettled))
     const isPlaced = useLinkPlace({
         isLink: Boolean(message),
         isReady: thread.isReady,
@@ -160,6 +167,7 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
                     onToggle={toggle}
                     onRetry={retry}
                     onMarkRead={markRead}
+                    onSettled={onSettled}
                 />
             </View>
         )
