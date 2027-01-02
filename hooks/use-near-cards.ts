@@ -1,5 +1,6 @@
 import { type ComponentRef, type RefObject, useRef, useState } from 'react'
 import type { View } from 'react-native'
+import { isOnScreen } from '../lib/on-screen'
 
 type Node = ComponentRef<typeof View>
 
@@ -16,10 +17,17 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
     const ids = useRef(order)
     ids.current = order
     const [near, setNear] = useState<ReadonlySet<string>>(new Set())
+    const [onScreen, setOnScreen] = useState<ReadonlySet<string>>(new Set())
+    const looks = useRef(0)
 
     // One change of the state for all cards of one look: each change draws the thread again
     const add = (found: string[]) =>
         setNear(now => (found.every(id => now.has(id)) ? now : new Set([...now, ...found])))
+
+    const show = (visible: string[]) =>
+        setOnScreen(now =>
+            now.size === visible.length && visible.every(id => now.has(id)) ? now : new Set(visible)
+        )
 
     // Measures, because a layout event does not tell that a card only moved, as when one above it gets its text. It
     // measures few cards of a long thread: a search for the first one in range, then the cards up to the end of it
@@ -32,6 +40,13 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
         const from = top - height
         const to = top + 2 * height
         const found: string[] = []
+        const visible: string[] = []
+        const turn = ++looks.current
+        const done = () => {
+            add(found)
+            // A later look knows better where the screen is
+            if (turn === looks.current) show(visible)
+        }
 
         const measure = (at: number, then: (y: number, ofCard: number) => void) => {
             const node = nodes.current.get(list[at] ?? '')
@@ -44,11 +59,14 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
             const end = Math.min(start + AT_ONCE, list.length)
             let isPast = false
             for (let at = start; at < end; at += 1) {
-                measure(at, y => {
+                measure(at, (y, ofCard) => {
                     if (y < to) found.push(list[at] ?? '')
                     else isPast = true
+                    if (isOnScreen({ y, height: ofCard }, { top, height })) {
+                        visible.push(list[at] ?? '')
+                    }
                     if (at < end - 1) return
-                    if (isPast || end === list.length) add(found)
+                    if (isPast || end === list.length) done()
                     else collect(end)
                 })
             }
@@ -69,6 +87,8 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
 
     return {
         near,
+        /** The cards that are on the screen now, by `isOnScreen`. */
+        onScreen,
         look,
         register: (id: string, node: Node | null) => {
             if (node) nodes.current.set(id, node)

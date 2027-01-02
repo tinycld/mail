@@ -6,6 +6,7 @@ import {
     navigateToPackage,
     PHONE,
     setPackageAccess,
+    signInWith,
     test,
 } from '@tinycld/core/e2e-helpers'
 import { change, fromOutside, mail, type Person, smtpPort, withMailbox } from './mail-box'
@@ -202,6 +203,45 @@ test('a message is deleted forever, and Trash and Spam are emptied, each after a
 
     await showFolder(page, 'Inbox')
     await expect(row(page, 'Stays here')).toBeVisible()
+})
+
+test('a delete that fails after a sign-out says nothing to the next person', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const first = await withMailbox(server, await newMember())
+    const second = await withMailbox(server, await newMember())
+    await mail(server, first.address, 'Held')
+    await change(server, first, 'Held', { folder: 'trash' })
+    let release = () => {}
+    const held = new Promise<void>(done => {
+        release = done
+    })
+    let isAsked = false
+    await page.route('**/api/mailproto/messages/*', async route => {
+        if (route.request().method() !== 'DELETE') return route.continue()
+        isAsked = true
+        await held
+        await route.fulfill({ status: 500 })
+    })
+    await openMail(page, first)
+    await showFolder(page, 'Trash')
+    await box(page, 'Held').click()
+    await act(page, 'Delete forever')
+    await page
+        .getByRole('dialog', { name: 'Delete forever', exact: true })
+        .getByRole('button', { name: 'Delete forever', exact: true })
+        .click()
+    await expect.poll(() => isAsked).toBe(true)
+
+    await button(page, 'User menu').click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    release()
+    await signInWith(page, second.email, second.password)
+    await navigateToPackage(page, 'mail')
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await expect(toast(page, 'Not all messages were deleted')).toHaveCount(0)
 })
 
 test('delete forever takes only the message of a thread that is in Trash', async ({

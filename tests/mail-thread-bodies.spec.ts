@@ -124,10 +124,10 @@ test('a thread of mails with text only asks for no HTML', async ({ page, newMemb
     )
     expect(asked).toEqual([])
 
-    // Each card is marked as read after its two seconds. The cards open as the three pages of message rows come, so
-    // there is at most one write for each page
-    await expect(cards(page).getByRole('img', { name: 'Unread' })).toHaveCount(0)
-    expect(writes.length).toBeLessThanOrEqual(3)
+    // The cards on the screen are marked as read after their two seconds, in one write
+    await expect(cards(page).first().getByRole('img', { name: 'Unread' })).toHaveCount(0)
+    await expect(cards(page).last().getByRole('img', { name: 'Unread' })).toHaveCount(1)
+    expect(writes).toHaveLength(1)
 })
 
 const unread = (page: Page) => page.getByRole('img', { name: 'Unread' })
@@ -174,6 +174,8 @@ test('the marks go also when the person leaves before their write', async ({
         expect(await cards(page).getByText(/^To: /).count()).toBe(3)
     }).toPass()
 
+    // The screen sees where the cards are, which starts their two seconds, and then these end
+    await page.clock.runFor(100)
     await page.clock.runFor(2000)
     await button(page, 'Back').click()
     await expect(cards(page)).toHaveCount(0)

@@ -42,8 +42,9 @@ export function useMarkAsRead() {
 }
 
 /**
- * Marks a message as read after it was open for two seconds with the app in front. One mount marks one time, so a
- * message that the person then marks as unread elsewhere stays unread. `mark` is the function of `useMarkAsRead`.
+ * Marks a message as read after it was wanted for two seconds with the app in front. `isWanted` is true while its card is
+ * on the screen with its text; when it leaves, the two seconds start again. One mount marks one time, so a message that
+ * the person then marks as unread elsewhere stays unread. `mark` is the function of `useMarkAsRead`.
  */
 export function useMarkRead(stateId: string, isWanted: boolean, mark: (id: string) => void) {
     const isInFront = useSyncExternalStore(subscribe, isActive, isActive)

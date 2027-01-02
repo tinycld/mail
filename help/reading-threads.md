@@ -15,7 +15,7 @@ A long conversation shows 25 messages. To see more, press **Show older messages*
 
 ## Read and unread
 
-An open message becomes read after two seconds with the app in front, also when it is further down than the part of the conversation that you see. In a mailbox where you are a reader, and when you can only read Mail, nothing changes.
+An open message becomes read after it was on the screen for two seconds with the app in front. A message is on the screen when you see its top, or when it fills at least half of the window. A message further down that you did not scroll to stays unread, and so does the conversation in the list. A message whose text did not load stays unread. If you scroll past a message quickly, the two seconds start again the next time. In a mailbox where you are a reader, and when you can only read Mail, nothing changes.
 
 ## The text of a message
 

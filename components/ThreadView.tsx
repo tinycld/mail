@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useCardTurns } from '../hooks/use-card-turns'
+import { useLinkPlace } from '../hooks/use-link-place'
 import { useLinkedMessage } from '../hooks/use-linked-message'
 import { useMarkAsRead } from '../hooks/use-mark-read'
 import { type Delivery, useMessages } from '../hooks/use-messages'
@@ -75,9 +76,22 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
         Boolean(message)
     )
     const turns = useCardTurns({ thread, messages, message, isLinkComing: linked.isComing })
-    const { near, look, register, scrolledTo, resized, grew } = useNearCards(
+    const { near, onScreen, look, register, scrolledTo, resized, grew } = useNearCards(
         content,
         thread.rows.map(row => row.id)
+    )
+    // The rows above the linked card give its place, and its text is the last thing that it waits for
+    const hasLinkedCard = thread.rows.some(row => row.message === message)
+    const isLinkSettled =
+        !linked.isComing &&
+        thread.isReady &&
+        (!hasLinkedCard || (turns.isFirstDone && (messages.isReady || messages.isError)))
+    const isPlaced = useLinkPlace(Boolean(message), isLinkSettled, then =>
+        show(y => {
+            scrolledTo(y)
+            look()
+            then()
+        })
     )
     // A link follows its card, so the screen is where that card is, not where the view still stands
     const refresh = () => {
@@ -107,8 +121,9 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
             />
         )
     }
-    if (!thread.isReady) return <PageLoading />
-    if (thread.rows.length === 0) return <EmptyState message="This message is not here." />
+    if (thread.isReady && thread.rows.length === 0) {
+        return <EmptyState message="This message is not here." />
+    }
     const cards = thread.rows.map(row => {
         const found = messages.byId.get(row.message)
         return (
@@ -132,7 +147,9 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
                     isReady={Boolean(found) || messages.isReady}
                     sent={found?.direction === 'out' ? messages.deliveriesOf(found.id) : NOT_SENT}
                     canMarkRead={canMarkRead}
-                    isWanted={turns(row, near.has(row.id))}
+                    isWanted={turns.isWanted(row, near.has(row.id))}
+                    // A card that passes the screen while it is covered is not seen
+                    isOnScreen={isPlaced && onScreen.has(row.id)}
                     onToggle={toggle}
                     onRetry={retry}
                     onMarkRead={markRead}
@@ -140,7 +157,7 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
             </View>
         )
     })
-    return (
+    const list = thread.isReady ? (
         <ScrollView
             ref={scroll}
             className="flex-1"
@@ -163,7 +180,11 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
             onScrollBeginDrag={stop}
             onTouchStart={stop}
         >
-            <View ref={content}>
+            <View
+                ref={content}
+                aria-hidden={!isPlaced}
+                className={isPlaced ? '' : 'opacity-0 web:invisible'}
+            >
                 <ListNotice
                     isFull={thread.pages.isStopped}
                     isStale={thread.pages.isStale || messages.isStale}
@@ -177,6 +198,22 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
                 <Older pages={thread.pages} />
             </View>
         </ScrollView>
+    ) : null
+    return (
+        <View className="flex-1">
+            {list}
+            <Cover isVisible={!thread.isReady || !isPlaced} />
+        </View>
+    )
+}
+
+/** One loader over the cards: it stays the same one from the load of the thread to the place of a linked message. */
+function Cover({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View className="absolute inset-0 bg-background">
+            <PageLoading />
+        </View>
     )
 }
 

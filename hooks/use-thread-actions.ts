@@ -1,5 +1,5 @@
 import { useDb } from '@tinycld/core/client/lib/data-context'
-import { logFailure } from '@tinycld/core/client/lib/errors'
+import { isSessionEnd, logFailure, logSessionEnd } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useEffect } from 'react'
 import {
@@ -104,12 +104,16 @@ export function useThreadActions(
                     .flatMap(({ message, folder: at }) =>
                         message ? [{ id: message, folder: at }] : []
                     )
-                if (messages.length > 0) ask({ kind: 'messages', messages, onDone })
+                // Not after a sign-out: the next person must not get the question
+                if (messages.length > 0 && !db?.isClosed) {
+                    ask({ kind: 'messages', messages, onDone })
+                }
             } finally {
                 await held.release()
             }
         },
         onError: error => {
+            if (isSessionEnd(error)) return logSessionEnd('mail.delete', error)
             logFailure('mail.delete', error)
             showError('The messages could not be read. Nothing was deleted.')
         },

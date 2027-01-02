@@ -23,6 +23,10 @@ export function useCardTurns({ thread, messages, message, isLinkComing }: Turns)
     const { isSettled } = useMessageBody(row, true)
     const isFirstDone =
         first !== undefined && (row ? isSettled : messages.isError || messages.isReady)
-    return (card: ThreadMessage, isNear: boolean) =>
-        card.message === first?.message || (isFirstDone && isNear)
+    return {
+        /** True when the first card has its text, or can never have it. */
+        isFirstDone,
+        isWanted: (card: ThreadMessage, isNear: boolean) =>
+            card.message === first?.message || (isFirstDone && isNear),
+    }
 }
