@@ -2,9 +2,10 @@ import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useTouchTarget } from '@tinycld/core/client/lib/use-touch-target'
 import { formatDateTime } from '@tinycld/core/shared/lib/format-utils'
+import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useMarkRead } from '../hooks/use-mark-read'
-import type { Message, useMessages } from '../hooks/use-messages'
+import type { Delivery, Message } from '../hooks/use-messages'
 import type { ThreadMessage } from '../hooks/use-thread'
 import { CARD_EDGE } from '../lib/card-edge'
 import { DeliveryBadge } from './DeliveryBadge'
@@ -12,37 +13,55 @@ import { MessageBody } from './MessageBody'
 import { UnreadMark } from './RowMarks'
 import { WaitText } from './WaitText'
 
+/**
+ * What a card shows. Each value is of this card only, and the functions do not change, so that a change of one card
+ * draws no other one.
+ */
 interface CardProps {
     row: ThreadMessage
     isOpen: boolean
-    onToggle: (isOpen: boolean) => void
-    messages: ReturnType<typeof useMessages>
+    /** Undefined until the row comes: the card then has the date only. */
+    message?: Message
+    /** A closed card whose row does not come before it opens. */
+    isLeftOut: boolean
+    /** While there is no row: whether the load failed, the text of a wait, and whether it ended. */
+    isError: boolean
+    waitText: string | null
+    isReady: boolean
+    /** The deliveries of a sent message. */
+    sent: Delivery[]
     canMarkRead: boolean
     /** False while the open card waits for its turn to load its HTML. */
     isWanted: boolean
+    onToggle: (id: string, isOpen: boolean) => void
+    onRetry: () => void
+    onMarkRead: (id: string) => void
 }
 
-export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead, isWanted }: CardProps) {
+const isSameList = (a: unknown[], b: unknown[]) =>
+    a.length === b.length && a.every((value, at) => value === b[at])
+
+// The list of deliveries is a new one at each draw
+const isSameCard = (before: CardProps, after: CardProps) =>
+    (Object.keys(after) as (keyof CardProps)[]).every(key =>
+        key === 'sent' ? isSameList(before.sent, after.sent) : Object.is(before[key], after[key])
+    )
+
+export const MessageCard = memo(function MessageCard(props: CardProps) {
+    const { row, isOpen, onToggle } = props
     return (
         <View role="article" className="border-b border-border">
             <ClosedCard
                 isVisible={!isOpen}
                 row={row}
-                message={messages.byId.get(row.message)}
-                isLeftOut={messages.isLeftOut(row.message)}
-                onPress={() => onToggle(true)}
+                message={props.message}
+                isLeftOut={props.isLeftOut}
+                onPress={() => onToggle(row.id, true)}
             />
-            <OpenCard
-                isVisible={isOpen}
-                row={row}
-                messages={messages}
-                canMarkRead={canMarkRead}
-                isWanted={isWanted}
-                onClose={() => onToggle(false)}
-            />
+            <OpenCard isVisible={isOpen} {...props} />
         </View>
     )
-}
+}, isSameCard)
 
 interface ClosedProps {
     isVisible: boolean
@@ -86,28 +105,19 @@ function ClosedCard({ isVisible, row, message, isLeftOut, onPress }: ClosedProps
     )
 }
 
-interface OpenProps {
-    row: ThreadMessage
-    messages: ReturnType<typeof useMessages>
-    canMarkRead: boolean
-    isWanted: boolean
-    onClose: () => void
-}
-
-function OpenCard({ isVisible, ...props }: OpenProps & { isVisible: boolean }) {
+function OpenCard({ isVisible, ...props }: CardProps & { isVisible: boolean }) {
     if (!isVisible) return null
     return <OpenContent {...props} />
 }
 
-function OpenContent(props: OpenProps) {
-    const { byId, isReady, isError, retry, waitText } = props.messages
-    const message = byId.get(props.row.message)
+function OpenContent(props: CardProps) {
+    const { message, isReady, isError, onRetry, waitText } = props
     if (message) return <Shown {...props} message={message} />
     if (isError) {
         return (
             <EmptyState
                 message="This message did not load."
-                action={{ label: 'Try again', onPress: retry }}
+                action={{ label: 'Try again', onPress: onRetry }}
             />
         )
     }
@@ -116,19 +126,18 @@ function OpenContent(props: OpenProps) {
     return <EmptyState message="This message is not here." />
 }
 
-function Shown(props: OpenProps & { message: Message }) {
-    const { row, messages, canMarkRead, isWanted, onClose, message } = props
-    useMarkRead(row.id, canMarkRead && !row.seen)
+function Shown(props: CardProps & { message: Message }) {
+    const { row, canMarkRead, isWanted, onToggle, onMarkRead, message, sent } = props
+    useMarkRead(row.id, canMarkRead && !row.seen, onMarkRead)
     const from = message.from_name
         ? `${message.from_name} <${message.from_address ?? ''}>`
         : (message.from_address ?? '')
-    const sent = message.direction === 'out' ? messages.deliveriesOf(message.id) : []
     return (
         <>
             <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Hide message of ${formatDateTime(row.receivedAt)}`}
-                onPress={onClose}
+                onPress={() => onToggle(row.id, false)}
                 className={`flex-row items-start gap-2 pt-3 web:focus-visible:ring-2 web:focus-visible:ring-ring ${CARD_EDGE}`}
             >
                 <GutterMark isVisible={!row.seen} />

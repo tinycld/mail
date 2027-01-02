@@ -26,12 +26,18 @@ const FIRST_PAGE = 25
 
 const words = (number: number) => `Words of number ${number}.`
 
-/** A thread of `COUNT` unread messages, number 0 the oldest. One connection, so they come in order. */
-async function thread(server: Server, person: Person, subject: string, isHtml: boolean) {
+/** A thread of unread messages, number 0 the oldest. One connection, so they come in order. */
+async function thread(
+    server: Server,
+    person: Person,
+    subject: string,
+    isHtml: boolean,
+    length = COUNT
+) {
     const root = `<${subject}-${person.id}@example.test>`
     await deliverAll(
         smtpPort(server),
-        Array.from({ length: COUNT }, (_, number) => ({
+        Array.from({ length }, (_, number) => ({
             ...fromOutside(person.address, number === 0 ? subject : `Re: ${subject}`),
             text: words(number),
             html: isHtml ? `<p>${words(number)}</p>` : undefined,
@@ -46,7 +52,11 @@ async function thread(server: Server, person: Person, subject: string, isHtml: b
 function watch(page: Page) {
     const numbers = new Map<string, { number: number; thread: string }>()
     const asked: number[] = []
+    const writes: string[] = []
     page.on('websocket', socket => {
+        socket.on('framesent', ({ payload }) => {
+            if (JSON.parse(String(payload)).t === 'write') writes.push(String(payload))
+        })
         socket.on('framereceived', ({ payload }) => {
             const frame = JSON.parse(String(payload))
             for (const record of [...(frame.rows ?? []), ...(frame.records ?? [])]) {
@@ -65,7 +75,23 @@ function watch(page: Page) {
         if (!id || !of) throw new Error(`no row of number ${number}`)
         return `/a/mail/${of.thread}?in=inbox&message=${id}`
     }
-    return { asked, linkTo }
+    return { asked, writes, linkTo }
+}
+
+/** Holds the answer of the first text that the page asks for, until `release`. */
+async function holdFirstText(page: Page) {
+    let release = () => {}
+    const held = new Promise<void>(done => {
+        release = done
+    })
+    let isFirst = true
+    await page.route('**/api/mailproto/messages/*/html', async route => {
+        const isHeld = isFirst
+        isFirst = false
+        if (isHeld) await held
+        await route.continue()
+    })
+    return release
 }
 
 async function openMail(page: Page, person: Person) {
@@ -85,7 +111,7 @@ async function allShown(page: Page, asked: number[]) {
 test('a thread of mails with text only asks for no HTML', async ({ page, newMember, server }) => {
     const person = await withMailbox(server, await newMember())
     await thread(server, person, 'Plain', false)
-    const { asked } = watch(page)
+    const { asked, writes } = watch(page)
     await openMail(page, person)
     await row(page, 'Plain').click()
 
@@ -97,6 +123,44 @@ test('a thread of mails with text only asks for no HTML', async ({ page, newMemb
         FIRST_PAGE
     )
     expect(asked).toEqual([])
+
+    // Each card is marked as read after its two seconds. The cards open as the three pages of message rows come, so
+    // there is at most one write for each page
+    await expect(cards(page).getByRole('img', { name: 'Unread' })).toHaveCount(0)
+    expect(writes.length).toBeLessThanOrEqual(3)
+})
+
+const GONE = '01ZZZZZZZZZZZZZZZZZZZZZZZZ'
+
+test('a link whose state does not load still shows the texts of the thread', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Broken', true, 3)
+    // The server refuses the one list that asks for the state of the linked message
+    let refused = 0
+    await page.routeWebSocket('**/ws', socket => {
+        const upstream = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            if (frame.t !== 'sub' || !JSON.stringify(frame.where ?? '').includes(GONE)) {
+                return upstream.send(message)
+            }
+            refused += 1
+            const answer = { t: 'error', id: frame.id, code: 'forbidden', message: 'no' }
+            socket.send(JSON.stringify(answer))
+        })
+    })
+    await openMail(page, person)
+    await row(page, 'Broken').click()
+    await expect(textOf(page, 0)).toBeVisible()
+
+    // full load: a link that a person opens from outside the app
+    await page.goto(`${page.url().replace(/[?#].*/, '')}?in=inbox&message=${GONE}`)
+    await expect(textOf(page, 0)).toBeVisible()
+    expect(refused).toBeGreaterThan(0)
 })
 
 for (const size of [null, PHONE]) {
@@ -111,7 +175,14 @@ for (const size of [null, PHONE]) {
         const { asked } = watch(page)
         await openMail(page, person)
         if (size) await page.setViewportSize(size)
+        const release = await holdFirstText(page)
         await row(page, 'Rich').click()
+
+        // Each card has its message row, and no other text is asked for before the first one ends
+        await expect(cards(page).getByText(/^To: /)).toHaveCount(FIRST_PAGE)
+        expect(asked).toEqual([COUNT - 1])
+        release()
+        await expect.poll(() => asked.length).toBeGreaterThan(1)
 
         await expect(textOf(page, 0)).toBeVisible()
         await expect(cards(page)).toHaveCount(FIRST_PAGE)
@@ -162,6 +233,8 @@ test('a link to a message in a long thread asks for its text first, and it stays
     // Near cards are on both sides of a linked one: three screens of cards, and not the ends of the page
     expect(asked).not.toContain(COUNT - FIRST_PAGE)
     expect(asked.length).toBeLessThan((FIRST_PAGE * 2) / 3)
+    // One screen above the linked card holds less than 8 cards: no text of the top of the thread
+    expect(Math.max(...asked)).toBeLessThan(linked + 8)
     // The cards above it have their texts now, and it did not move
     await expect(card).toBeInViewport()
 })

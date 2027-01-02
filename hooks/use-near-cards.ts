@@ -3,28 +3,66 @@ import type { View } from 'react-native'
 
 type Node = ComponentRef<typeof View>
 
+// On web each measure answers in a later turn, so several are asked for at one time
+const AT_ONCE = 8
+
 /**
  * The cards of a scroll view that were near its screen: on it, or less than one screen away. A card stays in the set, so
- * nothing that it loaded goes away. `content` is the view that holds all the cards.
+ * nothing that it loaded goes away. `content` is the view that holds all the cards, and `order` their ids from the top.
  */
-export function useNearCards(content: RefObject<Node | null>) {
+export function useNearCards(content: RefObject<Node | null>, order: readonly string[]) {
     const nodes = useRef(new Map<string, Node>())
     const screen = useRef({ top: 0, height: 0, contentHeight: 0 })
+    const ids = useRef(order)
+    ids.current = order
     const [near, setNear] = useState<ReadonlySet<string>>(new Set())
 
-    const add = (id: string) => setNear(now => (now.has(id) ? now : new Set(now).add(id)))
+    // One change of the state for all cards of one look: each change draws the thread again
+    const add = (found: string[]) =>
+        setNear(now => (found.every(id => now.has(id)) ? now : new Set([...now, ...found])))
 
-    // Measures, because a layout event does not tell that a card only moved, as when one above it gets its text
+    // Measures, because a layout event does not tell that a card only moved, as when one above it gets its text. It
+    // measures few cards of a long thread: a search for the first one in range, then the cards up to the end of it
     const look = () => {
-        const { top, height } = screen.current
+        const { top, height, contentHeight } = screen.current
         const all = content.current
-        if (!all || height === 0) return
-        for (const [id, node] of nodes.current) {
-            if (near.has(id)) continue
-            node.measureLayout(all, (_x, y, _width, ofCard) => {
-                if (y < top + 2 * height && y + ofCard > top - height) add(id)
+        // A content with no height yet has no place for the screen
+        if (!all || height === 0 || contentHeight === 0) return
+        const list = ids.current
+        const from = top - height
+        const to = top + 2 * height
+        const found: string[] = []
+
+        const measure = (at: number, then: (y: number, ofCard: number) => void) => {
+            const node = nodes.current.get(list[at] ?? '')
+            node?.measureLayout(all, (_x, y, _width, ofCard) => then(y, ofCard))
+        }
+        // The answers come in the order of the calls, so the last one ends the group
+        const collect = (start: number) => {
+            const end = Math.min(start + AT_ONCE, list.length)
+            let isPast = false
+            for (let at = start; at < end; at += 1) {
+                measure(at, y => {
+                    if (y < to) found.push(list[at] ?? '')
+                    else isPast = true
+                    if (at < end - 1) return
+                    if (isPast || end === list.length) add(found)
+                    else collect(end)
+                })
+            }
+        }
+        const search = (low: number, high: number) => {
+            if (low >= high) {
+                if (low < list.length) collect(low)
+                return
+            }
+            const middle = Math.floor((low + high) / 2)
+            measure(middle, (y, ofCard) => {
+                if (y + ofCard > from) search(low, middle)
+                else search(middle + 1, high)
             })
         }
+        search(0, list.length)
     }
 
     return {
