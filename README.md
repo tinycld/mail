@@ -28,6 +28,7 @@ An owner or an admin sets the level of a person in Mail ("Package access" in `CO
 | G208, G229 | No setting stops the built-in push of new mail of `mailproto`, and the push does not ask the level of a person in Mail | `server/push-off.ts` keeps `profiles.notify` at `off`, and the notification of new mail of this package is the only one (`server/notify.ts`). A seeded profile has `all` until its next write (the seed runs no hook) |
 | G226 | The delete of a mail address rewrites each message that came in on it, in one transaction, so the removal of a person with a very large mailbox fails | Nothing in code. `help/mailboxes.md` says to disable such an account |
 | G233 | A live list above 10,000 rows cannot recover by itself: a change of view can read the whole view, which the server refuses (`too_many_rows`) | Nothing. The screen shows "Your mail did not load", and **Try again** or a reload of the page gets the list |
+| G241 | The native audit row of a change of a rule cannot name the person or the rule | `server/automation-audit.ts` writes an entry in the log of core for each change of a rule in a shared mailbox: one more write for each changed message. It goes with G241 |
 | G237 | `mailproto` can lose the store of the sanitized HTML of a message that changes at the time of its first read | `lib/load-body.ts` reads the HTML one more time when `mail.imageToken` says `body_not_ready`; if the second call says it too, the screen shows no remote picture. At the pin raise, the second read and `body_not_ready` of `lib/load-body.ts` and `tests/image-token.ts` go |
 
 ## Storage
@@ -97,7 +98,10 @@ User-facing features:
 - **Actions** `move-to-folder` (archive, trash, spam, inbox), `mark-as-read`, `star-message`. Each one writes the `mailproto/states` row of the message with the rights of the author of the rule at run time. The state is shared by all members of the mailbox. An action writes nothing when the state is as it wants it.
 - **Owners:** each member of the mailbox, direct or through a group. A rule of the organization runs one time for each arrival, and changes only mail that its author can change.
 - **No loop:** `core:send-email` is refused for an arrival with `is_automatic`. No trigger is on a state of a message.
-- **Audit:** the native audit of `mailproto` has one row for each change of a state. It does not name the person: the write of an action of core has `actor_kind` `job`.
+- **Order:** the actions of the rules of one arrival run one after the other: the rules of the organization by position, then the rules of each person. One slow action delays the rules after it.
+- **Audit, shared mailbox:** each change of a state by a rule has two rows. The entry of this package in the audit log of core (`server/automation-audit.ts`) names the author of the rule as the person, with `via` `rule` and `metadata.rule`. The native row of `mailproto` has `actor_kind` `job` and no person (G241).
+- **Audit, personal mailbox:** no entry in the log of core. Only its person reads that mail, and an admin must not see what happens in it.
+- **An entry that cannot be written** gets no new try: the mail stays changed, and the history of the rule shows the action as failed, which counts toward the 20 failures that turn a rule off.
 - **History of a rule:** core keeps the values of the fields of the trigger in `core/rule_runs` (newest 200 of each rule), also after the delete of the message. The jobs of core hold these values while they wait. The history of a rule of the organization shows them to owners and admins.
 
 What waits:

@@ -255,6 +255,14 @@ async function auditOf(reader: SignedInClient, state: string) {
     return records.filter(row => row.op === 'update')
 }
 
+/** The entries of the audit log of core for a state. */
+async function ruleEntries(state: string) {
+    const entries = await rows(owner, 'core/audit_logs')
+    return entries.filter(
+        row => row.resource_type === 'mailproto/states' && row.resource_id === state
+    )
+}
+
 const UNTOUCHED = { folder: 'inbox', seen: false, flagged: false }
 
 describe('the conditions', () => {
@@ -353,17 +361,26 @@ describe('the actions', () => {
         expect(others).toEqual([])
         expect(run?.results).toMatchObject([{ status: 'ok' }])
         expect(await auditOf(person, state.id)).toHaveLength(1)
+        // Only its person reads a personal mailbox, and an admin must not see what happens in it
+        expect(await ruleEntries(state.id)).toEqual([])
     })
 
-    test('the rules of a person run in their order, and the inbox takes the mail back', async () => {
+    test('the rules of a person act in their order, each one after the one before it', async () => {
         const person = await newPerson()
         const word = newWord()
-        await makeRule(person, [move('archive')], [about(word)], { position: 1 })
-        await makeRule(person, [move('inbox')], [about(word)], { position: 2 })
+        // The rule that is made first has the later position
+        const second = await makeRule(person, [move('inbox')], [about(word)], { position: 2 })
+        let resultsAtPost: Result[] | undefined
+        onPost.set(`/${word}`, async () => {
+            resultsAtPost = await resultsOf(person, second)
+        })
+        await makeRule(person, [post(`/${word}`), move('archive')], [about(word)], { position: 1 })
 
         await send(person.address, word, person)
 
+        expect(resultsAtPost).toEqual([])
         const state = await stateOf(person, word)
+        // In the other order, the mail is in the archive, with one change
         expect(state.folder).toBe('inbox')
         expect(await auditOf(person, state.id)).toHaveLength(2)
     })
@@ -407,11 +424,33 @@ describe('the owners', () => {
         expect(await runsOf(person, rule)).toMatchObject([{ results: [{ status: 'ok' }] }])
         const state = await stateOf(other, word)
         expect(state.folder).toBe('archive')
-        // One entry, with no person: core's write of an action gives the server no actor. This assertion turns when the
-        // change of core that names the author of the rule is merged.
+        // G241: the native row of `mailproto` has no person and no rule. The entry of this package names both
         expect(await auditOf(other, state.id)).toMatchObject([{ actor_kind: 'job', actor: null }])
-        const own = await rows(owner, 'core/audit_logs')
-        expect(own.filter(row => String(row.resource_type).includes('states'))).toEqual([])
+        expect(await ruleEntries(state.id)).toMatchObject([
+            {
+                actor: person.id,
+                via: 'rule',
+                verb: 'updated',
+                resource_label: `Move to folder: ${team.name}`,
+                metadata: { rule },
+            },
+        ])
+    })
+
+    test('each change of one rule in a shared mailbox has its own entry, and no change has none', async () => {
+        const person = await newPerson()
+        const team = await newShared(person)
+        const word = newWord()
+        await makeRule(
+            person,
+            [move('archive'), move('inbox'), move('archive'), move('archive')],
+            [about(word)]
+        )
+
+        await send(team.address, word, person)
+
+        const state = await stateOf(person, word)
+        expect(await ruleEntries(state.id)).toHaveLength(3)
     })
 
     test('a person who is no member of the mailbox has no run', async () => {
@@ -436,6 +475,9 @@ describe('the owners', () => {
         const state = await stateOf(owner, word)
         expect(state.flagged).toBe(true)
         expect(await auditOf(owner, state.id)).toHaveLength(1)
+        expect(await ruleEntries(state.id)).toMatchObject([
+            { actor: owner.id, via: 'rule', metadata: { rule } },
+        ])
     })
 
     // The action has the rights of the author of the rule, and this author is no member of the mailbox
@@ -470,6 +512,8 @@ describe('the owners', () => {
             const state = await stateOf(first, subject)
             expect(state.folder).toBe('trash')
             expect(await auditOf(first, state.id)).toHaveLength(2)
+            const entries = await ruleEntries(state.id)
+            expect(entries.map(entry => entry.actor).sort()).toEqual([first.id, last.id])
         }
     })
 })

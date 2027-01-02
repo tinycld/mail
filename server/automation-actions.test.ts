@@ -16,6 +16,7 @@ function fakeTx(state: Row | null) {
         async update(_collection: string, _id: string, set: Row) {
             updates.push(set)
             Object.assign(state ?? {}, set)
+            return { _version: updates.length + 1 }
         },
     }
     return { tx: tx as unknown as Parameters<typeof changeState>[0], updates }
@@ -37,8 +38,9 @@ test.each([
 ] as const)('a second run of %j writes nothing', async (change, written) => {
     const { tx, updates } = fakeTx(inInbox())
 
-    expect(await changeState(tx, 'm1', change)).toBe('done')
-    expect(await changeState(tx, 'm1', change)).toBe('done')
+    const first = { result: 'changed', state: 's1', mailbox: 'b1', version: 2 }
+    expect(await changeState(tx, 'm1', change)).toEqual(first)
+    expect(await changeState(tx, 'm1', change)).toEqual({ result: 'same' })
 
     expect(updates).toEqual([written])
 })
@@ -46,7 +48,7 @@ test.each([
 test('a move to the folder of the message writes nothing', async () => {
     const { tx, updates } = fakeTx(inInbox())
 
-    expect(await changeState(tx, 'm1', { folder: 'inbox' })).toBe('done')
+    expect(await changeState(tx, 'm1', { folder: 'inbox' })).toEqual({ result: 'same' })
 
     expect(updates).toEqual([])
 })
@@ -54,7 +56,7 @@ test('a move to the folder of the message writes nothing', async () => {
 test('a message that the author does not see is gone', async () => {
     const { tx, updates } = fakeTx(null)
 
-    expect(await changeState(tx, 'm1', { seen: true })).toBe('gone')
+    expect(await changeState(tx, 'm1', { seen: true })).toEqual({ result: 'gone' })
 
     expect(updates).toEqual([])
 })

@@ -1,6 +1,6 @@
 // The trigger and the actions of Mail for the rules of core. A rule starts from a row of `mail/arrivals`, which a job
 // writes, so no rule runs in the transaction of a delivery.
-import { db, hooks, rpc } from 'ferrobase:server'
+import { db, hooks, log, rpc } from 'ferrobase:server'
 import { isKnownAddress } from '@tinycld/core/server/addressbook'
 import {
     type ActionContext,
@@ -10,7 +10,8 @@ import {
 import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
 // By the package name: a relative import from server code makes a `shared/` file server only
 import { isBadMail } from '@tinycld/mail/shared/verdict'
-import { changeState, type Folder, type StateChange } from './automation-actions'
+import { applyChange, type Folder, type StateChange } from './automation-actions'
+import { logRuleChange, type RuleChange } from './automation-audit'
 import { senderFields } from './automation-fields'
 import { membersOf } from './automation-owners'
 import { shape } from './shape'
@@ -58,40 +59,35 @@ const definitions: AutomationDefinitions = {
     ],
 }
 
-const GONE = 'The message is not there, or the author of this rule may not see it now.'
-
-// The refusals that are no failure of the rule: else each mail would fail, and core would turn the rule off
-const REFUSALS: Readonly<Record<string, string>> = {
-    rule_denied: 'The author of this rule may only read this mailbox.',
-    package_read_only: 'The author of this rule has read-only access to Mail.',
+async function audit(entry: RuleChange) {
+    const mailbox = (id: string) => db.get('mailproto/mailboxes', id, { fields: ['kind', 'name'] })
+    try {
+        await logRuleChange({ db, mailbox }, entry)
+    } catch (error) {
+        // The code only: the text of an error can have values of a record
+        const code = error instanceof Error && 'code' in error ? String(error.code) : 'unknown'
+        const about = { ruleId: entry.rule, code }
+        log.error('mail.automation', 'no audit entry for a change of a rule', about)
+        throw error
+    }
 }
 
-/** A rule of the database gives its code. A guard refuses with `rejected`, and its code is the reason. */
-function refusalOf(error: unknown) {
-    if (!(error instanceof Error && 'code' in error)) return undefined
-    const reason = 'reason' in error ? error.reason : undefined
-    return REFUSALS[String(error.code === 'rejected' ? reason : error.code)]
-}
+const labelOf = (id: string) => definitions.actions?.find(each => each.id === id)?.label ?? id
 
-async function apply({ record, trigger, write, skip }: ActionContext, change: StateChange) {
+async function apply(context: ActionContext, id: string, change: StateChange) {
+    const { record, trigger, skip } = context
     if (record === null || trigger.collection !== ARRIVALS) {
         return skip('This action needs a message that arrived.')
     }
-    try {
-        // The id of an arrival is the id of its message
-        if ((await write(tx => changeState(tx, record.id, change))) === 'gone') skip(GONE)
-    } catch (error) {
-        const refusal = refusalOf(error)
-        if (refusal !== undefined) skip(refusal)
-        throw error
-    }
+    // The id of an arrival is the id of its message
+    await applyChange(context, record.id, labelOf(id), change, audit)
 }
 
 const moveToFolder: ActionParts = {
     async run(context) {
         const folder = FOLDERS[context.params.folder ?? '']
         if (folder === undefined) throw new Error('The folder of this rule is not correct.')
-        await apply(context, { folder })
+        await apply(context, 'move-to-folder', { folder })
     },
 }
 
@@ -110,8 +106,8 @@ provideAutomation('mail', definitions, {
     },
     actions: {
         'move-to-folder': moveToFolder,
-        'mark-as-read': { run: context => apply(context, { seen: true }) },
-        'star-message': { run: context => apply(context, { flagged: true }) },
+        'mark-as-read': { run: context => apply(context, 'mark-as-read', { seen: true }) },
+        'star-message': { run: context => apply(context, 'star-message', { flagged: true }) },
     },
     // No rule sends a mail because of automatic mail: two servers could answer each other with no end
     sendGuards: {
