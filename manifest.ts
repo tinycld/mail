@@ -23,10 +23,16 @@ export default defineManifest({
             'core.packageKey': 'client/package-key',
             'core.notificationTypes': 'client/notification-types',
         },
-        // `account-`: each person who is not a guest opens them. The rules of `mailproto` say what each one can change
+        // `account-`: each person who is not a guest opens them. The rules of `mailproto` say what each one can change.
+        // Each other id is for an admin or owner of the organization
         settings: [
             { id: 'account-email', label: 'My email', component: 'settings/email' },
             { id: 'account-mailboxes', label: 'Shared mailboxes', component: 'settings/mailboxes' },
+            {
+                id: 'closed-addresses',
+                label: 'Closed addresses',
+                component: 'settings/closed-addresses',
+            },
             {
                 id: 'account-notifications',
                 label: 'New mail notices',

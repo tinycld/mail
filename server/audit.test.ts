@@ -186,6 +186,58 @@ test('a personal mailbox has the name of its owner, also after a rename', async 
     expect(await logOf(row)).toEqual({ created: made(members, 'Ada: Holly') })
 })
 
+test('a removed and a reopened address each have one entry with the names of the mailboxes', async () => {
+    const holder = await clients.signIn('member')
+    await named(holder, 'Noor')
+    expect((await owner.fetch('/api/mailproto/reconcile', { method: 'POST' })).status).toBe(200)
+    let inbox = ''
+    await untilPasses(async () => {
+        const own = (await rows(holder, 'mailproto/mailboxes')).find(row => row.owner === holder.id)
+        expect(own).toBeDefined()
+        inbox = String(own?.id)
+    })
+    const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
+    const mailbox = await sharedMailbox('front')
+    const address = newId()
+    await insert(owner, 'mailproto/addresses', {
+        id: address,
+        local_part: 'door',
+        domain: String(domain?.id),
+        mailbox,
+    })
+    const addresses = 'mailproto/addresses'
+    const label = 'door@example.test'
+    const added = async () => (await entriesOf(address)).filter(entry => entry.verb !== 'created')
+
+    await update(owner, addresses, address, { closed: true })
+    expect(await added()).toMatchObject([
+        {
+            actor: owner.id,
+            verb: 'removed',
+            resource_type: addresses,
+            resource_label: label,
+            metadata: { mailbox: 'front' },
+        },
+    ])
+
+    await update(owner, addresses, address, { closed: false })
+    await update(owner, addresses, address, { closed: true })
+    await update(owner, addresses, address, { closed: false, mailbox: inbox })
+    const entries = await added()
+    expect(entries.map(entry => entry.verb).toSorted()).toEqual([
+        'removed',
+        'removed',
+        'reopened',
+        'reopened',
+    ])
+    expect(entries.filter(entry => entry.verb === 'reopened').map(entry => entry.metadata)).toEqual(
+        expect.arrayContaining([
+            { old_mailbox: 'front', new_mailbox: 'front' },
+            { old_mailbox: 'front', new_mailbox: 'Noor' },
+        ])
+    )
+})
+
 // More rows than one list of a filter takes (100), so the labels come from two reads. The app deletes a mailbox with a
 // server function, which has no entry for a row. Only another client deletes the row of the mailbox, as here
 test('the delete of the row of a mailbox with 120 members has an entry for each one', async () => {
