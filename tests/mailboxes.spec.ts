@@ -15,7 +15,7 @@ import {
 } from '@tinycld/core/e2e-helpers'
 import { mail, profileOf } from './mail-box'
 import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
-import { heading } from './mail-page'
+import { heading, section } from './mail-page'
 import { findRow, insertRows, makeSharedMailbox } from './mail-rows'
 
 test.use(E2E_SMTP_SERVER)
@@ -298,6 +298,74 @@ test('an owner through a group sees where the access comes from', async ({
     await expect(member(page, name)).toContainText('Owner')
     await expect(page.getByRole('button', { name: `Role of ${name}` })).toHaveCount(0)
     await expect(button(page, `Remove ${name}`)).toHaveCount(0)
+})
+
+// The server takes 100 values in a list, so the app asks for the member rows of the groups in parts
+test('a person in more than 100 groups sees the mailbox of each', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await newMember()
+    // A mailbox for each group: whatever the order of the groups is, a cut loses one
+    const stem = `Crew ${person.id.slice(-6)}`
+    const names = Array.from({ length: 101 }, (_, at) => `${stem} ${at}`)
+    const groups = await insertRows(
+        server,
+        'user_groups',
+        names.map(name => ({ name }))
+    )
+    await insertRows(
+        server,
+        'group_members',
+        groups.map(group_id => ({ group_id, user: person.id }))
+    )
+    const mailboxes = await insertRows(
+        server,
+        'mailproto/mailboxes',
+        names.map(name => ({ kind: 'shared', name }))
+    )
+    await insertRows(
+        server,
+        'mailproto/members',
+        mailboxes.map((mailbox, at) => ({ mailbox, role: 'member', group_id: groups[at] }))
+    )
+
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+
+    await expect(page.getByRole('group', { name: new RegExp(`^${stem} `) })).toHaveCount(101)
+    await openMailboxes(page)
+    await expect(row(page, `${stem} 100`)).toContainText('1 member')
+})
+
+test('an admin who leaves a shared mailbox loses it from Mail at once, and keeps it in the settings', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const admin = await newMember('admin')
+    const owner = await newMember()
+    await profileOf(server, admin)
+    const name = `Loading dock ${admin.id.slice(-6)}`
+    await makeSharedMailbox(server, name, [{ user: owner.id }, { user: admin.id }])
+
+    await loginAs(page, admin.email, admin.password)
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'All Inboxes') })
+    await expect(section(page, name)).toBeVisible()
+
+    await openMailboxes(page)
+    // After all rows of the other tests, so the screen must scroll to it
+    await row(page, name).click()
+    await button(page, 'Leave mailbox').click()
+    await dialog(page, 'Leave mailbox').getByRole('button', { name: 'Leave', exact: true }).click()
+    await expect(member(page, admin.email)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog(page, name)).toHaveCount(0)
+    await expect(row(page, name)).toContainText('1 member')
+
+    await navigateToPackage(page, 'mail', { waitFor: heading(page, 'Inbox') })
+    await expect(section(page, name)).toHaveCount(0)
 })
 
 test('an owner through two groups is not told of one', async ({ page, newMember, server }) => {

@@ -1,7 +1,7 @@
-import { eq, inArray, or } from '@tanstack/db'
+import { eq, or } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { MOST_IN_LIST } from '../lib/list-scope'
+import { isIn } from '../lib/is-in'
 import { viewerRole } from '../shared/viewer-role'
 import { useMailCollections } from './use-mail-collections'
 import { useOwnGroups } from './use-own-groups'
@@ -14,13 +14,13 @@ export function useOwnMemberships() {
     const { members } = useMailCollections()
     const { user } = useAuth()
     const groups = useOwnGroups()
-    const asked = groups.groupIds.size === 0 ? [''] : [...groups.groupIds].slice(0, MOST_IN_LIST)
+    const asked = [...groups.groupIds].toSorted()
     const query = useLiveQuery({
         queryKey: ['mail-own-member-rows', user.id, asked.join(' ')],
         query: q =>
             q
                 .from({ m: members })
-                .where(({ m }) => or(eq(m.user, user.id), inArray(m.group_id, asked))),
+                .where(({ m }) => or(eq(m.user, user.id), isIn(m.group_id, asked))),
     })
     const rows = query.data ?? []
     const mine = rows.filter(row => viewerRole([row], user.id, groups.groupIds) !== null)
