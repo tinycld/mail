@@ -222,10 +222,9 @@ test('a picture has a preview, and each file has a download with a safe name', a
     await expect(preview).toHaveCount(0)
 
     await button(page, 'Preview one.pdf').click()
-    const pages = page.getByRole('dialog', { name: 'one.pdf' })
-    await expect(pages.locator('canvas')).toBeVisible()
+    await expect(preview.locator('canvas')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(pages).toHaveCount(0)
+    await expect(preview).toHaveCount(0)
 
     const original = page.waitForEvent('download')
     await button(page, 'Download original message').click()

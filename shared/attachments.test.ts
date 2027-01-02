@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import {
     attachmentsOf,
+    hasPreview,
     inlineToLoad,
     MAX_INLINE_BYTES,
     MAX_INLINE_IMAGES,
     type MessagePart,
     mayHaveHtml,
-    previewKind,
     safeName,
 } from './attachments'
 
@@ -57,6 +57,20 @@ describe('safeName', () => {
         // RIGHT-TO-LEFT OVERRIDE shows `invoice‮fdp.exe` as `invoiceexe.pdf`
         expect(safeName('invoice‮fdp.exe')).toBe('invoicefdp.exe')
         expect(safeName('a\u0000b\r\n​c.txt')).toBe('abc.txt')
+    })
+
+    test('hides no end of a name', () => {
+        // Many spaces, or characters that show as a space, push `.exe` out of view
+        expect(safeName(`invoice.pdf${' '.repeat(60)}.exe`)).toBe('invoice.pdf .exe')
+        expect(safeName('invoice.pdf\u3164\u3164\u2800\u00a0\u3000\u115f.exe')).toBe(
+            'invoice.pdf .exe'
+        )
+        expect(safeName('a.pdf.exe')).toBe('a.pdf.exe')
+        // A system drops the dots and spaces at the end: the name says the end that stays
+        expect(safeName('run.exe . .')).toBe('run.exe')
+        const long = safeName(`invoice.pdf${'x'.repeat(300)}.exe`)
+        expect(long.endsWith('.exe')).toBe(true)
+        expect(long).toHaveLength(100)
     })
 
     test('has a name when nothing stays', () => {
@@ -121,11 +135,11 @@ describe('inlineToLoad', () => {
     })
 })
 
-test('a preview for a picture, and for a PDF on web only', () => {
-    expect(previewKind('image/png', true)).toBe('image')
-    expect(previewKind('image/png', false)).toBe('image')
-    expect(previewKind('application/pdf', true)).toBe('pdf')
-    expect(previewKind('application/pdf', false)).toBeNull()
-    expect(previewKind('image/svg+xml', true)).toBeNull()
-    expect(previewKind('text/html', true)).toBeNull()
+test('a preview for a picture and a PDF, and for nothing that can run', () => {
+    for (const type of ['image/png', 'image/jpeg', 'image/webp', 'application/pdf']) {
+        expect(hasPreview(type)).toBe(true)
+    }
+    for (const type of ['image/svg+xml', 'text/html', 'text/javascript', 'application/zip']) {
+        expect(hasPreview(type)).toBe(false)
+    }
 })
