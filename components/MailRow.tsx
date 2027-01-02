@@ -1,5 +1,6 @@
 import { useTouchTarget } from '@tinycld/core/client/lib/use-touch-target'
 import { formatRelativeDate } from '@tinycld/core/shared/lib/format-utils'
+import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { AttachmentMark, StarMark, UnreadMark } from './RowMarks'
 import { SelectBox } from './SelectBox'
@@ -7,7 +8,8 @@ import { SelectBox } from './SelectBox'
 export interface MailRowProps {
     who: string
     subject: string
-    snippet: string
+    /** A hit of a search has its matched words marked. */
+    snippet: ReactNode
     receivedAt: number
     isUnread: boolean
     isStarred: boolean
@@ -18,6 +20,8 @@ export interface MailRowProps {
     mailbox: string | null
     /** Who wrote a draft that is not an own one. */
     author?: string | null
+    /** The folder of a hit of a search. */
+    folder?: string | null
     onPress: () => void
     onLongPress?: () => void
     /** The box of the row, when the person can select it. */
@@ -72,6 +76,7 @@ export function MailRow(row: MailRowProps) {
                 </View>
                 <MailboxChip name={row.mailbox} />
                 <MailboxChip name={row.author ?? null} />
+                <MailboxChip name={row.folder ?? null} />
                 <StarMark isVisible={row.isStarred} />
                 <AttachmentMark isVisible={row.hasAttachments} />
                 <Text className="text-xs text-muted-foreground">

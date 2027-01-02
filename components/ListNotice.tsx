@@ -14,7 +14,7 @@ interface ListNoticeProps {
 
 const FULL = {
     id: 'mail-list-full',
-    text: 'The app cannot load older mail now. New mail may be missing. Load the list again.',
+    text: 'The app cannot load older mail now. New mail may be missing. Load the list again, or use search to find older mail.',
 }
 const STALE = { id: 'mail-list-stale', text: 'New mail may be missing. Load the list again.' }
 

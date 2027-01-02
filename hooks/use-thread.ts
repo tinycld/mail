@@ -6,7 +6,7 @@ import { useListBuild } from './use-list-build'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 
-const PAGE = 25
+export const THREAD_PAGE = 25
 
 /**
  * The messages of a thread, newest first, as their states: a message row comes with its texts, so only an open card
@@ -31,7 +31,7 @@ export function useThread(id: string) {
                     seen: state.seen,
                     receivedAt: state.received_at,
                 })),
-        { queryKey: ['mail-thread', id, build], pageSize: PAGE }
+        { queryKey: ['mail-thread', id, build], pageSize: THREAD_PAGE }
     )
     // The subject is that of the first message: a thread row has it in lower case. G156: the query gets the full row
     const {
