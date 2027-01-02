@@ -30,7 +30,11 @@ export async function personNames(db: Reader, ids: readonly string[]) {
     return names
 }
 
-/** What writes `local_part@domain`. With a domain that is gone, as in its delete, the local part stays alone. */
+/**
+ * What writes `local_part@domain`. With a domain that is gone, the local part stays alone. The delete of a domain is such
+ * a case: its addresses go with it, and the hooks of `mailproto/addresses` get the changed addresses only, so nothing in
+ * the commit has the name of the domain.
+ */
 export async function addressLabels(db: Reader, domainIds: readonly string[]) {
     const all = [...new Set(domainIds)]
     const domains = new Map<string, string>()

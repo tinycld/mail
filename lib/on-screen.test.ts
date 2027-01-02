@@ -40,11 +40,11 @@ describe('isOnScreen', () => {
 
 // A look ends early at a card that went away
 describe('mergeOnScreen', () => {
-    const before = new Set(['kept', 'left', 'gone'])
+    const before = new Set(['kept', 'left', 'gone', 'scrolled-away'])
     const merged = mergeOnScreen(before, {
         visible: ['new'],
         measured: new Set(['new', 'left']),
-        isThere: id => id !== 'gone',
+        isStillOn: id => id !== 'gone' && id !== 'scrolled-away',
     })
 
     test('takes what the look measured', () => {
@@ -55,5 +55,10 @@ describe('mergeOnScreen', () => {
     test('keeps what the earlier look knew of the cards that this one did not reach', () => {
         expect(merged).toContain('kept')
         expect(merged).not.toContain('gone')
+    })
+
+    // A card in this list counts its time to be read
+    test('drops a card that the screen left, also when this look did not reach it', () => {
+        expect(merged).not.toContain('scrolled-away')
     })
 })

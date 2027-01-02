@@ -19,6 +19,8 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
     const [near, setNear] = useState<ReadonlySet<string>>(new Set())
     const [onScreen, setOnScreen] = useState<ReadonlySet<string>>(new Set())
     const looks = useRef(0)
+    // Where the last measure found each card
+    const places = useRef(new Map<string, { y: number; height: number }>())
 
     // One change of the state for all cards of one look: each change draws the thread again
     const add = (found: string[]) =>
@@ -50,16 +52,25 @@ export function useNearCards(content: RefObject<Node | null>, order: readonly st
             add(found)
             if (turn === looks.current) show(next)
         }
+        // A card that this look did not reach is where the last one found it, and the screen can have left that place
+        const isStillOn = (id: string) => {
+            const place = places.current.get(id)
+            return nodes.current.has(id) && !!place && isOnScreen(place, screen.current)
+        }
         const cutShort = () =>
-            done(before =>
-                mergeOnScreen(before, { visible, measured, isThere: id => nodes.current.has(id) })
-            )
+            done(before => mergeOnScreen(before, { visible, measured, isStillOn }))
 
         const measure = (at: number, then: (y: number, ofCard: number) => void) => {
-            const node = nodes.current.get(list[at] ?? '')
+            const id = list[at] ?? ''
+            const node = nodes.current.get(id)
             // A card that went away ends this look: what it found stays, also the answers that are still to come
             if (!node) setTimeout(cutShort)
-            else node.measureLayout(all, (_x, y, _width, ofCard) => then(y, ofCard))
+            else {
+                node.measureLayout(all, (_x, y, _width, ofCard) => {
+                    places.current.set(id, { y, height: ofCard })
+                    then(y, ofCard)
+                })
+            }
         }
         // The answers come in the order of the calls, so the last one ends the group
         const collect = (start: number) => {

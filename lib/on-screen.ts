@@ -24,12 +24,12 @@ export function isOnScreen({ y, height }: Card, screen: { top: number; height: n
 interface Part {
     visible: string[]
     measured: ReadonlySet<string>
-    /** False for a card that went away. */
-    isThere: (id: string) => boolean
+    /** False for a card that went away, or that the screen left since its last measure. */
+    isStillOn: (id: string) => boolean
 }
 
 /** The cards on the screen after a look that did not reach all of them: `before` still says the others. */
-export function mergeOnScreen(before: ReadonlySet<string>, { visible, measured, isThere }: Part) {
-    const others = [...before].filter(id => !measured.has(id) && isThere(id))
+export function mergeOnScreen(before: ReadonlySet<string>, { visible, measured, isStillOn }: Part) {
+    const others = [...before].filter(id => !measured.has(id) && isStillOn(id))
     return [...others, ...visible]
 }

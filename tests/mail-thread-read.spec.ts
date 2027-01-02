@@ -296,6 +296,15 @@ async function openLate(page: Page, person: Person, subject: string, linked: num
 const topOfCard = async (page: Page, at: number) =>
     Math.round((await cards(page).nth(at).boundingBox())?.y ?? -1)
 
+/** The card comes to `top` and does not move from there. */
+async function staysAt(page: Page, at: number, top: number) {
+    // The scroll that follows a new size comes one step after it
+    await expect.poll(() => topOfCard(page, at)).toBe(top)
+    // The time for every later load and scroll
+    await page.clock.runFor(2000)
+    expect(await topOfCard(page, at)).toBe(top)
+}
+
 test('a link does not cover the thread longer than ten seconds, and its card has its own loader', async ({
     page,
     newMember,
@@ -316,7 +325,7 @@ test('a link does not cover the thread longer than ten seconds, and its card has
     release()
     await expect(card.locator('iframe')).toBeVisible()
     await expect(cards(page).nth(15).locator('iframe')).toBeVisible()
-    await expect.poll(() => topOfCard(page, 14)).toBe(top)
+    await staysAt(page, 14, top)
 })
 
 test('a linked card near the end of the thread keeps its place when its text grows', async ({
@@ -338,8 +347,7 @@ test('a linked card near the end of the thread keeps its place when its text gro
         .poll(async () => (await card.locator('iframe').boundingBox())?.height ?? 0)
         .toBeGreaterThan(1000)
     await expect(cards(page).nth(9).locator('iframe')).toBeVisible()
-    // The scroll that follows a new size comes one step after it, so the place is the one where the card stays
-    await expect.poll(() => topOfCard(page, 8)).toBe(top)
+    await staysAt(page, 8, top)
 })
 
 /** A scroll by the keys of the card that has the focus. */
@@ -386,6 +394,30 @@ for (const [how, move] of [
         expect(await topOfCard(page, 14)).toBeLessThan(start - 300)
     })
 }
+
+test('a key that scrolls nothing does not end the follow of a link', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    const tall = `${words(1)} ${'A long line of words. '.repeat(600)}`
+    await thread(server, person, 'Keys', [words(0), tall, ...many(10).slice(2)], true)
+    const release = await openLate(page, person, 'Keys', 1)
+    // The cards are covered, so the keys go to nothing that scrolls
+    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.clock.fastForward(11_000)
+    const card = cards(page).nth(8)
+    await expect(card).toBeInViewport()
+    const top = await topOfCard(page, 8)
+    release()
+    await expect
+        .poll(async () => (await card.locator('iframe').boundingBox())?.height ?? 0)
+        .toBeGreaterThan(1000)
+    // Only the follow keeps the card there while the cards above it get their height
+    await staysAt(page, 8, top)
+})
 
 test('the wait of a link ends when its message is gone or does not load', async ({
     page,

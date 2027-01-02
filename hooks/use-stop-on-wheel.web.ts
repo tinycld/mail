@@ -1,22 +1,11 @@
 import { type ComponentRef, type RefObject, useEffect, useRef } from 'react'
 import type { ScrollView } from 'react-native'
 
-/** The keys that scroll a view, or move the focus and the view with it. */
-const SCROLL_KEYS = new Set([
-    'ArrowUp',
-    'ArrowDown',
-    'PageUp',
-    'PageDown',
-    'Home',
-    'End',
-    ' ',
-    'Tab',
-])
-
 /**
- * Calls `stop` when the person scrolls the view: by the wheel, the keys or the scrollbar. None of these gives a drag or a
- * touch. `afterScroll` records the place that the app itself scrolled to. `isMoved` is true when the view is at another
- * place with the same content, which only the person does: also a wheel over a frame, which gives this page no event.
+ * Calls `stop` when the person scrolls the view: by the wheel, the keys or the scrollbar, which give no drag and no
+ * touch. A key or a press says nothing of what it scrolls, so this looks at the scroll that follows. `afterScroll`
+ * records the place that the app itself scrolled to. `isMoved` is true when the view is at another place with the same
+ * content, which only the person does: also a wheel over a frame, which gives this page no event.
  */
 export function useStopOnWheel(
     view: RefObject<ComponentRef<typeof ScrollView> | null>,
@@ -48,22 +37,11 @@ export function useStopOnWheel(
             if (isMoved()) return stop()
             record(element)
         }
-        const pressed = (event: KeyboardEvent) => {
-            if (SCROLL_KEYS.has(event.key)) stop()
-        }
-        // A press on the view itself and on none of its content is on its scrollbar
-        const dragged = (event: PointerEvent) => {
-            if (event.target === element) stop()
-        }
         element.addEventListener('wheel', stop, { passive: true })
         element.addEventListener('scroll', scrolled, { passive: true })
-        element.addEventListener('pointerdown', dragged)
-        document.addEventListener('keydown', pressed, true)
         return () => {
             element.removeEventListener('wheel', stop)
             element.removeEventListener('scroll', scrolled)
-            element.removeEventListener('pointerdown', dragged)
-            document.removeEventListener('keydown', pressed, true)
         }
     })
 
