@@ -1,5 +1,6 @@
-// An admin or owner of the organization reads the row of each shared mailbox, its members and its addresses. Without a
-// member row of their own they read no mail of it: no row, no count, no snippet, no file, no token.
+// An admin or owner of the organization reads the row of each shared mailbox, its members and its addresses. The row of
+// the mailbox says how many messages it has and how much storage. Without a member row of their own they read no mail of
+// it: no message, thread, state or folder, no snippet, no file, no token.
 import { newId } from '@ferrobase/client'
 import {
     insert,
@@ -18,6 +19,7 @@ import { deliver } from '../tests/smtp'
 
 let mail: MailServer<TestServer>
 let clients: ReturnType<typeof testClients>
+let owner: SignedInClient
 let staff: SignedInClient
 let admin: SignedInClient
 let mailbox: string
@@ -27,7 +29,7 @@ let message: string
 beforeAll(async () => {
     mail = await startMailServer(settings => startWithJobs(() => startCoreServer('test', settings)))
     clients = testClients(mail.server)
-    const owner = await clients.signIn('owner')
+    owner = await clients.signIn('owner')
     staff = await clients.signIn('member')
     admin = await clients.signIn('admin')
     const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
@@ -85,6 +87,24 @@ test('the admin reads the mailbox, its member rows and its address', async () =>
     expect(await ofBox(admin, 'mailproto/addresses')).toHaveLength(1)
 })
 
+test('the admin sees how many messages the mailbox has and how much storage', async () => {
+    const boxes = await rows(admin, 'mailproto/mailboxes')
+
+    // Each field of the row: a new one that says something of the mail turns this red
+    expect(boxes.find(row => row.id === mailbox)).toEqual({
+        _version: expect.any(Number),
+        id: mailbox,
+        kind: 'shared',
+        name: 'vault',
+        display_name: null,
+        owner: null,
+        quota_bytes: null,
+        message_count: 1,
+        used_bytes: expect.any(Number),
+    })
+    expect(boxes.find(row => row.id === mailbox)?.used_bytes).toBeGreaterThan(0)
+})
+
 test('the admin reads no row of its mail', async () => {
     // The member reads rows, so an empty answer of the admin says something
     for (const collection of ['mailproto/messages', 'mailproto/states', 'mailproto/threads']) {
@@ -113,12 +133,17 @@ test('the admin cannot send from its address', async () => {
 
 // Last: it makes the admin a member. The rule of `mailproto` permits that, and its audit log records it
 test('the admin reads the mail after a member row of their own', async () => {
-    await insert(admin, 'mailproto/members', {
-        id: newId(),
-        mailbox,
-        user: admin.id,
-        role: 'reader',
-    })
+    const id = newId()
+    await insert(admin, 'mailproto/members', { id, mailbox, user: admin.id, role: 'reader' })
 
     expect(await ofBox(admin, 'mailproto/messages')).toHaveLength(1)
+    const log = await rows(owner, 'core/audit_logs')
+    expect(log.filter(entry => entry.resource_id === id)).toMatchObject([
+        {
+            actor: admin.id,
+            verb: 'created',
+            resource_type: 'mailproto/members',
+            resource_label: expect.stringContaining('vault'),
+        },
+    ])
 })

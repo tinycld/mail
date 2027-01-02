@@ -26,7 +26,7 @@ To take the mail of a shared mailbox away from a person, remove the person from 
 
 Open **Settings → Shared mailboxes**. The list shows the shared mailboxes that you are a member of. Click a mailbox to see its members and addresses.
 
-An admin or an owner of the workspace sees each shared mailbox in this list, with its members and addresses. They read no mail of a mailbox where they are not a member, and the mailbox does not show in Mail. They can add themselves as a member; the audit log records it.
+An admin or an owner of the workspace sees each shared mailbox in this list, with its name, members, addresses, number of messages and storage. They can rename and delete it. They read no mail of a mailbox where they are not a member, and the mailbox does not show in Mail. They can add themselves as a member; the audit log records it. A member or a guest of the workspace sees only the shared mailboxes that they are a member of.
 
 An admin or an owner of the workspace can get access to the personal inbox of a person, and the audit log records it.
 
