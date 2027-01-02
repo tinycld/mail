@@ -244,6 +244,13 @@ test('a removed address that has mail goes, and comes back in this or another ma
     await add('visitors')
     await expect(address(page, 'visitors@example.test')).toBeVisible()
     await mail(server, 'visitors@example.test', 'To the back')
+
+    // A new mailbox takes a removed address too
+    await removeIt('visitors@example.test')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page, 'Back')).toHaveCount(0)
+    await makeMailbox(page, 'Side', 'visitors')
+    await mail(server, 'visitors@example.test', 'To the side')
 })
 
 test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {

@@ -1,5 +1,5 @@
-import { eq } from '@tanstack/db'
-import { useLiveQuery } from '@tanstack/react-db'
+import { and, createLiveQueryCollection, eq, inArray } from '@tanstack/db'
+import { MOST_IN_LIST } from '../lib/list-scope'
 import { useMailCollections } from './use-mail-collections'
 
 /**
@@ -8,13 +8,25 @@ import { useMailCollections } from './use-mail-collections'
  */
 export function useClosedAddresses() {
     const { addresses } = useMailCollections()
-    const { data } = useLiveQuery({
-        queryKey: ['mail-closed-addresses'],
-        query: q => q.from({ a: addresses }).where(({ a }) => eq(a.closed, true)),
-    })
     return {
-        find: (localPart: string, domain: string) =>
-            (data ?? []).find(row => row.local_part === localPart && row.domain === domain),
+        /** The closed rows of one name on these domains. They stay in the app, to open them, until `release`. */
+        read: async (localPart: string, domains: string[]) => {
+            const asked = domains.length === 0 ? [''] : domains.slice(0, MOST_IN_LIST)
+            const found = createLiveQueryCollection({
+                query: q =>
+                    q
+                        .from({ a: addresses })
+                        .where(({ a }) =>
+                            and(
+                                eq(a.closed, true),
+                                eq(a.local_part, localPart),
+                                inArray(a.domain, asked)
+                            )
+                        ),
+            })
+            const rows = await found.toArrayWhenReady()
+            return { rows: [...rows], release: () => found.cleanup() }
+        },
         /** In a write of the caller. */
         open: (id: string, mailbox: string) => {
             addresses.update(id, draft => {

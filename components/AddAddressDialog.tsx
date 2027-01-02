@@ -3,6 +3,7 @@ import { atomic, performMutations, useMutation } from '@tinycld/core/client/lib/
 import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { SelectInput, TextInput, useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import { useRef } from 'react'
 import { useAddressRules } from '../hooks/use-address-rules'
 import { useClosedAddresses } from '../hooks/use-closed-addresses'
 import { useMailCollections } from '../hooks/use-mail-collections'
@@ -38,23 +39,32 @@ function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
     })
     const record = useNewRecordId()
     const closed = useClosedAddresses()
+    // True when the try found the address as a removed one of another mailbox
+    const isElsewhere = useRef(false)
     const add = useMutation({
-        mutationFn: ({ local_part, domain }: AddressValues) => {
-            const removed = closed.find(local_part, domain)
-            if (removed) {
-                return performMutations(function* () {
-                    yield atomic(() => closed.open(removed.id, mailboxId))
+        mutationFn: async ({ local_part, domain }: AddressValues) => {
+            const held = await closed.read(local_part, [domain])
+            try {
+                const [removed] = held.rows
+                isElsewhere.current = removed !== undefined && removed.mailbox !== mailboxId
+                if (removed) {
+                    await performMutations(function* () {
+                        yield atomic(() => closed.open(removed.id, mailboxId))
+                    })
+                    return
+                }
+                const values = { mailbox: mailboxId, local_part, domain }
+                await saveNewRecord(addresses, record, {
+                    values,
+                    insert: id => addresses.insert({ id, ...values }),
+                    change: (id, changed) =>
+                        addresses.update(id, draft => {
+                            Object.assign(draft, changed)
+                        }),
                 })
+            } finally {
+                await held.release()
             }
-            const values = { mailbox: mailboxId, local_part, domain }
-            return saveNewRecord(addresses, record, {
-                values,
-                insert: id => addresses.insert({ id, ...values }),
-                change: (id, changed) =>
-                    addresses.update(id, draft => {
-                        Object.assign(draft, changed)
-                    }),
-            })
         },
         onSuccess: onClose,
         onError: (error, { local_part, domain }) => {
@@ -64,12 +74,10 @@ function useAddAddress({ mailboxId, domains, onClose }: AddAddressProps) {
                 operation: 'mail.address.add',
             })
             const taken = takenText(local_part, [rules.domains.get(domain) ?? ''])
-            const removed = closed.find(local_part, domain)
-            const isElsewhere = removed !== undefined && removed.mailbox !== mailboxId
             showError(
                 asFieldError(error, {
                     ...REFUSALS,
-                    ...(isElsewhere && { rule_denied: ELSEWHERE }),
+                    ...(isElsewhere.current && { rule_denied: ELSEWHERE }),
                     conflict: ['local_part', taken],
                 })
             )

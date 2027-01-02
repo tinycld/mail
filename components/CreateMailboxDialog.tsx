@@ -58,15 +58,14 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
         addresses: new Map(domains.map(domain => [domain.id, newId()])),
     }))
     const create = useMutation({
-        mutationFn: (values: CreateValues) => {
+        mutationFn: async (values: CreateValues) => {
             const rowIdOf = new Map(values.members.map(member => [member.principal, member.rowId]))
             // A removed address keeps its row, which this save opens
             const reopened = new Set<string>()
-            for (const domain of values.domains) {
-                const removed = closed.find(values.local_part, domain)
-                if (!removed) continue
+            const held = await closed.read(values.local_part, values.domains)
+            for (const removed of held.rows) {
                 reopened.add(removed.id)
-                ids.addresses.set(domain, removed.id)
+                ids.addresses.set(removed.domain, removed.id)
             }
             const stored = {
                 kind: 'shared' as const,
@@ -82,7 +81,7 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                     domain,
                 })),
             }
-            return saveNewRecord(mailboxes, record, {
+            const save = saveNewRecord(mailboxes, record, {
                 values: stored,
                 rows: {
                     members: { collection: members, parent: 'mailbox', position: null },
@@ -102,6 +101,11 @@ function useCreateMailbox({ domains, onClose }: CreateProps) {
                         Object.assign(draft, changed)
                     }),
             })
+            try {
+                await save
+            } finally {
+                await held.release()
+            }
         },
         onSuccess: onClose,
         onError: (error, values) => {

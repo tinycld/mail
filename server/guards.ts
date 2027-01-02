@@ -5,7 +5,7 @@
 // G229: submission and IMAP of `mailproto` will write with full authority, so this guard does not stop them. The level
 // of the person must be asked there when they come.
 //
-// The same holds for the routes of `mailproto` that delete a message for good: they run no guard, and a `before` hook of
+// G229 holds for the routes of `mailproto` that delete a message for good too: they run no guard, and a `before` hook of
 // `mailproto/messages` gets no user for them. So the server does not refuse these levels there, and only the screens do.
 // `server/delete-forever.test.ts` turns red when the routes refuse them.
 import { hooks, reject } from 'ferrobase:server'
