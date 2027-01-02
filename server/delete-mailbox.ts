@@ -122,8 +122,8 @@ export const deleteMailbox = rpc.define(
         // It writes with full authority, so no guard of `guards.ts` runs
         await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'mail')
         const box = await ctx.admin.db.get('mailproto/mailboxes', mailbox)
-        // The delete rule of `mailproto` itself, as for a delete by a client: a manager, a shared mailbox, and a mailbox
-        // that the user reads, which is one of which the user is a member (G209)
+        // The delete rule of `mailproto` itself, as for a delete by a client: a manager and a shared mailbox. The manager
+        // need not be a member
         if (box === null || !(await can(ctx.user, 'delete', 'mailproto/mailboxes', box))) {
             throw notAllowed()
         }

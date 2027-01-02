@@ -166,6 +166,31 @@ test('the new owner gets the personal mailbox, its old mail and its arrival rows
     })
 })
 
+// Of `mailproto`, and our hand-over adds the access to the old mail only
+test('new mail to the address of a removed person arrives in the inbox of the new owner', async () => {
+    const leaver = await person('Moved Leaver')
+    const heir = await person('Taking Heir')
+    const post = (subject: string) =>
+        deliver(mail.smtpPort, {
+            from: 'sender@example.test',
+            to: leaver.address,
+            subject,
+            text: 'A text.',
+        })
+    const subjectsIn = (mailbox: string) =>
+        inDatabase('SELECT subject FROM mailproto_messages WHERE mailbox = ?', mailbox).map(
+            row => row.subject
+        )
+    await post('Old')
+
+    expect((await remove(leaver, heir)).status).toBe(200)
+    await post('New')
+
+    expect(subjectsIn(leaver.mailbox)).toEqual(['Old'])
+    expect(subjectsIn(heir.mailbox)).toContain('New')
+    expect(roles(leaver.mailbox)[heir.id]).toBe('owner')
+})
+
 test('a disabled person hands over the mailbox in the same way', async () => {
     const leaver = await person('Dana Disabled')
     const heir = await person('Second Heir')

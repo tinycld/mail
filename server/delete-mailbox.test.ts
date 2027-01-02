@@ -143,10 +143,8 @@ test('only a manager starts the delete', async () => {
     const before = rowsOf(box.id)
     const outsider = await clients.signIn('member')
     const guest = await clients.signIn('guest')
-    const stranger = await clients.signIn('admin')
-    // An owner of the mailbox who is no manager, a member, a person with no row, and a manager who is no member and so
-    // does not read the mailbox (G209)
-    for (const as of [boss, person, outsider, stranger]) {
+    // An owner of the mailbox who is no manager, a member, and a person with no row
+    for (const as of [boss, person, outsider]) {
         await expect(call(as, box.id, box.name)).rejects.toMatchObject(refused)
     }
     // A guest with no row has no write in Mail
@@ -155,6 +153,21 @@ test('only a manager starts the delete', async () => {
         reason: 'package_no_access',
     })
     await isUnchanged(box, before)
+})
+
+// A manager reads the row of each shared mailbox, and manages it without reading its mail
+test('a manager who is no member deletes a shared mailbox', async () => {
+    const box = await shared('unread')
+    await settleJobs(mail.server)
+    const stranger = await clients.signIn('admin')
+
+    await call(stranger, box.id, box.name)
+
+    await settleJobs(mail.server)
+    await untilPasses(async () => {
+        const left = (await rows(stranger, MAILBOXES)).filter(row => row.id === box.id)
+        expect(left).toEqual([])
+    })
 })
 
 test('a personal mailbox is not deleted, and an unknown id gives the same refusal', async () => {
