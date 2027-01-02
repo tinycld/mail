@@ -13,6 +13,8 @@ import {
     type SeededPerson,
     SHARED,
     TALKS,
+    TIED,
+    TIED_MAILS,
 } from './shared/seeded'
 
 const FOLDERS = [
@@ -104,6 +106,15 @@ async function rawFiles(ctx: SeedContext, count: number) {
         for (const { id } of await Promise.all(put)) ids.push(id)
     }
     return ids
+}
+
+/** Mails of one message each, all of one time. */
+async function seedTied(ctx: SeedContext) {
+    const { box } = await person(ctx, TIED)
+    const at = ctx.clock.at('+0d')
+    for (const subject of numbered(TIED_MAILS, 'Tied')) {
+        await conversation(ctx, box, subject, at, 1)
+    }
 }
 
 /** Drafts of `author`, one second apart, the last subject the newest. */
@@ -277,5 +288,8 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-drafts') await seedDrafts(ctx)
     if (ctx.env === 'test-drafts-many') await seedManyDrafts(ctx)
     if (ctx.env === 'test-actions') await seedActions(ctx)
-    if (ctx.env === 'test-long-list') await seedLongList(ctx)
+    if (ctx.env === 'test-long-list') {
+        await seedLongList(ctx)
+        await seedTied(ctx)
+    }
 })

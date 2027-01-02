@@ -119,6 +119,9 @@ const thread_states = collection({
         folders: text({ required: true, default: '' }),
     },
     rules: {},
+    // With this index, a join on `thread` is a key load, which takes any number of values. Else it is a filter of at most
+    // 100 values, and one read of a list can give more: it gets all rows of one time
+    indexes: [{ fields: ['thread'], unique: true }, { fields: ['mailbox', 'latest_at'] }],
 })
 
 const states = collection({

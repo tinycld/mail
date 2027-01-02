@@ -2,9 +2,8 @@
 import { FerrobaseError } from '@ferrobase/client'
 
 /**
- * Not 100: a page asks for one row more than its size, and each join reads the rows of those threads with one `inArray`.
- * For `threads`, joined by its id, the client makes a set of keys with no limit. For `thread_states`, joined by `thread`,
- * it is a filter, which takes at most 100 values: at 100 the first load fails.
+ * The messages of one page. One read can give more: the server gives all rows of the last time. So each join of the list
+ * has to be a key load, which takes any number of values (`shared/mailproto.ts`).
  */
 export const STATES_PAGE = 99
 
