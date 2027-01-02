@@ -19,7 +19,7 @@ See [Automation rules](help://core:rules) for how the builder works.
 - **Subject**
 - **Sender** (the email address) and **Sender name**
 - **Has attachments**
-- **Received at address**: your address that got the mail. For mail to a group, it is the address of the group. It is empty for mail to a catch-all address.
+- **Received at address**: the address that got the mail. For mail to the address of a group, it is that address, in the mailbox of each person of the group. It is empty for mail to a catch-all address.
 - **Sender is in my contacts**: only in your own rules. It needs an address book, such as the contacts package. If the server cannot know the answer, the condition matches neither way. **Test against recent items** cannot know it.
 
 ## What a rule can do
@@ -30,7 +30,7 @@ See [Automation rules](help://core:rules) for how the builder works.
 | **Mark as read** | Marks the mail as read |
 | **Star the message** | Stars the mail |
 
-You can also use the actions of core, such as **Send me a notification** or **Send an email**. **Send an email** sends from the address of the server, not from your mailbox. A rule cannot send or forward mail from your mailbox yet.
+You can also use the actions of core, such as **Send me a notification** or **Send an email**. **Send an email** sends from the address of the server, not from your mailbox. A rule cannot send or forward mail from your mailbox.
 
 ## Recipes
 

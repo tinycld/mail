@@ -34,6 +34,4 @@ A sender is known when their address is in your contacts. With no contacts on th
 
 ## See also
 
-- [Delivery tracking](help://mail:delivery-tracking)
 - [Mail rules](help://mail:rules)
-- [AI classification](help://mail:ai-classification)

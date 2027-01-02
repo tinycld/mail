@@ -12,7 +12,7 @@ The sidebar shows each mailbox that you can read: your own (**Personal**), the s
 Press the name of a mailbox to open or close its folders:
 
 - **Inbox**: mail that came in and is still there.
-- **Starred**: starred mail of each folder, but not of Spam and Trash.
+- **Starred**: starred mail of each folder, but not of Drafts, Spam and Trash.
 - **Sent**: mail that was sent.
 - **Drafts**: messages that are not sent.
 - **All Mail**: mail of each folder, but not Drafts, Spam and Trash.

@@ -19,6 +19,8 @@ An open message becomes read after it was on the screen for two seconds with the
 
 ## The text of a message
 
+A message with a virus shows no text and no files.
+
 A message runs no script and sends no form, and it loads no style or font from another site. A link opens outside the app.
 
 Pictures always show. Our server gets them for you, so the sender does not see your address or your browser. A message with many pictures gets some at a time. A picture that does not come shows its description, or nothing. See [Privacy and pictures](help://mail:privacy).
@@ -35,7 +37,7 @@ At most 20 pictures and 10 MB show inside the text of one message. The others ar
 
 ## Drafts
 
-A draft opens as text only. You cannot change it here yet.
+A draft opens as text only. You cannot change or send it in the app.
 
 ## See also
 
