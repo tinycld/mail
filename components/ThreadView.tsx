@@ -40,10 +40,9 @@ export function ThreadView({ id, folder, message }: ThreadViewProps) {
         isWhole: !thread.pages.hasMore && !thread.pages.isStopped,
         canWrite: canMarkRead,
     })
-    const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
-            <SubjectHeader row={subject} />
+            <SubjectHeader row={thread.rows.length > 0 ? thread.subjectRow : undefined} />
             <ThreadToolbar isVisible={page.isShown} actions={page.offered} onAction={page.act} />
             <Messages
                 key={id}
