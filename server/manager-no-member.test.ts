@@ -32,6 +32,13 @@ beforeAll(async () => {
     owner = await clients.signIn('owner')
     staff = await clients.signIn('member')
     admin = await clients.signIn('admin')
+    // The label of an audit entry has the name of the person
+    const renamed = await owner.fetch(`/api/auth/admin/users/${admin.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Ada' }),
+    })
+    expect(renamed.status).toBe(200)
     const domain = (await rows(owner, 'mailproto/domains')).find(row => row.name === 'example.test')
     mailbox = newId()
     await insert(owner, 'mailproto/mailboxes', { id: mailbox, kind: 'shared', name: 'vault' })
@@ -143,7 +150,7 @@ test('the admin reads the mail after a member row of their own', async () => {
             actor: admin.id,
             verb: 'created',
             resource_type: 'mailproto/members',
-            resource_label: expect.stringContaining('vault'),
+            resource_label: 'Ada: vault',
         },
     ])
 })
