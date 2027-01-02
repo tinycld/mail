@@ -1,44 +1,74 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { ScrollView, Text, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { useCanMarkRead } from '../hooks/use-can-mark-read'
 import { useMessages } from '../hooks/use-messages'
 import { useOpenCards } from '../hooks/use-open-cards'
 import { usePageActions } from '../hooks/use-page-actions'
 import { useThread } from '../hooks/use-thread'
 import type { ViewFolder } from '../lib/thread-view'
+import { ListNotice } from './ListNotice'
 import { MessageCard } from './MessageCard'
 import { SubjectHeader } from './SubjectHeader'
 import { ThreadToolbar } from './ThreadToolbar'
+import { WaitText } from './WaitText'
 
-export function ThreadView({ id, folder }: { id: string; folder: ViewFolder }) {
+interface ThreadViewProps {
+    id: string
+    folder: ViewFolder
+    /** The id of a message that starts open. */
+    message?: string
+}
+
+export function ThreadView({ id, folder, message }: ThreadViewProps) {
     const thread = useThread(id)
     const canMarkRead = useCanMarkRead(thread.mailbox)
-    const page = usePageActions({ id, folder, rows: thread.rows, canWrite: canMarkRead })
+    const page = usePageActions({
+        id,
+        folder,
+        rows: thread.rows,
+        isWhole: !thread.pages.hasMore && !thread.pages.isStopped,
+        canWrite: canMarkRead,
+    })
     const subject = thread.rows.length > 0 ? { subject: thread.subject } : undefined
     return (
         <View className="flex-1 bg-background">
             <SubjectHeader row={subject} />
             <ThreadToolbar isVisible={page.isShown} actions={page.offered} onAction={page.act} />
-            <Messages key={id} id={id} thread={thread} canMarkRead={canMarkRead} />
+            <Messages
+                key={id}
+                id={id}
+                message={message}
+                thread={thread}
+                canMarkRead={canMarkRead}
+            />
         </View>
     )
 }
 
 interface MessagesProps {
     id: string
+    message?: string
     thread: ReturnType<typeof useThread>
     canMarkRead: boolean
 }
 
-function Messages({ id, thread, canMarkRead }: MessagesProps) {
-    const open = useOpenCards(thread.rows)
+function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
+    const open = useOpenCards(thread.rows, message)
     const messages = useMessages(
         id,
         thread.rows.map(row => row.message),
         thread.rows.filter(row => open.isOpen(row.id)).map(row => row.message)
     )
+    const withSubject = {
+        ...messages,
+        retry: () => {
+            messages.retry()
+            thread.retrySubject()
+        },
+    }
     if (thread.isError) {
         return (
             <EmptyState
@@ -55,12 +85,21 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
             row={row}
             isOpen={open.isOpen(row.id)}
             onToggle={isOpen => open.set(row.id, isOpen)}
-            messages={messages}
+            messages={withSubject}
             canMarkRead={canMarkRead}
         />
     ))
     return (
         <ScrollView className="flex-1">
+            <ListNotice
+                isFull={thread.pages.isStopped}
+                isStale={thread.pages.isStale || messages.isStale}
+                onRebuild={thread.rebuild}
+                onReload={() => {
+                    thread.reloadStale()
+                    messages.reloadStale()
+                }}
+            />
             {cards}
             <Older pages={thread.pages} />
         </ScrollView>
@@ -68,14 +107,9 @@ function Messages({ id, thread, canMarkRead }: MessagesProps) {
 }
 
 function Older({ pages }: { pages: ReturnType<typeof useThread>['pages'] }) {
-    if (pages.isStopped) {
-        return (
-            <Text className="p-3 text-center text-sm text-muted-foreground">
-                Older messages are not shown
-            </Text>
-        )
-    }
+    const waitText = useNextPageWait(pages.isLoadingMore)
     if (!pages.hasMore) return null
+    if (waitText !== null) return <WaitText text={waitText} />
     return (
         <View className="items-center py-3">
             <Button

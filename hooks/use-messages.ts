@@ -1,9 +1,10 @@
 import { eq, inArray, or } from '@tanstack/db'
 import { useLiveInfiniteQuery, useLiveQuery } from '@tanstack/react-db'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { useEffect } from 'react'
 import { MOST_IN_LIST } from '../lib/list-scope'
-import { reloadList } from '../lib/reload-lists'
+import { reloadList, reloadSources } from '../lib/reload-lists'
 import { useListPages } from './use-list-pages'
 import { useMailCollections } from './use-mail-collections'
 
@@ -30,7 +31,7 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
                 .orderBy(({ message }) => message.id, 'desc'),
         { queryKey: ['mail-messages', thread], pageSize: PAGE }
     )
-    const pages = useListPages(query, PAGE)
+    const pages = useListPages(query)
     const byId = new Map(query.data.map(row => [row.id, row]))
     const isShort = wanted.some(id => !byId.has(id))
     const wantsPage = isShort && query.isReady && pages.hasMore && !pages.isAsked
@@ -38,6 +39,7 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
     useEffect(() => {
         if (wantsPage) fetch()
     }, [wantsPage, fetch])
+    const waitText = useNextPageWait(isShort && pages.isLoadingMore)
 
     // A list of no id still names one, so that the query reads no row
     const [first = [''], ...more] = listsOf(open.toSorted())
@@ -53,12 +55,24 @@ export function useMessages(thread: string, wanted: string[], open: string[]) {
     })
     return {
         byId,
+        /** The text for a card whose row waits for the server, else null. */
+        waitText,
+        isStale: pages.isStale,
+        reloadStale: () => {
+            reloadSources([messages]).catch(error => logFailure('mail.messages', error))
+        },
         deliveriesOf: (id: string) => (sent.data ?? []).filter(row => row.message === id),
         /** False while a row of a card can still come. */
         isReady: query.isReady && !(isShort && pages.hasMore),
-        isError: query.isLoadingError || query.isCrashed || pages.isNextFailed,
+        // A card whose row cannot come, also with a full connection, has an error and not an endless wait
+        isError:
+            query.isLoadingError ||
+            query.isCrashed ||
+            pages.isNextFailed ||
+            (isShort && pages.isStopped),
         retry: () => {
-            if (pages.isNextFailed) return pages.fetch()
+            // A first load that the server refused has no next page: the list is read again
+            if (query.isReady && (pages.isNextFailed || pages.isStopped)) return pages.fetch()
             reloadList([messages], query.collection).catch(error =>
                 logFailure('mail.messages', error)
             )

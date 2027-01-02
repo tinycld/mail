@@ -32,6 +32,8 @@ When an admin or an owner of the workspace removes a person and chooses a new ow
 
 A person with a very large mailbox cannot be removed yet. Disable the account: it keeps its mail and cannot sign in.
 
+Within an hour, the storage of the mailbox counts for the new owner. An inherited mailbox stays with the person named first, while that person can use it. If that person can no longer use the mailbox, it counts for another owner: the one who was added first. A guest does not count. With no owner who is still here, the storage counts only for the organization.
+
 ## Make a shared mailbox
 
 Only an admin or an owner of the workspace can make a mailbox.
@@ -39,7 +41,7 @@ Only an admin or an owner of the workspace can make a mailbox.
 1. Open **Settings → Shared mailboxes** and click **New shared mailbox**.
 2. Type the name and the part of the address before the `@`.
 3. Under **Domains**, clear each domain where the mailbox must not have this address. The list has only active domains.
-4. To add members, click **Add a person or a group** and choose the role.
+4. To add members, click **Add a person or a group** and choose the role. A new mailbox can have at most 100 members, you included: add more after the create, or add a group.
 5. Click **Create**.
 
 If you are not in the list of members, you become an owner of the mailbox.

@@ -41,6 +41,7 @@ export function ThreadList({ view, emptyText, mailboxOf }: ThreadListProps) {
         const hasBox = isWritable && (!isPhone || selection.isSelecting)
         return (
             <SwipeableRow
+                rowId={row.thread}
                 actions={swipeActions(offered, id => run(id, [row.thread]))}
                 enabled={isWritable && !selection.isSelecting}
             >

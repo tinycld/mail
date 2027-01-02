@@ -1,10 +1,14 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type ReactElement, type RefObject, useEffect } from 'react'
 import { Text, View } from 'react-native'
 import { useListPlace } from '../hooks/use-list-place'
+import { ListNotice } from './ListNotice'
+import { WaitText } from './WaitText'
+
 export interface ListState {
     isReady: boolean
     isError: boolean
@@ -14,6 +18,11 @@ export interface ListState {
     isNextFailed: boolean
     loadMore: () => void
     retry: () => void
+    /** The list can miss new mail. `reloadStale` reads its collections again. */
+    isStale: boolean
+    reloadStale: () => void
+    /** Builds a list again that was refused a page. */
+    rebuild: () => void
 }
 
 interface ListBodyProps<Row> {
@@ -53,13 +62,29 @@ export function ListBody<Row extends { id: string }>({
         )
     }
     if (!state.isReady) return <PageLoading />
-    if (rows.length === 0 && !state.hasMore) return <EmptyState message={emptyText} />
+    const notice = (
+        <ListNotice
+            isFull={state.isStopped}
+            isStale={state.isStale}
+            onRebuild={state.rebuild}
+            onReload={state.reloadStale}
+        />
+    )
+    if (rows.length === 0 && !state.hasMore) {
+        return (
+            <View className="flex-1">
+                {notice}
+                <EmptyState message={emptyText} />
+            </View>
+        )
+    }
     const loadNextPage = () => {
         // A failed page waits for the person
         if (state.hasMore && !state.isNextFailed) state.loadMore()
     }
     return (
         <View className="min-h-0 flex-1">
+            {notice}
             <FlashList
                 ref={place.ref}
                 onLoad={place.onLoad}
@@ -88,14 +113,9 @@ function useShowFocus<Row>(ref: RefObject<FlashListRef<Row> | null>, index: numb
 
 // With long threads, a page can show too few rows to scroll, so the next one also has a button
 function ListFooter({ state }: { state: ListState }) {
-    if (state.isStopped) {
-        return (
-            <Text className="p-3 text-center text-sm text-muted-foreground">
-                Use search or a filter to see older mail
-            </Text>
-        )
-    }
+    const waitText = useNextPageWait(state.isLoadingMore)
     if (!state.hasMore) return null
+    if (waitText !== null) return <WaitText text={waitText} />
     return (
         <View className="flex-row flex-wrap items-center justify-center gap-2 py-3">
             <FailedText isVisible={state.isNextFailed} />

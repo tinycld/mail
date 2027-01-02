@@ -282,6 +282,7 @@ test('a removal with a guest as the new owner is refused and leaves all mail row
     const before = mailRows()
     expect(before.mail_arrivals?.length).toBeGreaterThan(0)
     expect(before.mailproto_members?.length).toBeGreaterThan(0)
+    expect(before.mail_heirs?.length).toBeGreaterThan(0)
 
     const dry = await remove(leaver, guest, '&dryRun=true')
     const done = await remove(leaver, guest)

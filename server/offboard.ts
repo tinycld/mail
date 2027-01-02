@@ -7,6 +7,7 @@
 // members of a mailbox.
 import { hooks, type OffboardContext, type Tx } from 'ferrobase:server'
 import { auditEvent, viaOf } from '@tinycld/core/server/audit'
+import { nameHeir } from './heirs'
 
 const MEMBERS = 'mailproto/members'
 
@@ -133,6 +134,8 @@ hooks.offboard(async context => {
     let handedOver = 0
     for (const { id, person } of mailboxes) {
         const written = await makeOwner(db, id, to)
+        // Also for one who was an owner already: this removal names that person (`storage.ts`)
+        await nameHeir(db, id, to.id, user.id)
         if (written === null) continue
         await logHandOver(context, written, person)
         handedOver += 1

@@ -9,7 +9,7 @@ const BINARY = process.env.FERROBASE_BIN ?? resolve(APP, '../ferrobase/ferrobase
 
 type Fields = Record<string, Record<string, unknown>>
 
-const pinned: { collections: Record<string, { fields: Fields }> } = JSON.parse(
+const pinned: { collections: Record<string, { fields: Fields; indexes?: unknown }> } = JSON.parse(
     execFileSync(BINARY, ['schema', 'print', '--app', APP, '--package', 'mailproto'], {
         encoding: 'utf8',
     })
@@ -41,6 +41,13 @@ test.each([
     'deliveries',
 ])('mailproto/%s has each field of the pin', name => {
     expect(ours(name)).toEqual(theirs(name))
+})
+
+// The client reads a join on `thread` by these
+test('mailproto/thread_states has each index of the pin', () => {
+    expect(mailproto.compiled.collections.thread_states?.indexes).toEqual(
+        pinned.collections.thread_states?.indexes
+    )
 })
 
 // A part of the fields is used

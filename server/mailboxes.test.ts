@@ -15,6 +15,7 @@ import {
     update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { MOST_MEMBERS_IN_A_CREATE } from '../shared/write-limits'
 import { type MailServer, startMailServer } from '../tests/mail-server'
 
 const MAILBOXES = 'mailproto/mailboxes'
@@ -100,6 +101,23 @@ test('a mailbox, its members and its addresses are made in one write, or nothing
 
     expect((await rows(admin, MAILBOXES)).map(row => row.id)).not.toContain(second)
     expect((await rows(admin, MEMBERS)).map(row => row.id)).not.toContain(owner.id)
+})
+
+test('the largest create of the dialog passes: the most member rows, each of another person', async () => {
+    const others: string[] = []
+    for (let n = 1; n < MOST_MEMBERS_IN_A_CREATE; n += 1) {
+        others.push((await mail.server.signIn({ role: 'member' })).id)
+    }
+    const id = newId()
+    await write(admin, [
+        insertOp(MAILBOXES, { id, kind: 'shared', name: 'crowd' }),
+        insertOp(MEMBERS, member(id, admin.id, 'owner')),
+        ...others.map(user => insertOp(MEMBERS, member(id, user, 'member'))),
+        insertOp(ADDRESSES, address('crowd', id)),
+    ])
+
+    const made = (await rows(admin, MEMBERS)).filter(row => row.mailbox === id)
+    expect(made).toHaveLength(MOST_MEMBERS_IN_A_CREATE)
 })
 
 test('only a manager makes a mailbox', async () => {
