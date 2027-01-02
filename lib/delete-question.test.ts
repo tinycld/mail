@@ -1,6 +1,6 @@
 // A double press of the confirm button comes before the screen draws again, which no spec can make sure of
 import { expect, test } from 'vitest'
-import { useMailDeleteStore } from './mail-delete-store'
+import { useMailDeleteStore } from '../stores/mail-delete-store'
 
 test('a question is taken one time', () => {
     const pending = { kind: 'empty', mailbox: 'box', folder: 'trash', count: 1 } as const
