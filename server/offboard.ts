@@ -126,14 +126,14 @@ async function logHandOver(
  * The entries of the addresses of the personal mailbox, which `mailproto` changes after this handler and with no
  * `beforeCommit` hook (G217). With no new owner (`heir` null) it closes each open one. With a new owner it moves each one,
  * open or closed, to the personal mailbox of that person, which it makes first when there is none. The form is that of
- * `audit.ts`. A closed address stays closed, so its move is no `reopened`.
+ * `audit.ts`: `moved` for an open address, and `updated` for a closed one, which stays closed.
  */
 async function logAddresses({ user, db, actor }: OffboardContext, heir: string | null) {
     const own = await personalMailboxesOf(db, user.id)
     const old = personName(user)
     const entryOf = (closed: boolean) => {
         if (heir === null) return { verb: 'removed', metadata: { mailbox: old } }
-        const verb = closed ? 'updated' : 'reopened'
+        const verb = closed ? 'updated' : 'moved'
         return { verb, metadata: { old_mailbox: old, new_mailbox: heir } }
     }
     let last = ''

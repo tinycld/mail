@@ -268,7 +268,7 @@ test('a give of an open address has the names of the two mailboxes, also with no
     const entries = await entriesOf(address)
     expect(entries.filter(entry => entry.verb !== 'created')).toMatchObject([
         {
-            verb: 'reopened',
+            verb: 'moved',
             resource_label: 'gate@example.test',
             metadata: { old_mailbox: 'yard', new_mailbox: signInName },
         },

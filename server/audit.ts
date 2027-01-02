@@ -148,10 +148,10 @@ auditCollection(
     }
 )
 
-/** A closed address that moves stays closed, so that is no `removed` and no `reopened`. */
+/** `reopened` is only for an address that was closed. One that moves and stays closed is `updated`. */
 function verbOf(record: Change['record'], old: Change['old']) {
-    if (!record?.closed) return 'reopened'
-    return old?.closed ? 'updated' : 'removed'
+    if (record?.closed) return old?.closed ? 'updated' : 'removed'
+    return old?.closed ? 'reopened' : 'moved'
 }
 
 /** What the entry says of the mailbox, or of the group, that the address delivers to. */

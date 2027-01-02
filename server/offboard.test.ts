@@ -314,8 +314,8 @@ test('a removal with a new owner has one entry for each address that moves', asy
     expect(done).toHaveLength(3)
     expect(done).toEqual(
         expect.arrayContaining([
-            entry('reopened', leaver.address),
-            entry('reopened', 'second-of-gone@example.test'),
+            entry('moved', leaver.address),
+            entry('moved', 'second-of-gone@example.test'),
             entry('updated', 'shut-of-gone@example.test'),
         ])
     )
