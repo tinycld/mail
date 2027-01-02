@@ -9,7 +9,7 @@ To read a message safely, just open it. You do not have to set anything.
 
 ## The text of a message
 
-The server takes scripts, forms, frames and event handlers out of the HTML of a message before you see it. The message shows in a frame that cannot reach the app.
+The server takes scripts, forms, frames and event handlers out of the HTML of a message before you see it. Of the links, only web links and mail links stay. The message shows in a frame that cannot reach the app.
 
 ## Pictures from other sites
 

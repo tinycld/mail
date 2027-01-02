@@ -16,6 +16,8 @@ An admin or an owner of the workspace sets the access of each person to Mail.
 - With **Read-only**, you can read mail and change nothing.
 - With **None**, the app Mail is hidden and you can change nothing in it. Your mail stays on the server, and you get no notification of new mail. This level does not stop a client other than the app from a read of your mail.
 
+With a client other than the app, a person with one of these two levels can still delete for good the mail of a mailbox where they are an owner or a member.
+
 A guest reads no mail, and you cannot add a guest to a shared mailbox. The access level that an admin sets for a guest in Mail changes nothing.
 
 To take the mail of a shared mailbox away from a person, remove the person from that mailbox.
@@ -90,7 +92,7 @@ Think before you open the address of a removed person again: only the members of
 
 When the email name of a person who is here is a closed address, an admin sees it at the top of **Shared mailboxes** and of **Closed addresses**, with a button to give the address to that person.
 
-The audit log has one entry for each address that is removed, opened again or given to another mailbox. The removal of a person with no new owner has one entry for each address that closes. With a new owner, the personal mailbox goes to that owner with its addresses, which stay open, and the log has the entry of the new member of the mailbox.
+The audit log has one entry for each address that is removed, opened again or given to another mailbox. The removal of a person with no new owner has one entry for each address that closes. With a new owner, the addresses go to the mailbox of that owner, and the log has only the entry of the new owner of the old mailbox. When a domain is deleted, the entry of each of its addresses shows only the part before the `@`.
 
 ## Shared state
 

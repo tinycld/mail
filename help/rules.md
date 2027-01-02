@@ -19,7 +19,7 @@ See [Automation rules](help://core:rules) for how the builder works.
 - **Subject**
 - **Sender** (the email address) and **Sender name**
 - **Has attachments**
-- **Received at address**: the address that got the mail. It is empty for mail to a catch-all address.
+- **Received at address**: the address that got the mail. For mail to the address of a group, it is that address, in the mailbox of each person of the group. It is empty for mail to a catch-all address.
 - **Sender is in my contacts**: only in your own rules. It needs an address book, such as the contacts package. If the server cannot know the answer, the condition matches neither way. **Test against recent items** cannot know it.
 
 ## What a rule can do
