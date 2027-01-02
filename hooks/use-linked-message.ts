@@ -13,7 +13,7 @@ export function useLinkedMessage(
 ) {
     const { states } = useMailCollections()
     // Its own row, so that a message that is gone, or that the person cannot read, loads no page
-    const { data } = useLiveQuery({
+    const { data, isReady } = useLiveQuery({
         queryKey: ['mail-linked-state', message ?? ''],
         query: q =>
             message
@@ -28,4 +28,10 @@ export function useLinkedMessage(
     useEffect(() => {
         if (wantsPage) fetch()
     }, [wantsPage, fetch])
+    /** True while the linked message can still come to the thread. */
+    const isComing =
+        Boolean(message) &&
+        !thread.rows.some(row => row.message === message) &&
+        (!thread.isReady || !isReady || (isShort && pages.hasMore && !pages.isNextFailed))
+    return { isComing }
 }

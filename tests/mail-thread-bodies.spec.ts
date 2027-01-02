@@ -1,0 +1,167 @@
+// Which texts a long thread asks the server for, and in what order. The specs count the requests and assert their
+// order, never a time
+import {
+    expect,
+    type login,
+    loginAs,
+    navigateToPackage,
+    PHONE,
+    test,
+} from '@tinycld/core/e2e-helpers'
+import { fromOutside, type Person, smtpPort, withMailbox } from './mail-box'
+import { E2E_SMTP_SERVER, startDns, stopDns } from './mail-dns'
+import { row } from './mail-page'
+import { deliverAll } from './smtp'
+
+test.use(E2E_SMTP_SERVER)
+test.beforeAll(startDns)
+test.afterAll(stopDns)
+
+type Page = Parameters<typeof login>[0]
+type Server = Parameters<typeof smtpPort>[0]
+
+const COUNT = 60
+/** The cards of the first page of a thread. */
+const FIRST_PAGE = 25
+
+const words = (number: number) => `Words of number ${number}.`
+
+/** A thread of `COUNT` unread messages, number 0 the oldest. One connection, so they come in order. */
+async function thread(server: Server, person: Person, subject: string, isHtml: boolean) {
+    const root = `<${subject}-${person.id}@example.test>`
+    await deliverAll(
+        smtpPort(server),
+        Array.from({ length: COUNT }, (_, number) => ({
+            ...fromOutside(person.address, number === 0 ? subject : `Re: ${subject}`),
+            text: words(number),
+            html: isHtml ? `<p>${words(number)}</p>` : undefined,
+            headers: (number === 0
+                ? { 'Message-ID': root }
+                : { 'In-Reply-To': root, References: root }) as Record<string, string>,
+        }))
+    )
+}
+
+/** What the page asks for, by the number of each message. The rows of the socket tell which id has which number. */
+function watch(page: Page) {
+    const numbers = new Map<string, { number: number; thread: string }>()
+    const asked: number[] = []
+    page.on('websocket', socket => {
+        socket.on('framereceived', ({ payload }) => {
+            const frame = JSON.parse(String(payload))
+            for (const record of [...(frame.rows ?? []), ...(frame.records ?? [])]) {
+                const found = /^Words of number (\d+)\./.exec(record.body_text ?? '')
+                if (found)
+                    numbers.set(record.id, { number: Number(found[1]), thread: record.thread })
+            }
+        })
+    })
+    page.on('request', request => {
+        const found = /\/api\/mailproto\/messages\/([^/]+)\/html$/.exec(request.url())
+        if (found) asked.push(numbers.get(found[1] ?? '')?.number ?? -1)
+    })
+    const linkTo = (number: number) => {
+        const [id, of] = [...numbers].find(([, each]) => each.number === number) ?? []
+        if (!id || !of) throw new Error(`no row of number ${number}`)
+        return `/a/mail/${of.thread}?in=inbox&message=${id}`
+    }
+    return { asked, linkTo }
+}
+
+async function openMail(page: Page, person: Person) {
+    await loginAs(page, person.email, person.password)
+    await navigateToPackage(page, 'mail')
+}
+
+const cards = (page: Page) => page.getByRole('article')
+const frames = (page: Page) => page.locator('iframe[title="Message text"]')
+const textOf = (page: Page, card: number) => cards(page).nth(card).locator('iframe')
+
+/** Waits until each request that the page made has its text on the screen. */
+async function allShown(page: Page, asked: number[]) {
+    await expect.poll(async () => (await frames(page).count()) - asked.length).toBe(0)
+}
+
+test('a thread of mails with text only asks for no HTML', async ({ page, newMember, server }) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Plain', false)
+    const { asked } = watch(page)
+    await openMail(page, person)
+    await row(page, 'Plain').click()
+
+    await expect(cards(page)).toHaveCount(FIRST_PAGE)
+    // The newest card and the oldest one of the page
+    await expect(cards(page).first()).toContainText(words(COUNT - 1))
+    await expect(cards(page).last()).toContainText(words(COUNT - FIRST_PAGE))
+    await expect(cards(page).filter({ hasText: 'Download original message' })).toHaveCount(
+        FIRST_PAGE
+    )
+    expect(asked).toEqual([])
+})
+
+for (const size of [null, PHONE]) {
+    const where = size ? 'on a phone' : 'in a wide window'
+    test(`a long thread asks for the newest text first, and an old one near the screen, ${where}`, async ({
+        page,
+        newMember,
+        server,
+    }) => {
+        const person = await withMailbox(server, await newMember())
+        await thread(server, person, 'Rich', true)
+        const { asked } = watch(page)
+        await openMail(page, person)
+        if (size) await page.setViewportSize(size)
+        await row(page, 'Rich').click()
+
+        await expect(textOf(page, 0)).toBeVisible()
+        await expect(cards(page)).toHaveCount(FIRST_PAGE)
+        await allShown(page, asked)
+        expect(asked[0]).toBe(COUNT - 1)
+        expect(asked.length).toBeLessThan(FIRST_PAGE / 2)
+        const oldest = COUNT - FIRST_PAGE
+        expect(asked).not.toContain(oldest)
+
+        await cards(page).last().scrollIntoViewIfNeeded()
+        await expect(textOf(page, FIRST_PAGE - 1)).toBeVisible()
+        await allShown(page, asked)
+        expect(asked).toContain(oldest)
+        // The cards that the scroll passed over did not come near the screen
+        expect(asked.length).toBeLessThan(FIRST_PAGE)
+    })
+}
+
+test('a link to a message in a long thread asks for its text first, and it stays at the top', async ({
+    page,
+    newMember,
+    server,
+}) => {
+    const person = await withMailbox(server, await newMember())
+    await thread(server, person, 'Linked', true)
+    const { asked, linkTo } = watch(page)
+    await openMail(page, person)
+    // The rows of the socket give the ids: the thread shows them, and its list reads them
+    await row(page, 'Linked').click()
+    await expect(textOf(page, 0)).toBeVisible()
+    await allShown(page, asked)
+    // On the first page of the thread, far from its newest message
+    const linked = COUNT - 15
+    await expect.poll(() => linkTo(linked)).toContain('message=')
+    const address = linkTo(linked)
+    // The old page can still ask for a card until it is gone. The new one asks only after its rows come
+    page.once('domcontentloaded', () => {
+        asked.length = 0
+    })
+    // full load: a link that a person opens from outside the app
+    await page.goto(address)
+
+    const card = cards(page).filter({ has: page.locator(`iframe[srcdoc*="${words(linked)}"]`) })
+    await expect(card).toBeInViewport()
+    await allShown(page, asked)
+    expect(asked[0]).toBe(linked)
+    expect(asked).not.toContain(COUNT - 1)
+    // Near cards are on both sides of a linked one: three screens of cards, and not the ends of the page
+    expect(asked).not.toContain(COUNT - FIRST_PAGE)
+    expect(asked.length).toBeLessThan((FIRST_PAGE * 2) / 3)
+    // The cards above it have their texts now, and it did not move
+    await expect(card).toBeInViewport()
+})

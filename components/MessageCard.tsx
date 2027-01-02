@@ -18,9 +18,11 @@ interface CardProps {
     onToggle: (isOpen: boolean) => void
     messages: ReturnType<typeof useMessages>
     canMarkRead: boolean
+    /** False while the open card waits for its turn to load its HTML. */
+    isWanted: boolean
 }
 
-export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead }: CardProps) {
+export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead, isWanted }: CardProps) {
     return (
         <View role="article" className="border-b border-border">
             <ClosedCard
@@ -35,6 +37,7 @@ export function MessageCard({ row, isOpen, onToggle, messages, canMarkRead }: Ca
                 row={row}
                 messages={messages}
                 canMarkRead={canMarkRead}
+                isWanted={isWanted}
                 onClose={() => onToggle(false)}
             />
         </View>
@@ -87,6 +90,7 @@ interface OpenProps {
     row: ThreadMessage
     messages: ReturnType<typeof useMessages>
     canMarkRead: boolean
+    isWanted: boolean
     onClose: () => void
 }
 
@@ -112,7 +116,8 @@ function OpenContent(props: OpenProps) {
     return <EmptyState message="This message is not here." />
 }
 
-function Shown({ row, messages, canMarkRead, onClose, message }: OpenProps & { message: Message }) {
+function Shown(props: OpenProps & { message: Message }) {
+    const { row, messages, canMarkRead, isWanted, onClose, message } = props
     useMarkRead(row.id, canMarkRead && !row.seen)
     const from = message.from_name
         ? `${message.from_name} <${message.from_address ?? ''}>`
@@ -139,7 +144,7 @@ function Shown({ row, messages, canMarkRead, onClose, message }: OpenProps & { m
             <View className={CARD_EDGE}>
                 <DeliveryBadge rows={sent} />
             </View>
-            <Content message={message} />
+            <Content message={message} isWanted={isWanted} />
         </>
     )
 }
@@ -154,7 +159,7 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 }
 
 // The server gives neither the text nor the files of such a message
-function Content({ message }: { message: Message }) {
+function Content({ message, isWanted }: { message: Message; isWanted: boolean }) {
     if (message.verdict === 'virus') {
         return (
             <Text className={`py-3 text-sm text-danger ${CARD_EDGE}`}>
@@ -162,7 +167,7 @@ function Content({ message }: { message: Message }) {
             </Text>
         )
     }
-    return <MessageBody message={message} />
+    return <MessageBody message={message} isWanted={isWanted} />
 }
 
 function GutterMark({ isVisible }: { isVisible: boolean }) {
