@@ -249,7 +249,7 @@ test('a removed address that has mail goes, and comes back in this or another ma
     await mail(server, 'visitors@example.test', 'To the back')
 })
 
-test('an admin removes an owner, and leaves as an owner', async({ page, newMember }) => {
+test('an admin removes an owner, and leaves as an owner', async ({ page, newMember }) => {
     const admin = await newMember('admin')
     const owner = await newMember()
     await loginAs(page, admin.email, admin.password)
