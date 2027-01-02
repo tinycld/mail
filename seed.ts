@@ -1,16 +1,20 @@
 // The rows that only specs need. `mailproto` is the store: only the server writes a message, so a seed writes the rows,
 // with the shapes that its reconciler and its seed give them. The drafts are here only until the screen to write a mail
-// is there: the PR of that screen makes these drafts through the UI. The large inbox stays: its mails by SMTP take the
-// server longer than a hook of a spec has
+// is there: the PR of that screen makes these drafts through the UI. The large inbox and the long list stay: their mails
+// by SMTP take the server longer than a hook of a spec has
 import { defineSeed, type SeedContext } from '@ferrobase/client/seed'
 import {
     ACTOR,
     DRAFTERS,
+    LISTER,
+    LONG_TALK,
     numbered,
     SEEDED_PASSWORD,
     type SeededPerson,
     SHARED,
     TALKS,
+    TIED,
+    TIED_MAILS,
 } from './shared/seeded'
 
 const FOLDERS = [
@@ -24,6 +28,9 @@ const FOLDERS = [
 
 /** The most files that one call of the server holds open. */
 const FILES_AT_ONCE = 4
+
+/** The most rows that one batch gets here. */
+const OPS_AT_ONCE = 200
 
 interface Box {
     id: string
@@ -101,6 +108,15 @@ async function rawFiles(ctx: SeedContext, count: number) {
     return ids
 }
 
+/** Mails of one message each, all of one time. */
+async function seedTied(ctx: SeedContext) {
+    const { box } = await person(ctx, TIED)
+    const at = ctx.clock.at('+0d')
+    for (const subject of numbered(TIED_MAILS, 'Tied')) {
+        await conversation(ctx, box, subject, at, 1)
+    }
+}
+
 /** Drafts of `author`, one second apart, the last subject the newest. */
 async function drafts(
     ctx: SeedContext,
@@ -149,8 +165,14 @@ async function drafts(
 }
 
 /** One conversation of unread mails in the inbox, with the rows that a delivery writes. */
-async function conversation(ctx: SeedContext, box: Box, subject: string, latest: number) {
-    const raws = await rawFiles(ctx, TALKS.messages)
+async function conversation(
+    ctx: SeedContext,
+    box: Box,
+    subject: string,
+    latest: number,
+    messages: number
+) {
+    const raws = await rawFiles(ctx, messages)
     const thread = ctx.newId()
     const from = { from_name: 'Writer', from_address: 'writer@example.test' }
     const count = raws.length
@@ -213,7 +235,20 @@ async function conversation(ctx: SeedContext, box: Box, subject: string, latest:
             },
         ]
     })
-    await ctx.db.batch(ops)
+    for (let from = 0; from < ops.length; from += OPS_AT_ONCE) {
+        await ctx.db.batch(ops.slice(from, from + OPS_AT_ONCE))
+    }
+}
+
+/** One conversation of `LONG_TALK.messages`, and older mails of one message each. */
+async function seedLongList(ctx: SeedContext) {
+    const { box } = await person(ctx, LISTER)
+    const end = ctx.clock.at('+0d')
+    const longFrom = end - LONG_TALK.messages * 1000
+    for (const [index, subject] of numbered(LONG_TALK.older, 'Older').entries()) {
+        await conversation(ctx, box, subject, longFrom - (LONG_TALK.older - index) * 1000, 1)
+    }
+    await conversation(ctx, box, LONG_TALK.subject, end, LONG_TALK.messages)
 }
 
 async function seedActions(ctx: SeedContext) {
@@ -222,7 +257,7 @@ async function seedActions(ctx: SeedContext) {
     const subjects = numbered(TALKS.count, 'Talk')
     for (const [index, subject] of subjects.entries()) {
         const latest = end - (subjects.length - index) * TALKS.messages * 1000
-        await conversation(ctx, box, subject, latest)
+        await conversation(ctx, box, subject, latest, TALKS.messages)
     }
 }
 
@@ -253,4 +288,8 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-drafts') await seedDrafts(ctx)
     if (ctx.env === 'test-drafts-many') await seedManyDrafts(ctx)
     if (ctx.env === 'test-actions') await seedActions(ctx)
+    if (ctx.env === 'test-long-list') {
+        await seedLongList(ctx)
+        await seedTied(ctx)
+    }
 })
