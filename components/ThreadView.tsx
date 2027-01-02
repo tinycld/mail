@@ -103,6 +103,7 @@ function Messages({ id, message, thread, canMarkRead }: MessagesProps) {
         <ScrollView
             ref={scroll}
             className="flex-1"
+            keyboardShouldPersistTaps="handled"
             onContentSizeChange={show}
             onScrollBeginDrag={stop}
             onTouchStart={stop}
