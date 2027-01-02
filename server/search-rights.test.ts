@@ -11,6 +11,7 @@ import {
     type TestServer,
     testClients,
     untilPasses,
+    update,
 } from '@tinycld/core/server-test-helpers'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { messagesOf, messagesRequest, statesOf, statesRequest } from '../shared/filter-request'
@@ -237,7 +238,7 @@ test('a closed address gives a former reader no hit', async () => {
     })
 
     await remove(keeper, 'mailproto/members', found.member)
-    await remove(owner, 'mailproto/addresses', found.address)
+    await update(owner, 'mailproto/addresses', found.address, { closed: true })
 
     expect((await searchOf(found.person, 'file')).toArray).toEqual([])
 })
